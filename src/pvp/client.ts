@@ -7,7 +7,7 @@
  */
 export const USER_AGENT =
   process.env.PVP_USER_AGENT ??
-  "AstaOnlineItalia-bot/1.0 (raccolta aste giudiziarie; contatto: daniele962@gmail.com)";
+  "AsteOnlineItalia-bot/1.0 (raccolta aste giudiziarie; contatto: daniele962@gmail.com)";
 
 const MIN_INTERVALLO_MS = 2000;
 const JITTER_MAX_MS = 1500;

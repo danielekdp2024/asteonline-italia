@@ -51,7 +51,7 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-          DRIVE_CARTELLA: Asta Online Italia
+          DRIVE_CARTELLA: AsteOnline Italia
           MINUTI_MAX: "330"
           OPZIONI: ${{ github.event.inputs.opzioni }}
         run: npm run raccolta -- $OPZIONI

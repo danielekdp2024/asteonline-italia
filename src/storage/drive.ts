@@ -22,7 +22,7 @@ export class Drive {
   private api: drive_v3.Drive;
   private cartelle = new Map<string, string>();
 
-  constructor(private nomeRadice = process.env.DRIVE_CARTELLA ?? "Asta Online Italia") {
+  constructor(private nomeRadice = process.env.DRIVE_CARTELLA ?? "AsteOnline Italia") {
     const token = process.env.GOOGLE_REFRESH_TOKEN;
     if (!token) throw new Error("Manca GOOGLE_REFRESH_TOKEN: esegui `npm run drive:auth` (vedi README).");
     const auth = clientOAuth();

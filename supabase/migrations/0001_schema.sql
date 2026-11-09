@@ -1,4 +1,4 @@
--- Asta Online Italia — schema della fase 1 (raccolta PVP)
+-- AsteOnline Italia — schema della fase 1 (raccolta PVP)
 -- Eseguire una volta nel SQL Editor di Supabase (o con `supabase db push`).
 
 -- ───────────────────────── Configurazione ─────────────────────────

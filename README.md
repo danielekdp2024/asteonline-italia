@@ -1,4 +1,4 @@
-# Asta Online Italia — motore di raccolta PVP
+# AsteOnline Italia — motore di raccolta PVP
 
 Ogni notte alle 03:30 raccoglie le aste del **Portale delle Vendite Pubbliche** (pvp.giustizia.it),
 le salva in un database **Supabase** e archivia tutti i documenti (avviso, ordinanza, perizia,
@@ -14,7 +14,7 @@ Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
 
 1. Vai su <https://supabase.com> → **Start your project** → accedi (va bene con GitHub).
 2. **New project**
-   - Name: `asta-online-italia`
+   - Name: `asteonline-italia`
    - Database password: clic su *Generate*, poi **copiala e salvala** (servirà subito)
    - Region: **Central EU (Frankfurt)**
    - Piano: **Free** (basta: i documenti vanno su Drive, non qui)
@@ -26,15 +26,15 @@ Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
 ### 2. Google Drive (archivio dei documenti)
 
 1. Vai su <https://console.cloud.google.com> con l'account Google del Drive da 2 TB.
-2. In alto: **Seleziona progetto → Nuovo progetto** → nome `asta-online-italia` → **Crea**.
+2. In alto: **Seleziona progetto → Nuovo progetto** → nome `asteonline-italia` → **Crea**.
 3. Menu ☰ → **API e servizi → Libreria** → cerca **Google Drive API** → **Abilita**.
 4. **API e servizi → Schermata consenso OAuth** (può chiamarsi "Google Auth Platform"):
-   - Tipo utente: **Esterno** → nome app `Asta Online Italia`, la tua email come supporto e contatto
+   - Tipo utente: **Esterno** → nome app `AsteOnline Italia`, la tua email come supporto e contatto
    - Ambiti: non serve aggiungerne (l'app usa solo `drive.file`)
    - Poi **Pubblico → Pubblica app → In produzione**. ⚠️ Importante: in modalità "Test" Google fa
      scadere l'autorizzazione dopo 7 giorni e la raccolta notturna si fermerebbe.
      Non serve la verifica di Google: al primo accesso vedrai "app non verificata" →
-     *Avanzate* → *Vai ad Asta Online Italia (non sicura)*. È la tua app, è normale.
+     *Avanzate* → *Vai ad AsteOnline Italia (non sicura)*. È la tua app, è normale.
 5. **API e servizi → Credenziali → Crea credenziali → ID client OAuth**
    - Tipo di applicazione: **App desktop** → nome `raccolta` → **Crea**
    - Copia **ID client** e **Client secret** in `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
@@ -45,7 +45,7 @@ Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
    Si apre il browser: accedi e accetta. Il terminale stampa `GOOGLE_REFRESH_TOKEN=…` da copiare in `.env`.
 
 L'app vede **solo i file che crea lei** (scope `drive.file`), non il resto del tuo Drive.
-I documenti finiscono in `Il mio Drive/Asta Online Italia/allegati/<provincia>/<n. annuncio>/`.
+I documenti finiscono in `Il mio Drive/AsteOnline Italia/allegati/<provincia>/<n. annuncio>/`.
 Spazio: circa 5 MB per asta, quindi circa 10 GB per le tre province.
 
 ### 3. File .env e segreti di GitHub

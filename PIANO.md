@@ -1,4 +1,4 @@
-# Asta Online Italia — Fase 1: motore di raccolta PVP + database
+# AsteOnline Italia — Fase 1: motore di raccolta PVP + database
 
 Piano da approvare prima di scrivere codice. Verifiche fatte sul PVP il 09/11/2026.
 
@@ -81,7 +81,7 @@ Funziona. Restituisce le schede complete degli esperimenti precedenti dello stes
 ## 2. Struttura del progetto
 
 ```
-asta-online-italia/
+asteonline-italia/
 ├─ .claude/settings.json          permessi pre-autorizzati (niente richieste continue)
 ├─ .github/workflows/raccolta.yml cron notturno + email in caso di errore
 ├─ config/
@@ -223,7 +223,7 @@ Le colonne `raw_*` e i dati dei soggetti (codici fiscali di custodi e delegati) 
 esposti al frontend futuro.
 
 **File su Google Drive (scelta dell'utente: tutti i PDF).** Struttura:
-`Asta Online Italia/allegati/{provincia}/{id_annuncio}/{tipo}-{id_allegato}.pdf`.
+`AsteOnline Italia/allegati/{provincia}/{id_annuncio}/{tipo}-{id_allegato}.pdf`.
 - Accesso via Google Drive API con OAuth del tuo account (client OAuth + refresh token salvato
   nei secret di GitHub). Un service account non va bene su un account gmail.com personale:
   non ha spazio proprio e non esistono Drive condivisi.
@@ -267,7 +267,7 @@ esposti al frontend futuro.
 
 **Rispetto del portale**: una richiesta alla volta, minimo 2 s + 0–1,5 s casuali tra una e l'altra
 (anche per i PDF). Ritentativi con attesa 5 s → 15 s → 45 s. User-agent:
-`AstaOnlineItalia-bot/1.0 (+https://<tuo-dominio>/bot; <email contatto>)`.
+`AsteOnlineItalia-bot/1.0 (+https://<tuo-dominio>/bot; <email contatto>)`.
 
 **Idempotenza** (seconda esecuzione = nessun duplicato): chiavi primarie = ID del PVP, sempre
 `upsert`; allegati identificati da `id_allegato`, quindi un file già caricato non si riscarica.

@@ -291,6 +291,11 @@ begin
     prezzo_base = excluded.prezzo_base, offerta_minima = excluded.offerta_minima,
     esito = excluded.esito, desc_esito = excluded.desc_esito;
 
+  -- se sono comparsi allegati nuovi non ancora archiviati, l'asta torna "da completare"
+  update aste set dettaglio_completo = false
+  where id_annuncio = (a->>'id_annuncio')::bigint and dettaglio_completo
+    and exists (select 1 from allegati where id_annuncio = (a->>'id_annuncio')::bigint and drive_file_id is null);
+
   return jsonb_build_object('nuova', not esisteva, 'variazioni', n_var);
 end $$;
 

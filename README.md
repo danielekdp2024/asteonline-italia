@@ -1,10 +1,10 @@
 # Asta Online Italia — motore di raccolta PVP
 
-Raccoglie ogni notte le aste del **Portale delle Vendite Pubbliche** (pvp.giustizia.it), le salva
-in un database **Supabase** e archivia i PDF (avviso, ordinanza, perizia, foto) sul tuo **Google Drive**.
+Ogni notte alle 03:30 raccoglie le aste del **Portale delle Vendite Pubbliche** (pvp.giustizia.it),
+le salva in un database **Supabase** e archivia tutti i documenti (avviso, ordinanza, perizia,
+planimetrie, foto) sul tuo **Google Drive**. Gira su **GitHub Actions**, quindi il Mac può restare spento.
 
-> Stato: fase 1 in costruzione. Pronti: discovery degli endpoint, elenco, dettaglio, normalizzazione,
-> schema del database (collaudato). In arrivo: orchestratore notturno, GitHub Actions, test finale.
+Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
 
 ---
 
@@ -12,55 +12,61 @@ in un database **Supabase** e archivia i PDF (avviso, ordinanza, perizia, foto) 
 
 ### 1. Supabase (il database)
 
-1. Vai su <https://supabase.com> → **Start your project** → accedi con GitHub o con la tua email.
+1. Vai su <https://supabase.com> → **Start your project** → accedi (va bene con GitHub).
 2. **New project**
    - Name: `asta-online-italia`
-   - Database password: generane una e salvala nel tuo gestore password
+   - Database password: clic su *Generate*, poi **copiala e salvala** (servirà subito)
    - Region: **Central EU (Frankfurt)**
-   - Piano: **Free** (basta: i PDF vanno su Drive, non qui)
+   - Piano: **Free** (basta: i documenti vanno su Drive, non qui)
 3. Quando il progetto è pronto: **SQL Editor** → **New query** → incolla tutto il contenuto di
-   `supabase/migrations/0001_schema.sql` → **Run**. Deve rispondere "Success".
-4. **Project Settings → API**: copia
-   - `Project URL` → in `.env` come `SUPABASE_URL`
-   - `service_role` (sezione *Project API keys*, clic su *Reveal*) → `SUPABASE_SERVICE_ROLE_KEY`
+   `supabase/migrations/0001_schema.sql` → **Run**. Deve rispondere "Success. No rows returned".
+4. In alto clicca **Connect** → scheda **Session pooler** → copia la stringa *URI*, sostituisci
+   `[YOUR-PASSWORD]` con la password del punto 2 e mettila in `.env` come `DATABASE_URL`.
 
-   ⚠️ La `service_role` è una chiave di amministrazione: non va mai condivisa né messa su git.
+### 2. Google Drive (archivio dei documenti)
 
-> Il piano gratuito mette in pausa il progetto dopo 7 giorni senza attività. Con la raccolta
-> notturna è sempre attivo.
-
-### 2. Google Drive (archivio dei PDF)
-
-1. Vai su <https://console.cloud.google.com> con l'account Google su cui vuoi i file.
+1. Vai su <https://console.cloud.google.com> con l'account Google del Drive da 2 TB.
 2. In alto: **Seleziona progetto → Nuovo progetto** → nome `asta-online-italia` → **Crea**.
 3. Menu ☰ → **API e servizi → Libreria** → cerca **Google Drive API** → **Abilita**.
-4. **API e servizi → Schermata consenso OAuth** (o "Google Auth Platform"):
+4. **API e servizi → Schermata consenso OAuth** (può chiamarsi "Google Auth Platform"):
    - Tipo utente: **Esterno** → nome app `Asta Online Italia`, la tua email come supporto e contatto
    - Ambiti: non serve aggiungerne (l'app usa solo `drive.file`)
-   - Utenti di prova: aggiungi la tua email
-   - Poi **Pubblica app → In produzione**. ⚠️ Questo passaggio è importante: in modalità "Test" Google
-     fa scadere l'autorizzazione dopo 7 giorni e la raccolta notturna si fermerebbe.
-     Per uso personale non serve la verifica di Google: al primo accesso vedrai l'avviso
-     "app non verificata" → *Avanzate* → *Vai ad Asta Online Italia*.
+   - Poi **Pubblico → Pubblica app → In produzione**. ⚠️ Importante: in modalità "Test" Google fa
+     scadere l'autorizzazione dopo 7 giorni e la raccolta notturna si fermerebbe.
+     Non serve la verifica di Google: al primo accesso vedrai "app non verificata" →
+     *Avanzate* → *Vai ad Asta Online Italia (non sicura)*. È la tua app, è normale.
 5. **API e servizi → Credenziali → Crea credenziali → ID client OAuth**
-   - Tipo di applicazione: **App desktop** → nome `raccolta`
+   - Tipo di applicazione: **App desktop** → nome `raccolta` → **Crea**
    - Copia **ID client** e **Client secret** in `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
 6. Nel terminale, dalla cartella del progetto:
    ```bash
    npm run drive:auth
    ```
-   Si apre il browser: accedi, accetta. Il terminale stampa `GOOGLE_REFRESH_TOKEN=…` da copiare in `.env`.
+   Si apre il browser: accedi e accetta. Il terminale stampa `GOOGLE_REFRESH_TOKEN=…` da copiare in `.env`.
 
 L'app vede **solo i file che crea lei** (scope `drive.file`), non il resto del tuo Drive.
-Spazio: per Viterbo, Roma e Rieti servono circa 8–15 GB (stima), ampiamente nei limiti del piano
-Google One da 2 TB in uso. Il motore controlla comunque lo spazio libero prima di caricare.
+I documenti finiscono in `Il mio Drive/Asta Online Italia/allegati/<provincia>/<n. annuncio>/`.
+Spazio: circa 5 MB per asta, quindi circa 10 GB per le tre province.
 
-### 3. File .env
+### 3. File .env e segreti di GitHub
 
 ```bash
 cp .env.example .env
 ```
-Poi compila i valori dei punti 1 e 2.
+Poi compila i valori dei punti 1 e 2, e carica gli stessi valori come segreti del repository:
+```bash
+gh secret set -f .env
+```
+
+### 4. Prima raccolta
+
+La prima raccolta scarica circa 2.000 aste e 12.000 documenti, con una richiesta ogni 2–3 secondi:
+servono circa **14 ore**. GitHub interrompe ogni esecuzione dopo 5,5 ore, ma la raccolta riprende
+da dove si era fermata: **in 3 notti** il backfill è completo, poi ogni notte basta meno di un'ora.
+Per avviarla subito senza aspettare le 03:30:
+```bash
+gh workflow run raccolta.yml
+```
 
 ---
 
@@ -68,10 +74,53 @@ Poi compila i valori dei punti 1 e 2.
 
 | Comando | Cosa fa |
 |---|---|
-| `npm run discovery` | Trova gli indirizzi attuali delle API del PVP e li salva in cache |
-| `npm run discovery -- --test` | Simula codici scaduti e verifica che il programma si autocorregga |
+| `npm run raccolta` | Raccolta completa (produzione: Supabase + Drive) |
+| `npm run raccolta -- --locale --limite 10` | Prova su 10 aste con database e documenti in locale (`.cache/`) |
+| `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
+| `npm run verifica` | Confronta 5 aste a caso del database con il PVP |
 | `npm run conta` | Conta le aste attive per provincia nelle zone configurate (non scrive nulla) |
+| `npm run discovery -- --test` | Simula un cambio degli indirizzi del PVP e verifica l'autocorrezione |
 | `npm test` | Test automatici (normalizzazione e database su Postgres in memoria) |
+
+## Cosa succede ogni notte
+
+1. **Indirizzi del PVP**: li ritrova da solo se sono cambiati.
+2. **Aste rimaste a metà**: completa i documenti non ancora archiviati.
+3. **Nuove aste**: legge gli annunci per data di pubblicazione e si ferma appena ritrova quelli già noti.
+   Per ognuna salva la scheda, lo storico del lotto e tutti i documenti.
+4. **Ricontrollo "smart"**:
+   - ogni notte le aste con vendita entro ±30 giorni (o passata da meno di 30 giorni);
+   - una volta a settimana quelle più lontane.
+
+   Registra le variazioni (prezzo, data, rinvio, deserta, aggiudicata, revocata, rimossa) nella tabella `variazioni`.
+5. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
+
+Rispetto del portale:
+- una richiesta alla volta, almeno 2 secondi tra due richieste più una pausa casuale;
+- ritentativi dopo 5, 15 e 45 secondi;
+- **stop dopo 3 errori consecutivi**.
+
+## Se la raccolta si ferma
+
+**Come te ne accorgi.** GitHub ti manda un'**email** quando un'esecuzione fallisce: arriva all'indirizzo
+del tuo account GitHub. Controlla che in GitHub → Settings → Notifications → **Actions** sia attivo
+"Send notifications for failed workflows only".
+
+**Dove guardare.** Repository su GitHub → **Actions** → l'esecuzione in rosso → passo "Raccolta":
+l'ultima riga spiega il motivo.
+
+| Messaggio | Cosa significa | Cosa fare |
+|---|---|---|
+| `3 errori consecutivi dal PVP` | Il PVP è giù o lento | Niente: riprova la notte dopo da solo. Se dura più giorni, controlla che pvp.giustizia.it funzioni |
+| `Lo schema del PVP è cambiato` | Il PVP ha modificato i dati | Aggiornare `src/pvp/schemi.ts`: apri una sessione con Claude e incolla il messaggio |
+| `Discovery PVP: non trovo l'URL di bo-ms` | Il PVP ha cambiato il sito | Come sopra |
+| `invalid_grant` (Google) | Autorizzazione Drive scaduta o revocata | Riesegui `npm run drive:auth` e aggiorna il segreto `GOOGLE_REFRESH_TOKEN` |
+| `Google Drive quasi pieno` | Meno di 2 GB liberi | Libera spazio |
+| errori di connessione al database | Password cambiata o progetto Supabase in pausa | Aggiorna `DATABASE_URL`, oppure riattiva il progetto su supabase.com |
+
+**I dati sono al sicuro.** Ogni asta viene salvata in un'unica transazione e diventa "completa"
+solo quando tutti i suoi documenti sono su Drive. Un'interruzione non lascia dati a metà:
+l'esecuzione successiva riprende da lì.
 
 ## Aggiungere una provincia
 
@@ -80,14 +129,19 @@ Apri `config/zone.ts` e aggiungi il nome della provincia nella regione giusta, p
 { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina"] },
 { regione: "Toscana", province: ["Grosseto"] },
 ```
-Per tutta una regione usa `province: "*"`; per tutta Italia metti `TUTTA_ITALIA = true`.
-Alla prima esecuzione successiva il motore recupera anche le aste già pubblicate in quelle zone.
+- Per tutta una regione: `province: "*"`.
+- Per tutta Italia: `TUTTA_ITALIA = true`.
 
-## Come funziona il PVP (note tecniche)
+Una regione nuova parte con la sua raccolta iniziale. Una provincia aggiunta a una regione già
+raccolta richiede un passo in più: cancella la riga `backfill:<Regione>` nella tabella `pvp_config`
+su Supabase, così la notte dopo il motore recupera anche le aste già pubblicate.
+
+## Note tecniche sul PVP
 
 - I codici nei percorsi (es. `ric-496b258c-986a1b71`) cambiano a ogni rilascio del PVP. Il programma
-  li ricava a ogni esecuzione: pagina pubblica → URL di `bo-ms` → `bo-ms/fe-config/lista-annunci`,
-  che contiene tutti gli altri. Se una chiamata risponde 404, rifà la discovery e ritenta.
+  li ricava così: pagina pubblica → URL di `bo-ms` → `bo-ms/fe-config/lista-annunci`, che contiene
+  tutti gli altri. Se una chiamata risponde 404, rifà la discovery e ritenta.
 - Il PVP **non filtra per provincia né per data**: si filtra per regione e poi lato nostro.
-- Rispetto del portale: una richiesta alla volta, almeno 2 secondi tra due richieste più una pausa
-  casuale, ritentativi a 5/15/45 secondi, stop dopo 3 errori consecutivi.
+- Corpo della ricerca (catturato dal sito):
+  `{"tipoLotto":"IMMOBILI","flagRicerca":1,"nazione":"Italia","regione":"Lazio","localita":"Viterbo"}`
+- Le foto arrivano come allegati (JPG o PDF): finiscono sia in `allegati` sia, se sono immagini, in `immagini`.

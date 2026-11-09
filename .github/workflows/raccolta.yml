@@ -1,0 +1,57 @@
+name: Raccolta aste PVP
+
+on:
+  schedule:
+    # 03:30 ora italiana: 01:30 UTC con l'ora legale, 02:30 UTC con l'ora solare.
+    # Partono entrambi; il primo passo lascia proseguire solo quello giusto.
+    - cron: "30 1 * * *"
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      opzioni:
+        description: "Opzioni aggiuntive (es. --limite 20)"
+        required: false
+        default: ""
+
+concurrency:
+  group: raccolta-pvp
+  cancel-in-progress: false
+
+jobs:
+  raccolta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Controllo orario (solo le 03 a Roma)
+        id: ora
+        run: |
+          ORA=$(TZ=Europe/Rome date +%H)
+          echo "Ora a Roma: $ORA"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$ORA" != "03" ]; then
+            echo "salta=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ora.outputs.salta != '1'
+
+      - uses: actions/setup-node@v4
+        if: steps.ora.outputs.salta != '1'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installa dipendenze
+        if: steps.ora.outputs.salta != '1'
+        run: npm ci --omit=optional
+
+      - name: Raccolta
+        if: steps.ora.outputs.salta != '1'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          DRIVE_CARTELLA: Asta Online Italia
+          MINUTI_MAX: "330"
+          OPZIONI: ${{ github.event.inputs.opzioni }}
+        run: npm run raccolta -- $OPZIONI

@@ -1,0 +1,220 @@
+/**
+ * Accesso al database. Usa SQL diretto su Postgres (Supabase in produzione,
+ * PGlite in memoria/locale per test e prove), così lo stesso codice gira ovunque.
+ */
+import type { CacheConfig, EndpointPvp } from "../pvp/discovery.js";
+import { EndpointPvp as EndpointSchema } from "../pvp/discovery.js";
+import type { Anagrafica } from "../normalizza/geografia.js";
+import { slug } from "../normalizza/geografia.js";
+
+export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
+
+/** Connessione a Supabase/Postgres da DATABASE_URL. */
+export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void> }> {
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connect_timeout: 30 });
+  return {
+    q: async (text, params = []) => (await sql.unsafe(text, params as any[])) as any,
+    chiudi: () => sql.end({ timeout: 5 }),
+  };
+}
+
+/** Database PGlite (Postgres in WASM): in memoria se `dir` manca, altrimenti persistente su disco. */
+export async function connettiPglite(dir?: string): Promise<{ q: Query; chiudi: () => Promise<void>; nuovo: boolean }> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const fs = await import("node:fs");
+  const nuovo = !dir || !fs.existsSync(dir);
+  const db = new PGlite(dir);
+  if (nuovo) {
+    await db.exec("create role anon; create role authenticated;");
+    await db.exec(fs.readFileSync("supabase/migrations/0001_schema.sql", "utf8"));
+  }
+  return {
+    q: async (text, params = []) => (await db.query(text, params as any[])).rows as any,
+    chiudi: () => db.close(),
+    nuovo,
+  };
+}
+
+export class Repo {
+  constructor(private q: Query) {}
+
+  // ───── configurazione
+  async leggiConfig<T = unknown>(chiave: string): Promise<T | null> {
+    const r = await this.q<{ valore: T }>("select valore from pvp_config where chiave = $1", [chiave]);
+    return r[0]?.valore ?? null;
+  }
+  async scriviConfig(chiave: string, valore: unknown) {
+    await this.q(
+      `insert into pvp_config (chiave, valore, aggiornato_il) values ($1, $2::jsonb, now())
+       on conflict (chiave) do update set valore = excluded.valore, aggiornato_il = now()`,
+      [chiave, JSON.stringify(valore)],
+    );
+  }
+  cacheEndpoint(): CacheConfig {
+    return {
+      leggi: async () => {
+        const v = await this.leggiConfig("endpoint");
+        const r = EndpointSchema.safeParse(v);
+        return r.success ? r.data : null;
+      },
+      scrivi: (e: EndpointPvp) => this.scriviConfig("endpoint", e),
+    };
+  }
+
+  // ───── anagrafica geografica
+  async anagraficaPresente(): Promise<boolean> {
+    const r = await this.q<{ n: number }>("select count(*)::int as n from comuni");
+    return Number(r[0].n) > 0;
+  }
+  async caricaAnagrafica(a: Anagrafica) {
+    await this.q(
+      `insert into regioni (cod_regione, nome, slug)
+       select * from jsonb_to_recordset($1::jsonb) as x(cod_regione int, nome text, slug text)
+       on conflict (cod_regione) do update set nome = excluded.nome, slug = excluded.slug`,
+      [JSON.stringify(a.regioni.map((r) => ({ cod_regione: r.cod, nome: r.nome, slug: slug(r.nome) })))],
+    );
+    await this.q(
+      `insert into province (sigla, nome, slug, cod_regione)
+       select * from jsonb_to_recordset($1::jsonb) as x(sigla text, nome text, slug text, cod_regione int)
+       on conflict (sigla) do update set nome = excluded.nome, slug = excluded.slug, cod_regione = excluded.cod_regione`,
+      [JSON.stringify(a.province.map((p) => ({ sigla: p.sigla, nome: p.nome, slug: slug(p.nome), cod_regione: p.codRegione })))],
+    );
+    // slug comune univoco per provincia (rari omonimi: si aggiunge il codice)
+    const visti = new Set<string>();
+    const comuni = a.comuni.map((c) => {
+      let s = slug(c.nome);
+      if (visti.has(`${c.sigla}|${s}`)) s = `${s}-${c.cod}`;
+      visti.add(`${c.sigla}|${s}`);
+      return { cod_istat: c.cod, nome: c.nome, slug: s, sigla_provincia: c.sigla };
+    });
+    for (let i = 0; i < comuni.length; i += 2000) {
+      await this.q(
+        `insert into comuni (cod_istat, nome, slug, sigla_provincia)
+         select * from jsonb_to_recordset($1::jsonb) as x(cod_istat int, nome text, slug text, sigla_provincia text)
+         on conflict (cod_istat) do update set nome = excluded.nome, sigla_provincia = excluded.sigla_provincia`,
+        [JSON.stringify(comuni.slice(i, i + 2000))],
+      );
+    }
+  }
+
+  // ───── aste
+  async idEsistenti(ids: number[]): Promise<Set<number>> {
+    if (!ids.length) return new Set();
+    const r = await this.q<{ id_annuncio: string }>("select id_annuncio from aste where id_annuncio = any($1::bigint[])", [ids]);
+    return new Set(r.map((x) => Number(x.id_annuncio)));
+  }
+
+  async salvaAsta(payload: unknown): Promise<{ nuova: boolean; variazioni: number }> {
+    const r = await this.q<{ r: any }>("select salva_asta($1::jsonb) as r", [JSON.stringify(payload)]);
+    const v = typeof r[0].r === "string" ? JSON.parse(r[0].r) : r[0].r;
+    return { nuova: !!v.nuova, variazioni: Number(v.variazioni) };
+  }
+
+  async asteIncomplete(limite = 5000): Promise<number[]> {
+    const r = await this.q<{ id_annuncio: string }>(
+      "select id_annuncio from aste where not dettaglio_completo and stato <> 'rimossa' order by data_ora_vendita desc nulls last limit $1",
+      [limite],
+    );
+    return r.map((x) => Number(x.id_annuncio));
+  }
+
+  async allegatiDaCaricare(idAnnuncio: number) {
+    return this.q<{ id_allegato: string; tipo: string | null; nome_file: string; link_pvp: string; sigla_provincia: string | null }>(
+      `select a.id_allegato, a.tipo, a.nome_file, a.link_pvp, s.sigla_provincia
+       from allegati a join aste s using (id_annuncio)
+       where a.id_annuncio = $1 and a.drive_file_id is null order by a.id_allegato`,
+      [idAnnuncio],
+    );
+  }
+
+  async segnaAllegato(idAllegato: number, driveId: string, link: string, sha256: string) {
+    await this.q(
+      "update allegati set drive_file_id = $2, drive_link = $3, sha256 = $4, scaricato_il = now() where id_allegato = $1",
+      [idAllegato, driveId, link, sha256],
+    );
+  }
+
+  /** Le foto arrivano come allegati JPG/PNG: le registro anche in `immagini` (ordine = id allegato). */
+  async registraImmagine(idAnnuncio: number, idAllegato: number, urlPvp: string, driveId: string, link: string) {
+    await this.q(
+      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link) values ($1, $2, $3, $4, $5)
+       on conflict (id_annuncio, ordine) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link`,
+      [idAnnuncio, idAllegato, urlPvp, driveId, link],
+    );
+  }
+
+  async chiudiSeCompleta(idAnnuncio: number) {
+    await this.q("select chiudi_asta_se_completa($1)", [idAnnuncio]);
+  }
+
+  async segnaRimossa(idAnnuncio: number) {
+    await this.q(
+      `with v as (select stato from aste where id_annuncio = $1 and stato <> 'rimossa')
+       insert into variazioni (id_annuncio, campo, valore_prima, valore_dopo)
+       select $1, 'stato', v.stato, 'rimossa' from v`,
+      [idAnnuncio],
+    );
+    await this.q("update aste set stato = 'rimossa', ultimo_controllo = now(), aggiornato_il = now() where id_annuncio = $1", [idAnnuncio]);
+  }
+
+  /**
+   * Ricontrollo "smart":
+   * - vendita entro ±finestra giorni (o passata da meno di `dopo` giorni): se non controllata da 20 ore
+   * - vendita oltre la finestra nel futuro: se non controllata da `lontane` giorni
+   * Ordine: prima le più vicine alla data di vendita.
+   */
+  async daRicontrollare(finestra: number, dopo: number, lontane: number, limite = 5000, forza = false): Promise<number[]> {
+    if (forza) {
+      const r = await this.q<{ id_annuncio: string }>(
+        `select id_annuncio from aste where dettaglio_completo and stato <> 'rimossa'
+           and data_ora_vendita >= (now() at time zone 'Europe/Rome') - make_interval(days => $1) limit $2`,
+        [dopo, limite],
+      );
+      return r.map((x) => Number(x.id_annuncio));
+    }
+    const r = await this.q<{ id_annuncio: string }>(
+      `select id_annuncio from aste
+       where dettaglio_completo and stato not in ('rimossa')
+         and data_ora_vendita >= (now() at time zone 'Europe/Rome') - make_interval(days => $2)
+         and (
+           (data_ora_vendita <= (now() at time zone 'Europe/Rome') + make_interval(days => $1)
+              and coalesce(ultimo_controllo, 'epoch') < now() - interval '20 hours')
+           or
+           (data_ora_vendita >  (now() at time zone 'Europe/Rome') + make_interval(days => $1)
+              and coalesce(ultimo_controllo, 'epoch') < now() - make_interval(days => $3))
+         )
+       order by abs(extract(epoch from data_ora_vendita - (now() at time zone 'Europe/Rome')))
+       limit $4`,
+      [finestra, dopo, lontane, limite],
+    );
+    return r.map((x) => Number(x.id_annuncio));
+  }
+
+  // ───── esecuzioni
+  async iniziaEsecuzione(zone: string[]): Promise<number> {
+    const r = await this.q<{ id: string }>("insert into esecuzioni (zone) values ($1) returning id", [zone]);
+    return Number(r[0].id);
+  }
+  async chiudiEsecuzione(id: number, dati: Record<string, unknown>) {
+    await this.q(
+      `update esecuzioni set fine = now(), stato = $2, richieste = $3, nuove = $4, aggiornate = $5,
+         variazioni = $6, file_caricati = $7, errori = $8, messaggio_errore = $9 where id = $1`,
+      [id, dati.stato, dati.richieste, dati.nuove, dati.aggiornate, dati.variazioni, dati.file_caricati, dati.errori, dati.messaggio ?? null],
+    );
+  }
+  async ultimaEsecuzioneOk(): Promise<Date | null> {
+    const r = await this.q<{ inizio: string | Date }>("select inizio from esecuzioni where stato = 'ok' order by inizio desc limit 1");
+    return r[0] ? new Date(r[0].inizio) : null;
+  }
+
+  async contaPerProvincia() {
+    return this.q<{ provincia: string; attive: number; totali: number; complete: number }>(
+      `select coalesce(provincia,'(n.d.)') provincia,
+              count(*) filter (where data_ora_vendita >= (now() at time zone 'Europe/Rome') - interval '30 days')::int attive,
+              count(*)::int totali,
+              count(*) filter (where dettaglio_completo)::int complete
+       from aste group by 1 order by 3 desc`,
+    );
+  }
+}

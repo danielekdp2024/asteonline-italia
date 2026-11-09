@@ -46,7 +46,7 @@ export class Repo {
   }
   async scriviConfig(chiave: string, valore: unknown) {
     await this.q(
-      `insert into pvp_config (chiave, valore, aggiornato_il) values ($1, $2::jsonb, now())
+      `insert into pvp_config (chiave, valore, aggiornato_il) values ($1, $2::text::jsonb, now())
        on conflict (chiave) do update set valore = excluded.valore, aggiornato_il = now()`,
       [chiave, JSON.stringify(valore)],
     );
@@ -70,13 +70,13 @@ export class Repo {
   async caricaAnagrafica(a: Anagrafica) {
     await this.q(
       `insert into regioni (cod_regione, nome, slug)
-       select * from jsonb_to_recordset($1::jsonb) as x(cod_regione int, nome text, slug text)
+       select * from jsonb_to_recordset($1::text::jsonb) as x(cod_regione int, nome text, slug text)
        on conflict (cod_regione) do update set nome = excluded.nome, slug = excluded.slug`,
       [JSON.stringify(a.regioni.map((r) => ({ cod_regione: r.cod, nome: r.nome, slug: slug(r.nome) })))],
     );
     await this.q(
       `insert into province (sigla, nome, slug, cod_regione)
-       select * from jsonb_to_recordset($1::jsonb) as x(sigla text, nome text, slug text, cod_regione int)
+       select * from jsonb_to_recordset($1::text::jsonb) as x(sigla text, nome text, slug text, cod_regione int)
        on conflict (sigla) do update set nome = excluded.nome, slug = excluded.slug, cod_regione = excluded.cod_regione`,
       [JSON.stringify(a.province.map((p) => ({ sigla: p.sigla, nome: p.nome, slug: slug(p.nome), cod_regione: p.codRegione })))],
     );
@@ -91,7 +91,7 @@ export class Repo {
     for (let i = 0; i < comuni.length; i += 2000) {
       await this.q(
         `insert into comuni (cod_istat, nome, slug, sigla_provincia)
-         select * from jsonb_to_recordset($1::jsonb) as x(cod_istat int, nome text, slug text, sigla_provincia text)
+         select * from jsonb_to_recordset($1::text::jsonb) as x(cod_istat int, nome text, slug text, sigla_provincia text)
          on conflict (cod_istat) do update set nome = excluded.nome, sigla_provincia = excluded.sigla_provincia`,
         [JSON.stringify(comuni.slice(i, i + 2000))],
       );
@@ -106,7 +106,7 @@ export class Repo {
   }
 
   async salvaAsta(payload: unknown): Promise<{ nuova: boolean; variazioni: number }> {
-    const r = await this.q<{ r: any }>("select salva_asta($1::jsonb) as r", [JSON.stringify(payload)]);
+    const r = await this.q<{ r: any }>("select salva_asta($1::text::jsonb) as r", [JSON.stringify(payload)]);
     const v = typeof r[0].r === "string" ? JSON.parse(r[0].r) : r[0].r;
     return { nuova: !!v.nuova, variazioni: Number(v.variazioni) };
   }

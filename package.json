@@ -15,7 +15,8 @@
     "drive:auth": "tsx scripts/drive-auth.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "drive:prova": "tsx scripts/prova-drive.ts"
+    "drive:prova": "tsx scripts/prova-drive.ts",
+    "db:migra": "tsx scripts/migra.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

@@ -18,10 +18,14 @@ Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
    - Database password: clic su *Generate*, poi **copiala e salvala** (servirà subito)
    - Region: **Central EU (Frankfurt)**
    - Piano: **Free** (basta: i documenti vanno su Drive, non qui)
-3. Quando il progetto è pronto: **SQL Editor** → **New query** → incolla tutto il contenuto di
-   `supabase/migrations/0001_schema.sql` → **Run**. Deve rispondere "Success. No rows returned".
-4. In alto clicca **Connect** → scheda **Session pooler** → copia la stringa *URI*, sostituisci
-   `[YOUR-PASSWORD]` con la password del punto 2 e mettila in `.env` come `DATABASE_URL`.
+3. In alto clicca **Connect** → **Direct** → Connection Method **Session pooler** → copia la stringa *URI*,
+   sostituisci `[YOUR-PASSWORD]` con la password del punto 2 e mettila in `.env` come `DATABASE_URL`.
+   Se la password contiene caratteri speciali (`@ # / % :`) vanno codificati (es. `@` → `%40`).
+4. Installa lo schema del database:
+   ```bash
+   npm run db:migra
+   ```
+   Lo stesso comando applica in futuro le nuove modifiche allo schema (`supabase/migrations/`).
 
 ### 2. Google Drive (archivio dei documenti)
 

@@ -1,0 +1,95 @@
+/**
+ * Collauda la migration e la funzione salva_asta su un Postgres reale (PGlite, in memoria).
+ * Verifica: idempotenza (seconda esecuzione = nessun duplicato), variazioni, completamento.
+ */
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { righeDaDettaglio, rigaStorico } from "../src/normalizza/asta.js";
+import { anagraficaDaFiltri, Geografia, slug } from "../src/normalizza/geografia.js";
+import { Dettaglio, valida } from "../src/pvp/schemi.js";
+
+const anag = anagraficaDaFiltri(JSON.parse(readFileSync("test/fixtures/filtri.json", "utf8")));
+const geo = new Geografia(anag);
+let db: PGlite;
+
+function payload(id: number, modifica?: (raw: any) => void) {
+  const f = JSON.parse(readFileSync(`test/fixtures/dettaglio-${id}.json`, "utf8"));
+  modifica?.(f.dettaglio);
+  const d = valida(Dettaglio, f.dettaglio, "test");
+  const r = righeDaDettaglio(d, f.dettaglio, geo);
+  const storico = (f.storico as any[]).map((s) => rigaStorico(d.lotto.idLotto, valida(Dettaglio, s, "storico")));
+  return { ...r, storico, raw_elenco: null };
+}
+
+const salva = async (p: unknown) =>
+  (await db.query<{ r: any }>("select salva_asta($1::jsonb) as r", [JSON.stringify(p)])).rows[0].r;
+const conta = async (t: string) => Number((await db.query<{ n: number }>(`select count(*)::int n from ${t}`)).rows[0].n);
+
+beforeAll(async () => {
+  db = new PGlite();
+  // ruoli Supabase assenti in PGlite: li creo per far passare i REVOKE
+  await db.exec("create role anon; create role authenticated;");
+  await db.exec(readFileSync("supabase/migrations/0001_schema.sql", "utf8"));
+  // anagrafica (solo Lazio per velocità)
+  const lazio = anag.regioni.find((r) => r.nome === "Lazio")!;
+  await db.query("insert into regioni values ($1,$2,$3)", [lazio.cod, lazio.nome, slug(lazio.nome)]);
+  for (const p of anag.province.filter((p) => p.codRegione === lazio.cod)) {
+    await db.query("insert into province values ($1,$2,$3,$4)", [p.sigla, p.nome, slug(p.nome), p.codRegione]);
+  }
+  for (const c of anag.comuni.filter((c) => ["RM", "VT", "RI", "LT", "FR"].includes(c.sigla))) {
+    await db.query("insert into comuni values ($1,$2,$3,$4) on conflict do nothing", [c.cod, c.nome, slug(c.nome), c.sigla]);
+  }
+}, 60000);
+
+describe("salva_asta", () => {
+  it("prima esecuzione inserisce", async () => {
+    expect(await salva(payload(4657704))).toEqual({ nuova: true, variazioni: 0 });
+    expect(await salva(payload(4567080))).toEqual({ nuova: true, variazioni: 0 });
+    expect(await conta("aste")).toBe(2);
+    expect(await conta("allegati")).toBe(6);
+    expect(await conta("storico_vendite")).toBe(1);
+    const r = (await db.query<any>("select sigla_provincia, cod_comune, regione, stato, link_pvp from aste where id_annuncio=4657704")).rows[0];
+    expect(r).toMatchObject({ sigla_provincia: "RM", cod_comune: 58091, regione: "Lazio", stato: "in_corso" });
+    expect(r.link_pvp).toBe("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=4657704");
+  });
+
+  it("seconda esecuzione identica: nessun duplicato, nessuna variazione", async () => {
+    expect(await salva(payload(4657704))).toEqual({ nuova: false, variazioni: 0 });
+    expect(await salva(payload(4567080))).toEqual({ nuova: false, variazioni: 0 });
+    expect(await conta("aste")).toBe(2);
+    expect(await conta("allegati")).toBe(6);
+    expect(await conta("variazioni")).toBe(0);
+  });
+
+  it("registra le variazioni (rinvio con ribasso)", async () => {
+    const r = await salva(
+      payload(4657704, (raw) => {
+        raw.impoBaseAsta = 250000;
+        raw.dataVendita = "25/03/2027";
+      }),
+    );
+    expect(r).toEqual({ nuova: false, variazioni: 2 });
+    const v = (await db.query<any>("select campo, valore_prima, valore_dopo from variazioni order by campo")).rows;
+    expect(v.map((x: any) => x.campo)).toEqual(["data_ora_vendita", "prezzo_base"]);
+  });
+
+  it("mantiene il riferimento Drive degli allegati già caricati", async () => {
+    await db.query("update allegati set drive_file_id='abc' where id_annuncio=4657704");
+    await salva(payload(4657704));
+    const n = (await db.query<any>("select count(*)::int n from allegati where id_annuncio=4657704 and drive_file_id='abc'")).rows[0].n;
+    expect(n).toBe(2);
+    const ok = (await db.query<any>("select chiudi_asta_se_completa(4657704) as ok")).rows[0].ok;
+    expect(ok).toBe(true);
+    const ko = (await db.query<any>("select chiudi_asta_se_completa(4567080) as ok")).rows[0].ok;
+    expect(ko).toBe(null);
+  });
+
+  it("dati non validi: la transazione si annulla per intero", async () => {
+    const p = payload(4567080);
+    (p.asta as any).categoria = "categoria_inesistente";
+    const prima = await conta("variazioni");
+    await expect(salva(p)).rejects.toThrow();
+    expect(await conta("variazioni")).toBe(prima);
+  });
+});

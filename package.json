@@ -1,0 +1,32 @@
+{
+  "name": "asta-online-italia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Motore di raccolta delle aste dal Portale delle Vendite Pubbliche (PVP)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "raccolta": "tsx src/index.ts",
+    "discovery": "tsx scripts/discovery.ts",
+    "conta": "tsx scripts/conta-province.ts",
+    "verifica": "tsx scripts/verifica-campione.ts",
+    "drive:auth": "tsx scripts/drive-auth.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.0",
+    "dotenv": "^18.0.10",
+    "googleapis": "^189.0.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.15",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

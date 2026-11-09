@@ -14,7 +14,8 @@
     "verifica": "tsx scripts/verifica-campione.ts",
     "drive:auth": "tsx scripts/drive-auth.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "drive:prova": "tsx scripts/prova-drive.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

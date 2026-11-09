@@ -89,6 +89,11 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /** Sposta nel cestino un file creato dall'app (recuperabile per 30 giorni). */
+  async cestina(fileId: string) {
+    await this.api.files.update({ fileId, requestBody: { trashed: true } });
+  }
+
   /** Spazio occupato/disponibile sull'account (per avvisare prima di riempirlo). */
   async quota() {
     const r = await this.api.about.get({ fields: "storageQuota" });

@@ -192,6 +192,15 @@ export class Repo {
   }
 
   // ───── esecuzioni
+  /** Un'altra esecuzione è in corso? (avviata da meno di `ore` ore e non chiusa) */
+  async esecuzioneInCorso(ore = 16): Promise<{ id: number; inizio: Date } | null> {
+    const r = await this.q<{ id: string; inizio: string | Date }>(
+      "select id, inizio from esecuzioni where stato = 'in_corso' and inizio > now() - make_interval(hours => $1) order by inizio desc limit 1",
+      [ore],
+    );
+    return r[0] ? { id: Number(r[0].id), inizio: new Date(r[0].inizio) } : null;
+  }
+
   async iniziaEsecuzione(zone: string[]): Promise<number> {
     const r = await this.q<{ id: string }>("insert into esecuzioni (zone) values ($1) returning id", [zone]);
     return Number(r[0].id);

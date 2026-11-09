@@ -36,6 +36,15 @@ async function main() {
     : await connettiPostgres(process.env.DATABASE_URL ?? errore("Manca DATABASE_URL (vedi README)."));
   const repo = new Repo(conn.q);
   const archivio: Archivio = arg("--senza-file") || LOCALE ? new ArchivioLocale() : new ArchivioDrive();
+  const altra = arg("--ignora-blocco") ? null : await repo.esecuzioneInCorso();
+  if (altra) {
+    console.log(
+      `⏸️  L'esecuzione #${altra.id} è ancora in corso (avviata ${altra.inizio.toLocaleString("it-IT", { timeZone: "Europe/Rome" })}): ` +
+        "non ne avvio un'altra per non raddoppiare le richieste al PVP.",
+    );
+    await conn.chiudi();
+    return;
+  }
   const zone = zoneAttive().map((z) => (z.province === "*" ? `${z.chiave}:*` : `${z.chiave}:${z.province.join(",")}`));
   const idEsec = await repo.iniziaEsecuzione(zone);
   console.log(`▶️  Esecuzione #${idEsec} — zone: ${zone.join(" | ")}${LOCALE ? " — MODALITÀ LOCALE" : ""}`);

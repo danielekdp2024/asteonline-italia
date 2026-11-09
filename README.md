@@ -52,8 +52,8 @@ in un database **Supabase** e archivia i PDF (avviso, ordinanza, perizia, foto) 
    Si apre il browser: accedi, accetta. Il terminale stampa `GOOGLE_REFRESH_TOKEN=…` da copiare in `.env`.
 
 L'app vede **solo i file che crea lei** (scope `drive.file`), non il resto del tuo Drive.
-Spazio: per Viterbo, Roma e Rieti servono circa 8–15 GB. Il piano gratuito di Google (15 GB) è
-condiviso con Gmail e Foto, quindi probabilmente serve Google One 100 GB.
+Spazio: per Viterbo, Roma e Rieti servono circa 8–15 GB (stima), ampiamente nei limiti del piano
+Google One da 2 TB in uso. Il motore controlla comunque lo spazio libero prima di caricare.
 
 ### 3. File .env
 

@@ -201,6 +201,21 @@ export class Repo {
     return r[0] ? { id: Number(r[0].id), inizio: new Date(r[0].inizio) } : null;
   }
 
+  /**
+   * Per la raccolta notturna pianificata: c'è già un'esecuzione riuscita o in corso,
+   * partita oggi (ora italiana) dopo le 03:00? Serve perché GitHub può ritardare
+   * l'avvio anche di ore: la raccolta deve girare UNA volta al giorno, non a un'ora esatta.
+   */
+  async esecuzioneGiaFattaOggi(): Promise<boolean> {
+    const r = await this.q<{ n: number }>(
+      `select count(*)::int as n from esecuzioni
+       where stato in ('ok', 'in_corso')
+         and (inizio at time zone 'Europe/Rome')::date = (now() at time zone 'Europe/Rome')::date
+         and (inizio at time zone 'Europe/Rome')::time >= time '03:00'`,
+    );
+    return Number(r[0].n) > 0;
+  }
+
   async iniziaEsecuzione(zone: string[]): Promise<number> {
     const r = await this.q<{ id: string }>("insert into esecuzioni (zone) values ($1) returning id", [zone]);
     return Number(r[0].id);

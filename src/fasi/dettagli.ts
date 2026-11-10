@@ -11,7 +11,14 @@ import type { ElementoRicerca } from "../pvp/schemi.js";
 import { eImmagine } from "../storage/archivio.js";
 import { controllaTempo, provinciaInQualcheZona, type Contesto } from "./contesto.js";
 
-export type Esito = "nuova" | "aggiornata" | "fuori_zona" | "rimossa" | "assente";
+export type Esito = "nuova" | "aggiornata" | "fuori_zona" | "rimossa" | "assente" | "errore";
+
+/** Toglie i doppioni per chiave, tenendo l'ULTIMA occorrenza (la più aggiornata). */
+export function unici<T>(righe: T[], chiave: (r: T) => unknown): T[] {
+  const m = new Map<unknown, T>();
+  for (const r of righe) m.set(chiave(r), r);
+  return [...m.values()];
+}
 
 export async function elaboraAsta(
   ctx: Contesto,
@@ -35,10 +42,18 @@ export async function elaboraAsta(
   const storico = opz.conStorico
     ? (await scaricaStorico(ctx.ep, scheda.dettaglio.lotto.idLotto)).map((s) => rigaStorico(scheda.dettaglio.lotto.idLotto, s))
     : [];
-  // l'asta corrente entra sempre nello storico del suo lotto
+  // l'asta corrente entra sempre nello storico del suo lotto.
+  // Il PVP a volte include l'annuncio stesso tra le "vendite precedenti": si tiene una riga sola.
   storico.push(rigaStorico(scheda.dettaglio.lotto.idLotto, scheda.dettaglio));
 
-  const r = await ctx.repo.salvaAsta({ ...righe, storico, raw_elenco: opz.elenco ?? null });
+  const r = await ctx.repo.salvaAsta({
+    ...righe,
+    beni: unici(righe.beni, (b) => b.id_bene),
+    allegati: unici(righe.allegati, (a) => a.id_allegato),
+    eventi: unici(righe.eventi, (e) => e.id_evento),
+    storico: unici(storico, (s) => s.id_annuncio),
+    raw_elenco: opz.elenco ?? null,
+  });
   if (r.nuova) ctx.conta.nuove++;
   else ctx.conta.aggiornate++;
   ctx.conta.variazioni += r.variazioni;

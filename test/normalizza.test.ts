@@ -88,3 +88,11 @@ describe("righe database", () => {
     );
   });
 });
+
+import { unici } from "../src/fasi/dettagli.js";
+describe("doppioni (caso reale: asta 4622450 inclusa nelle sue stesse vendite precedenti)", () => {
+  it("tiene una sola riga per chiave, l'ultima", () => {
+    const st = [{ id_annuncio: 1, esito: null }, { id_annuncio: 2, esito: "ASDES" }, { id_annuncio: 1, esito: "AGGIU" }];
+    expect(unici(st, (s) => s.id_annuncio)).toEqual([{ id_annuncio: 1, esito: "AGGIU" }, { id_annuncio: 2, esito: "ASDES" }]);
+  });
+});

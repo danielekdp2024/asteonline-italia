@@ -2,8 +2,9 @@ name: Raccolta aste PVP
 
 on:
   schedule:
-    # 03:30 ora italiana: 01:30 UTC con l'ora legale, 02:30 UTC con l'ora solare.
-    # Partono entrambi; il primo passo lascia proseguire solo quello giusto.
+    # Obiettivo 03:30 ora italiana (01:30 UTC con l'ora legale, 02:30 UTC con l'ora solare).
+    # GitHub può ritardare l'avvio anche di ore: per questo il programma (--notturna) non guarda
+    # l'ora esatta ma parte dopo le 03:00 e UNA sola volta al giorno; gli altri avvii escono subito.
     - cron: "30 1 * * *"
     - cron: "30 2 * * *"
   workflow_dispatch:
@@ -22,30 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - name: Controllo orario (solo le 03 a Roma)
-        id: ora
-        run: |
-          ORA=$(TZ=Europe/Rome date +%H)
-          echo "Ora a Roma: $ORA"
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$ORA" != "03" ]; then
-            echo "salta=1" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/checkout@v4
-        if: steps.ora.outputs.salta != '1'
 
       - uses: actions/setup-node@v4
-        if: steps.ora.outputs.salta != '1'
         with:
           node-version: 22
           cache: npm
 
       - name: Installa dipendenze
-        if: steps.ora.outputs.salta != '1'
         run: npm ci --omit=optional
 
       - name: Raccolta
-        if: steps.ora.outputs.salta != '1'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -54,4 +42,4 @@ jobs:
           DRIVE_CARTELLA: AsteOnline Italia
           MINUTI_MAX: "330"
           OPZIONI: ${{ github.event.inputs.opzioni }}
-        run: npm run raccolta -- $OPZIONI
+        run: npm run raccolta -- ${{ github.event_name == 'schedule' && '--notturna' || '' }} $OPZIONI

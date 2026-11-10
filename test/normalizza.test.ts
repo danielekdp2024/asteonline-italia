@@ -87,6 +87,9 @@ describe("righe database", () => {
       "https://resource-pvp.giustizia.it/allegati/1/Avviso%20di%20vendita.pdf?versionId=x",
     );
   });
+  it("URL allegato con un % letterale nel nome (caso reale: asta 4599437)", () => {
+    expect(urlAllegato("https://h", "/a/1/quota 50%.pdf")).toBe("https://h/a/1/quota%2050%25.pdf");
+  });
 });
 
 import { unici } from "../src/fasi/dettagli.js";

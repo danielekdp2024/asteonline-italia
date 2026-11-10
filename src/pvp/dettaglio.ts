@@ -44,9 +44,18 @@ export function urlAllegato(bucketsHost: string, linkAllegato: string): string {
   const [percorso, query] = linkAllegato.split("?");
   const codificato = percorso
     .split("/")
-    .map((seg) => encodeURIComponent(decodeURIComponent(seg)))
+    .map((seg) => encodeURIComponent(decodificaSicura(seg)))
     .join("/");
   return `${bucketsHost.replace(/\/$/, "")}${codificato}${query ? `?${query}` : ""}`;
+}
+
+/** Un nome file può contenere un "%" letterale (es. "sconto 20%.pdf"): in quel caso resta com'è. */
+function decodificaSicura(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
 }
 
 export async function scaricaAllegato(ep: Endpoint, linkAllegato: string): Promise<Buffer> {

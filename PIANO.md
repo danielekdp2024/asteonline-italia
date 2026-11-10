@@ -1,5 +1,16 @@
 # AsteOnline Italia — Fase 1: motore di raccolta PVP + database
 
+> ⚠️ **Documento storico (superato).** È il piano scritto il 09/11/2026, prima di costruire il motore.
+> Le note tecniche sul PVP (sezione 1) restano valide; il resto è stato in parte cambiato in corsa:
+> - i documenti vanno su **Google Drive** (non nello Storage di Supabase);
+> - la prima raccolta (backfill) è stata fatta sul Mac il 10/11/2026: 2.051 aste (Roma 1.599, Viterbo 303, Rieti 149);
+> - la raccolta notturna gira su GitHub Actions con `--notturna` (una volta al giorno, dopo le 03:00 ora di Roma);
+> - lo user-agent punta a www.asteonlineitalia.it;
+> - gli annunci "fuori zona" già verificati sono ricordati in `pvp_config` (chiave `fuori_zona`).
+>
+> **Per l'uso quotidiano fa fede il [README](README.md).**
+
+
 Piano da approvare prima di scrivere codice. Verifiche fatte sul PVP il 09/11/2026.
 
 ---

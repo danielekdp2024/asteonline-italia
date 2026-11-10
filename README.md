@@ -64,9 +64,12 @@ gh secret set -f .env
 
 ### 4. Prima raccolta
 
-La prima raccolta scarica circa 2.000 aste e 12.000 documenti, con una richiesta ogni 2–3 secondi:
-servono circa **14 ore**. GitHub interrompe ogni esecuzione dopo 5,5 ore, ma la raccolta riprende
-da dove si era fermata: **in 3 notti** il backfill è completo, poi ogni notte basta meno di un'ora.
+La prima raccolta (backfill) scarica circa 2.000 aste e 12.000 documenti, con una richiesta ogni
+2–3 secondi: servono molte ore. **È già stata fatta sul Mac il 10/11/2026** (2.051 aste: Roma 1.599,
+Viterbo 303, Rieti 149). Quando è finita senza aste saltate, nella tabella `pvp_config` compare la
+riga `backfill:Lazio`: da lì in poi ogni notte si cercano solo le pubblicazioni nuove.
+
+Se una notte GitHub la interrompe (limite di 5,5 ore), la raccolta riprende da dove si era fermata.
 Per avviarla subito senza aspettare le 03:30:
 ```bash
 gh workflow run raccolta.yml
@@ -92,6 +95,8 @@ gh workflow run raccolta.yml
 2. **Aste rimaste a metà**: completa i documenti non ancora archiviati.
 3. **Nuove aste**: legge gli annunci per data di pubblicazione e si ferma appena ritrova quelli già noti.
    Per ognuna salva la scheda, lo storico del lotto e tutti i documenti.
+   Gli annunci senza provincia nell'elenco del PVP che si rivelano fuori zona vengono ricordati
+   (`pvp_config`, chiave `fuori_zona`) e non si riscaricano più.
 4. **Ricontrollo "smart"**:
    - ogni notte le aste con vendita entro ±30 giorni (o passata da meno di 30 giorni);
    - una volta a settimana quelle più lontane.

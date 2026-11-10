@@ -1,11 +1,12 @@
 /**
  * npm run drive:auth
- * Apre la pagina di consenso Google, riceve il codice su 127.0.0.1:53682 e stampa il refresh token
- * da mettere in .env (GOOGLE_REFRESH_TOKEN) e nei secret di GitHub.
+ * Apre la pagina di consenso Google, riceve il codice su 127.0.0.1:53682 e salva il refresh token
+ * in .env (GOOGLE_REFRESH_TOKEN) e nel segreto GitHub omonimo, senza stamparlo.
  */
 import "dotenv/config";
 import { createServer } from "node:http";
-import { exec } from "node:child_process";
+import { exec, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { clientOAuth, SCOPE_DRIVE } from "../src/storage/drive.js";
 
 const auth = clientOAuth();
@@ -26,8 +27,16 @@ const server = createServer(async (req, res) => {
     console.error("Google non ha restituito un refresh token. Revoca l'accesso su myaccount.google.com/permissions e riprova.");
     process.exit(1);
   }
-  console.log("\n✅ Autorizzazione riuscita. Aggiungi questa riga al file .env:\n");
-  console.log(`GOOGLE_REFRESH_TOKEN=${tokens.refresh_token}\n`);
+  const riga = `GOOGLE_REFRESH_TOKEN=${tokens.refresh_token}`;
+  const env = existsSync(".env") ? readFileSync(".env", "utf8") : "";
+  writeFileSync(".env", /^GOOGLE_REFRESH_TOKEN=.*$/m.test(env) ? env.replace(/^GOOGLE_REFRESH_TOKEN=.*$/m, riga) : `${env.trimEnd()}\n${riga}\n`);
+  console.log("\n✅ Autorizzazione riuscita: token salvato in .env.");
+  try {
+    execFileSync("gh", ["secret", "set", "GOOGLE_REFRESH_TOKEN"], { input: tokens.refresh_token, stdio: ["pipe", "ignore", "pipe"] });
+    console.log("✅ Segreto GOOGLE_REFRESH_TOKEN aggiornato su GitHub.");
+  } catch {
+    console.log("⚠️  Non sono riuscito ad aggiornare il segreto su GitHub: esegui  gh secret set GOOGLE_REFRESH_TOKEN  e incolla il valore da .env");
+  }
 });
 
 server.listen(53682, "127.0.0.1", () => {

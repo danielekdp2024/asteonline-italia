@@ -122,15 +122,24 @@ async function main() {
     console.log(`\n📥 Annunci nuovi da scaricare: ${lista.length}`);
     let i = 0;
     const esiti: Record<string, number> = {};
-    for (const el of lista) {
-      i++;
-      const esito = await sicura(el.id, { elenco: el, conStorico: true });
-      esiti[esito] = (esiti[esito] ?? 0) + 1;
-      if (esito === "fuori_zona") console.log(`   · ${el.id}: fuori zona (provincia mancante nell'elenco, verificata dal dettaglio)`);
-      if (i % 10 === 0 || i === lista.length) {
-        const min = ((Date.now() - inizio) / 60000).toFixed(0);
-        console.log(`   ${i}/${lista.length} (${esito}) — file: ${ctx.conta.file}, richieste: ${statistiche.richieste}, ${min} min`);
+    const nuoviFuoriZona: number[] = [];
+    try {
+      for (const el of lista) {
+        i++;
+        const esito = await sicura(el.id, { elenco: el, conStorico: true });
+        esiti[esito] = (esiti[esito] ?? 0) + 1;
+        if (esito === "fuori_zona") {
+          nuoviFuoriZona.push(el.id);
+          console.log(`   · ${el.id}: fuori zona (provincia mancante nell'elenco, verificata dal dettaglio)`);
+        }
+        if (i % 10 === 0 || i === lista.length) {
+          const min = ((Date.now() - inizio) / 60000).toFixed(0);
+          console.log(`   ${i}/${lista.length} (${esito}) — file: ${ctx.conta.file}, richieste: ${statistiche.richieste}, ${min} min`);
+        }
       }
+    } finally {
+      // anche se l'esecuzione si interrompe, quelli già verificati non si riscaricano più
+      await repo.ricordaFuoriZona(nuoviFuoriZona).catch((e) => console.error("Impossibile salvare gli annunci fuori zona:", e));
     }
     if (lista.length) console.log(`   esiti: ${JSON.stringify(esiti)}`);
     // il backfill si considera finito solo se nessuna asta è fallita (altrimenti la prossima volta si riprova)

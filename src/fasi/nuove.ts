@@ -19,6 +19,8 @@ export async function trovaNuove(ctx: Contesto): Promise<{ candidati: Map<number
   const zoneInBackfill: string[] = [];
   const limiteVendita = isoLocaleRoma(new Date(Date.now() - GIORNI_DOPO_VENDITA * 86400_000));
   const ultimaOk = await ctx.repo.ultimaEsecuzioneOk();
+  const fuoriZona = await ctx.repo.fuoriZonaNoti();
+  let saltatiFuoriZona = 0;
 
   for (const zona of zoneAttive()) {
     const backfill = !(await ctx.repo.leggiConfig(`backfill:${zona.chiave}`));
@@ -35,6 +37,10 @@ export async function trovaNuove(ctx: Contesto): Promise<{ candidati: Map<number
       const validi = backfill ? inZona.filter((e) => (e.dataOraVendita ?? "") >= limiteVendita) : inZona;
       const noti = await ctx.repo.idEsistenti(validi.map((e) => e.id));
       for (const e of validi) {
+        if (fuoriZona.has(e.id)) {
+          saltatiFuoriZona++;
+          continue;
+        }
         if (!noti.has(e.id) && !candidati.has(e.id)) {
           candidati.set(e.id, e);
           trovatiZona++;
@@ -48,11 +54,12 @@ export async function trovaNuove(ctx: Contesto): Promise<{ candidati: Map<number
       if (!backfill) {
         if (soglia && ultimo.dataPubblicazione < soglia) break;
         // sicurezza: pagina intera senza nulla di nuovo nelle nostre zone
-        if (validi.length > 0 && validi.every((e) => noti.has(e.id))) break;
+        if (validi.length > 0 && validi.every((e) => noti.has(e.id) || fuoriZona.has(e.id))) break;
       }
       if (ctx.limiteNuove && candidati.size >= ctx.limiteNuove) break;
     }
     console.log("");
   }
+  if (saltatiFuoriZona) console.log(`   (saltati ${saltatiFuoriZona} annunci già noti come fuori zona)`);
   return { candidati, zoneInBackfill };
 }

@@ -93,3 +93,19 @@ describe("salva_asta", () => {
     expect(await conta("variazioni")).toBe(prima);
   });
 });
+
+describe("annunci fuori zona (pvp_config)", () => {
+  it("li ricorda, non duplica e dimentica quelli vecchi", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    expect((await repo.fuoriZonaNoti()).size).toBe(0);
+    await repo.ricordaFuoriZona([111, 222]);
+    await repo.ricordaFuoriZona([222, 333]);
+    expect([...(await repo.fuoriZonaNoti())].sort()).toEqual([111, 222, 333]);
+    // una voce vecchia di un anno viene tolta alla scrittura successiva
+    await repo.scriviConfig("fuori_zona", { ...(await repo.leggiConfig<object>("fuori_zona")), 999: "2025-01-01" });
+    await repo.ricordaFuoriZona([444]);
+    expect((await repo.fuoriZonaNoti()).has(999)).toBe(false);
+    expect((await repo.fuoriZonaNoti()).size).toBe(4);
+  });
+});

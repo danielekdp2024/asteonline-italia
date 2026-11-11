@@ -9,7 +9,7 @@
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
 import "dotenv/config";
-import { FINESTRA_CONTROLLO_GIORNALIERO, GIORNI_DOPO_VENDITA, GIORNI_TRA_CONTROLLI_LONTANI } from "../config/zone.js";
+import { GIORNI_TRA_CONTROLLI } from "../config/zone.js";
 import { connettiPglite, connettiPostgres, Repo } from "./db/repo.js";
 import { anagraficaDaFiltri, Geografia } from "./normalizza/geografia.js";
 import { ErroreFatale, getJson, statistiche } from "./pvp/client.js";
@@ -17,8 +17,8 @@ import { Endpoint } from "./pvp/discovery.js";
 import { ErroreSchema } from "./pvp/schemi.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
 import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
-import { trovaNuove } from "./fasi/nuove.js";
-import { firmaZone, provinceZona, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
+import { leggiElenco } from "./fasi/nuove.js";
+import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
 const arg = (n: string) => process.argv.includes(n);
 const valore = (n: string) => {
@@ -114,11 +114,9 @@ async function main() {
     if (incomplete.length) console.log(`\n🧩 Completo ${incomplete.length} aste rimaste a metà`);
     for (const id of incomplete) await archiviaAllegati(ctx, id);
 
-    // 1. nuove aste
-    const { candidati, zoneInBackfill } = arg("--solo-ricontrollo")
-      ? { candidati: new Map(), zoneInBackfill: [] as string[] }
-      : await trovaNuove(ctx);
-    const lista = [...candidati.values()].slice(0, LIMITE ?? Infinity);
+    // 1. elenco del PVP (solo aste future): nuove, cambiate, sparite
+    const elenco = await leggiElenco(ctx);
+    const lista = arg("--solo-ricontrollo") ? [] : [...elenco.candidati.values()].slice(0, LIMITE ?? Infinity);
     console.log(`\n📥 Annunci nuovi da scaricare: ${lista.length}`);
     let i = 0;
     const esiti: Record<string, number> = {};
@@ -142,22 +140,23 @@ async function main() {
       await repo.ricordaFuoriZona(nuoviFuoriZona, firmaZone()).catch((e) => console.error("Impossibile salvare gli annunci fuori zona:", e));
     }
     if (lista.length) console.log(`   esiti: ${JSON.stringify(esiti)}`);
-    // il backfill si considera finito solo se nessuna asta è fallita (altrimenti la prossima volta si riprova)
-    if (!LIMITE && asteFallite.length === 0)
-      for (const z of zoneAttive().filter((z) => zoneInBackfill.includes(z.chiave)))
-        await repo.scriviConfig(`backfill:${z.chiave}`, { completato: new Date().toISOString(), province: provinceZona(z) });
-
-    // 2. ricontrollo delle aste note
+    // 2. ricontrollo delle aste FUTURE già note: cambiate nell'elenco, sparite dall'elenco,
+    //    oppure non ricontrollate da più di GIORNI_TRA_CONTROLLI giorni. Le aste passate non si toccano più.
     const daControllare =
       LIMITE && !arg("--solo-ricontrollo")
         ? []
-        : await repo.daRicontrollare(
-            FINESTRA_CONTROLLO_GIORNALIERO,
-            GIORNI_DOPO_VENDITA,
-            GIORNI_TRA_CONTROLLI_LONTANI,
-            LIMITE ?? 5000,
-            arg("--forza-ricontrollo"),
-          );
+        : [
+            ...new Set([
+              ...elenco.cambiate,
+              ...(await repo.daRicontrollare({
+                visti: elenco.completo ? elenco.visti : undefined,
+                giorni: GIORNI_TRA_CONTROLLI,
+                limite: 5000,
+                forza: arg("--forza-ricontrollo"),
+              })),
+            ]),
+          ];
+    if (elenco.cambiate.length) console.log(`\n✏️  Aste cambiate secondo l'elenco del PVP: ${elenco.cambiate.length}`);
     console.log(`\n🔁 Aste da ricontrollare: ${daControllare.length}`);
     i = 0;
     for (const id of daControllare) {

@@ -24,9 +24,13 @@ export const ZONE: Zona[] = [
 /** Tipi di lotto da raccogliere (IMMOBILI, MOBILI, CREDITI, AZIENDE, ALTRO). Vuoto = tutti. */
 export const TIPI_LOTTO: string[] = [];
 
-/** Giorni dopo la data di vendita in cui un'asta resta "da ricontrollare". */
-export const GIORNI_DOPO_VENDITA = 30;
-
-/** Ricontrollo "smart": entro questa finestra (± giorni dalla vendita) ogni notte, altrimenti settimanale. */
-export const FINESTRA_CONTROLLO_GIORNALIERO = 30;
-export const GIORNI_TRA_CONTROLLI_LONTANI = 7;
+/**
+ * Orizzonte: si seguono solo le aste con la data di vendita ancora da venire.
+ * Passata la data, l'esperimento non interessa più; un eventuale nuovo esperimento
+ * di vendita è un annuncio nuovo e viene raccolto come asta nuova.
+ *
+ * Ogni notte l'elenco del PVP dice quali aste sono cambiate (prezzo, offerta minima, data):
+ * di quelle si riapre la scheda. Come rete di sicurezza (documenti aggiunti, sospensioni…)
+ * la scheda di ogni asta futura si riapre comunque almeno ogni GIORNI_TRA_CONTROLLI giorni.
+ */
+export const GIORNI_TRA_CONTROLLI = 7;

@@ -138,7 +138,9 @@ export class Repo {
 
   async asteIncomplete(limite = 5000): Promise<number[]> {
     const r = await this.q<{ id_annuncio: string }>(
-      "select id_annuncio from aste where not dettaglio_completo and stato <> 'rimossa' order by data_ora_vendita desc nulls last limit $1",
+      `select id_annuncio from aste where not dettaglio_completo and stato <> 'rimossa'
+         and (data_ora_vendita is null or data_ora_vendita >= (now() at time zone 'Europe/Rome'))
+       order by data_ora_vendita nulls last limit $1`,
       [limite],
     );
     return r.map((x) => Number(x.id_annuncio));
@@ -183,38 +185,38 @@ export class Repo {
     await this.q("update aste set stato = 'rimossa', ultimo_controllo = now(), aggiornato_il = now() where id_annuncio = $1", [idAnnuncio]);
   }
 
+  /** Prezzo, offerta minima e data di vendita salvati, per confrontarli con l'elenco del PVP. */
+  async datiElenco(ids: number[]): Promise<Map<number, { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }>> {
+    if (!ids.length) return new Map();
+    const r = await this.q<{ id_annuncio: string; prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }>(
+      `select id_annuncio, prezzo_base, offerta_minima, to_char(data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita
+       from aste where id_annuncio = any($1::bigint[])`,
+      [ids],
+    );
+    return new Map(r.map((x) => [Number(x.id_annuncio), x]));
+  }
+
   /**
-   * Ricontrollo "smart":
-   * - vendita entro ±finestra giorni (o passata da meno di `dopo` giorni): se non controllata da 20 ore
-   * - vendita oltre la finestra nel futuro: se non controllata da `lontane` giorni
-   * Ordine: prima le più vicine alla data di vendita.
+   * Aste FUTURE di cui riaprire la scheda (quelle passate sono fuori dal nostro orizzonte):
+   *  - quelle che non compaiono più nell'elenco del PVP (solo se l'elenco è stato letto per intero);
+   *  - quelle non ricontrollate da più di `giorni` giorni (rete di sicurezza: documenti
+   *    aggiunti, sospensioni… che l'elenco non mostra).
+   * Le aste cambiate secondo l'elenco si aggiungono a parte. Ordine: prima le più vicine alla vendita.
    */
-  async daRicontrollare(finestra: number, dopo: number, lontane: number, limite = 5000, forza = false): Promise<number[]> {
-    if (forza) {
-      const r = await this.q<{ id_annuncio: string }>(
-        `select id_annuncio from aste where dettaglio_completo and stato <> 'rimossa'
-           and data_ora_vendita >= (now() at time zone 'Europe/Rome') - make_interval(days => $1) limit $2`,
-        [dopo, limite],
-      );
-      return r.map((x) => Number(x.id_annuncio));
-    }
+  async daRicontrollare(opz: { visti?: Set<number>; giorni: number; limite: number; forza?: boolean }): Promise<number[]> {
     const r = await this.q<{ id_annuncio: string }>(
       `select id_annuncio from aste
-       where dettaglio_completo and stato not in ('rimossa')
-         and data_ora_vendita >= (now() at time zone 'Europe/Rome') - make_interval(days => $2)
-         and (
-           (data_ora_vendita <= (now() at time zone 'Europe/Rome') + make_interval(days => $1)
-              and coalesce(ultimo_controllo, 'epoch') < now() - interval '20 hours')
-           or
-           (data_ora_vendita >  (now() at time zone 'Europe/Rome') + make_interval(days => $1)
-              and coalesce(ultimo_controllo, 'epoch') < now() - make_interval(days => $3))
-         )
-       order by abs(extract(epoch from data_ora_vendita - (now() at time zone 'Europe/Rome')))
+       where dettaglio_completo and stato <> 'rimossa'
+         and data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and ($1 or ($2::bigint[] is not null and not (id_annuncio = any($2::bigint[])))
+                 or coalesce(ultimo_controllo, 'epoch') < now() - make_interval(days => $3))
+       order by data_ora_vendita
        limit $4`,
-      [finestra, dopo, lontane, limite],
+      [!!opz.forza, opz.visti ? [...opz.visti] : null, opz.giorni, opz.limite],
     );
     return r.map((x) => Number(x.id_annuncio));
   }
+
 
   // ───── esecuzioni
   /** Un'altra esecuzione è in corso? (avviata da meno di `ore` ore e non chiusa) */

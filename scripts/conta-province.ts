@@ -1,14 +1,15 @@
 /**
- * npm run conta → conta le aste "attive" (vendita futura o da meno di GIORNI_DOPO_VENDITA giorni)
+ * npm run conta → conta le aste "attive" (vendita da oggi in poi)
  * per provincia nelle zone configurate. Solo lettura: non scrive nulla nel DB.
  */
-import { GIORNI_DOPO_VENDITA, TIPI_LOTTO, ZONE } from "../config/zone.js";
+import { TIPI_LOTTO, ZONE } from "../config/zone.js";
+import { isoLocaleRoma } from "../src/normalizza/stato.js";
 import { statistiche } from "../src/pvp/client.js";
 import { cacheSuFile, Endpoint } from "../src/pvp/discovery.js";
 import { paginaRicerca, provinciaElemento } from "../src/pvp/ricerca.js";
 
 const ep = new Endpoint(cacheSuFile());
-const limite = new Date(Date.now() - GIORNI_DOPO_VENDITA * 86400_000).toISOString().slice(0, 16);
+const limite = isoLocaleRoma().slice(0, 16);
 
 for (const zona of ZONE) {
   const conteggi = new Map<string, Map<string, number>>();

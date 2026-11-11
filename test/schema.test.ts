@@ -113,3 +113,21 @@ describe("annunci fuori zona (pvp_config)", () => {
     expect((await repo.fuoriZonaNoti("zone-B")).size).toBe(0);
   });
 });
+
+describe("ricontrollo solo delle aste future", () => {
+  it("le aste passate non si ricontrollano; le future sì se sparite dall'elenco o non viste da giorni", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("update aste set dettaglio_completo = true, stato = 'in_corso', ultimo_controllo = now()");
+    await db.query("update aste set data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704");
+    await db.query("update aste set data_ora_vendita = now() - interval '2 days' where id_annuncio = 4567080");
+    // appena controllata e presente nell'elenco: niente
+    expect(await repo.daRicontrollare({ visti: new Set([4657704]), giorni: 7, limite: 100 })).toEqual([]);
+    // sparita dall'elenco: si riapre
+    expect(await repo.daRicontrollare({ visti: new Set(), giorni: 7, limite: 100 })).toEqual([4657704]);
+    // non controllata da 8 giorni: si riapre; quella passata mai
+    await db.query("update aste set ultimo_controllo = now() - interval '8 days'");
+    expect(await repo.daRicontrollare({ visti: new Set([4657704]), giorni: 7, limite: 100 })).toEqual([4657704]);
+    expect(await repo.daRicontrollare({ giorni: 7, limite: 100, forza: true })).toEqual([4657704]);
+  });
+});

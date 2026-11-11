@@ -1,65 +1,100 @@
 /**
- * Fase 1 — trova gli annunci nuovi.
+ * Fase 1 — lettura dell'elenco del PVP: aste nuove e aste cambiate.
  *
- * Prima volta per una zona (backfill): ordina per data di vendita decrescente e scorre finché
- * le vendite sono più vecchie di GIORNI_DOPO_VENDITA giorni (il PVP non ha filtri per data).
- * Esecuzioni successive: ordina per data di pubblicazione decrescente e si ferma quando
- * le pubblicazioni sono anteriori all'ultima esecuzione riuscita (meno 3 giorni di margine).
+ * Ci interessano solo le aste FUTURE: finché c'è tempo per partecipare. Passata la data di
+ * vendita l'esperimento esce dal nostro orizzonte; se il bene torna in vendita, il PVP pubblica
+ * un annuncio nuovo (nuovo id) che entra come un'asta nuova.
+ *
+ * Ogni notte, per ogni regione, si scorre l'elenco ordinato per data di vendita decrescente
+ * (100 annunci per richiesta) fino ad arrivare a oggi. L'elenco riporta già prezzo, offerta
+ * minima e data: così con poche centinaia di richieste si sa
+ *   - quali aste sono nuove (non ancora nel database) → si scaricano per intero;
+ *   - quali aste note sono cambiate (prezzo, offerta minima, data) → si riapre la scheda;
+ *   - quali aste future note NON sono più nell'elenco → si riapre la scheda (rimossa, sospesa…).
+ * Il PVP non ha filtri per data né per provincia: si filtra per regione e poi lato nostro.
  */
-import { GIORNI_DOPO_VENDITA } from "../../config/zone.js";
 import { paginaRicerca, provinciaElemento } from "../pvp/ricerca.js";
 import type { ElementoRicerca } from "../pvp/schemi.js";
 import { isoLocaleRoma } from "../normalizza/stato.js";
-import { backfillCopreZona, controllaTempo, firmaZone, provinciaAmmessa, tipoAmmesso, zoneAttive, type Contesto } from "./contesto.js";
+import { controllaTempo, firmaZone, provinciaAmmessa, tipoAmmesso, zoneAttive, type Contesto } from "./contesto.js";
 
-const MAX_PAGINE = 400;
+const MAX_PAGINE = 2000;
 
-export async function trovaNuove(ctx: Contesto): Promise<{ candidati: Map<number, ElementoRicerca>; zoneInBackfill: string[] }> {
+export interface EsitoElenco {
+  /** Annunci futuri nelle nostre zone non ancora nel database. */
+  candidati: Map<number, ElementoRicerca>;
+  /** Aste già note il cui prezzo, offerta minima o data nell'elenco differisce dal database. */
+  cambiate: number[];
+  /** Tutti gli annunci futuri visti nell'elenco (per trovare quelli spariti). */
+  visti: Set<number>;
+  /** true se l'elenco è stato letto per intero in tutte le zone. */
+  completo: boolean;
+}
+
+/** Stessa data e ora? (l'elenco usa "2026-10-22T14:00:00", il database un timestamp) */
+const minuto = (s: string | null | undefined) => (s ?? "").replace(" ", "T").slice(0, 16);
+const stessoNumero = (a: unknown, b: unknown) =>
+  a == null || b == null ? a == null && b == null : Math.abs(Number(a) - Number(b)) < 0.005;
+
+export function eCambiata(el: ElementoRicerca, db: { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }): boolean {
+  return (
+    !stessoNumero(el.prezzoBaseAsta, db.prezzo_base) ||
+    (el.offertaMinima != null && !stessoNumero(el.offertaMinima, db.offerta_minima)) ||
+    minuto(el.dataOraVendita) !== minuto(db.vendita)
+  );
+}
+
+export async function leggiElenco(ctx: Contesto): Promise<EsitoElenco> {
   const candidati = new Map<number, ElementoRicerca>();
-  const zoneInBackfill: string[] = [];
-  const limiteVendita = isoLocaleRoma(new Date(Date.now() - GIORNI_DOPO_VENDITA * 86400_000));
-  const ultimaOk = await ctx.repo.ultimaEsecuzioneOk();
+  const cambiate = new Set<number>();
+  const visti = new Set<number>();
+  let completo = true;
+  const adesso = isoLocaleRoma().slice(0, 16);
   const fuoriZona = await ctx.repo.fuoriZonaNoti(firmaZone());
   let saltatiFuoriZona = 0;
 
   for (const zona of zoneAttive()) {
-    const backfill = !backfillCopreZona(await ctx.repo.leggiConfig(`backfill:${zona.chiave}`), zona);
-    if (backfill) zoneInBackfill.push(zona.chiave);
-    const soglia = backfill || !ultimaOk ? null : new Date(ultimaOk.getTime() - 3 * 86400_000).toISOString().slice(0, 10);
-    const ordinamento = backfill ? "dataVendita,desc" : "dataPubblicazione,desc";
-    console.log(`\n📋 ${zona.chiave || "Italia"}: ${backfill ? "prima raccolta (backfill)" : `nuove pubblicazioni dal ${soglia}`}`);
-
-    let trovatiZona = 0;
+    console.log(`\n📋 ${zona.chiave || "Italia"}: aste con vendita da oggi in poi`);
+    let nuoviZona = 0;
+    let cambiateZona = 0;
+    let finita = false;
     for (let pagina = 0; pagina < MAX_PAGINE; pagina++) {
       controllaTempo(ctx);
-      const p = await paginaRicerca(ctx.ep, { regione: zona.regione || undefined }, ordinamento, pagina);
-      const inZona = p.elementi.filter((e) => tipoAmmesso(e.tipoLotto) && (provinciaAmmessa(zona, provinciaElemento(e)) || !provinciaElemento(e)));
-      const validi = backfill ? inZona.filter((e) => (e.dataOraVendita ?? "") >= limiteVendita) : inZona;
-      const noti = await ctx.repo.idEsistenti(validi.map((e) => e.id));
-      for (const e of validi) {
-        if (fuoriZona.has(e.id)) {
+      const p = await paginaRicerca(ctx.ep, { regione: zona.regione || undefined }, "dataVendita,desc", pagina);
+      const future = p.elementi.filter((e) => minuto(e.dataOraVendita) >= adesso);
+      const inZona = future.filter(
+        (e) => tipoAmmesso(e.tipoLotto) && (provinciaAmmessa(zona, provinciaElemento(e)) || !provinciaElemento(e)),
+      );
+      const db = await ctx.repo.datiElenco(inZona.map((e) => e.id));
+      for (const e of inZona) {
+        visti.add(e.id);
+        const noto = db.get(e.id);
+        if (noto) {
+          if (eCambiata(e, noto) && !cambiate.has(e.id)) {
+            cambiate.add(e.id);
+            cambiateZona++;
+          }
+        } else if (fuoriZona.has(e.id)) {
           saltatiFuoriZona++;
-          continue;
-        }
-        if (!noti.has(e.id) && !candidati.has(e.id)) {
+        } else if (!candidati.has(e.id)) {
           candidati.set(e.id, e);
-          trovatiZona++;
+          nuoviZona++;
         }
       }
-      const ultimo = p.elementi.at(-1);
-      process.stdout.write(`\r   pagina ${pagina + 1}/${p.totalePagine} — nuovi finora: ${trovatiZona}   `);
-
-      if (p.ultima || !ultimo) break;
-      if (backfill && (ultimo.dataOraVendita ?? "") < limiteVendita) break;
-      if (!backfill) {
-        if (soglia && ultimo.dataPubblicazione < soglia) break;
-        // sicurezza: pagina intera senza nulla di nuovo nelle nostre zone
-        if (validi.length > 0 && validi.every((e) => noti.has(e.id) || fuoriZona.has(e.id))) break;
+      process.stdout.write(`\r   pagina ${pagina + 1}/${p.totalePagine} — nuove: ${nuoviZona}, cambiate: ${cambiateZona}   `);
+      if (ctx.limiteNuove && candidati.size >= ctx.limiteNuove) {
+        completo = false;
+        finita = true;
+        break;
       }
-      if (ctx.limiteNuove && candidati.size >= ctx.limiteNuove) break;
+      if (p.ultima || future.length < p.elementi.length || !p.elementi.length) {
+        finita = true;
+        break;
+      }
     }
+    if (!finita) completo = false;
     console.log("");
   }
   if (saltatiFuoriZona) console.log(`   (saltati ${saltatiFuoriZona} annunci già noti come fuori zona)`);
-  return { candidati, zoneInBackfill };
+  return { candidati, cambiate: [...cambiate], visti, completo };
 }

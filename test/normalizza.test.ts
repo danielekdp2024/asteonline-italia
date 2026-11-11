@@ -100,17 +100,18 @@ describe("doppioni (caso reale: asta 4622450 inclusa nelle sue stesse vendite pr
   });
 });
 
-describe("prima raccolta e province aggiunte", async () => {
-  const { backfillCopreZona } = await import("../src/fasi/contesto.js");
-  const lazio = { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina", "Frosinone"] };
-  it("formato vecchio senza province: va rifatta", () => {
-    expect(backfillCopreZona({ completato: "2026-11-10" }, lazio)).toBe(false);
-    expect(backfillCopreZona(null, lazio)).toBe(false);
+describe("confronto elenco PVP / database", async () => {
+  const { eCambiata } = await import("../src/fasi/nuove.js");
+  const el = (x: object) => ({ id: 1, tipoLotto: "IMMOBILI", dataPubblicazione: "2026-11-01", ...x }) as any;
+  const db = { prezzo_base: "145000.00", offerta_minima: "108750.00", vendita: "2026-12-22T14:00" };
+  it("stessi dati: non cambiata", () => {
+    expect(eCambiata(el({ prezzoBaseAsta: 145000, offertaMinima: 108750, dataOraVendita: "2026-12-22T14:00:00" }), db)).toBe(false);
   });
-  it("provincia aggiunta: va rifatta; stesse province: no", () => {
-    expect(backfillCopreZona({ province: ["rieti", "roma", "viterbo"] }, lazio)).toBe(false);
-    expect(backfillCopreZona({ province: ["frosinone", "latina", "rieti", "roma", "viterbo"] }, lazio)).toBe(true);
-    expect(backfillCopreZona({ province: "*" }, lazio)).toBe(true);
-    expect(backfillCopreZona({ province: ["roma"] }, { regione: "Lazio", province: "*" })).toBe(false);
+  it("ribasso o rinvio: cambiata", () => {
+    expect(eCambiata(el({ prezzoBaseAsta: 116000, offertaMinima: 87000, dataOraVendita: "2026-12-22T14:00:00" }), db)).toBe(true);
+    expect(eCambiata(el({ prezzoBaseAsta: 145000, offertaMinima: 108750, dataOraVendita: "2027-02-10T14:00:00" }), db)).toBe(true);
+  });
+  it("offerta minima assente nell'elenco: non basta per dirla cambiata", () => {
+    expect(eCambiata(el({ prezzoBaseAsta: 145000, offertaMinima: null, dataOraVendita: "2026-12-22T14:00:00" }), db)).toBe(false);
   });
 });

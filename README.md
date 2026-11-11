@@ -64,13 +64,10 @@ gh secret set -f .env
 
 ### 4. Prima raccolta
 
-La prima raccolta (backfill) scarica circa 2.000 aste e 12.000 documenti, con una richiesta ogni
-2–3 secondi: servono molte ore. **È già stata fatta sul Mac il 10/11/2026** (2.051 aste: Roma 1.599,
-Viterbo 303, Rieti 149). Quando è finita senza aste saltate, nella tabella `pvp_config` compare la
-riga `backfill:Lazio` (con l'elenco delle province coperte): da lì in poi ogni notte si cercano solo le pubblicazioni nuove.
-
-Se una notte GitHub la interrompe (limite di 5,5 ore), la raccolta riprende da dove si era fermata.
-Per avviarla subito senza aspettare le 03:30:
+Non c'è una fase separata: ogni raccolta legge l'elenco completo delle aste future e scarica
+quelle che mancano. La prima volta (o quando si aggiunge una provincia) sono tante e servono
+molte ore; poi ogni notte solo le novità. Se GitHub interrompe l'esecuzione (limite di 5,5 ore),
+la successiva riprende da dove si era fermata. Per avviarla subito senza aspettare le 03:30:
 ```bash
 gh workflow run raccolta.yml
 ```
@@ -85,23 +82,31 @@ gh workflow run raccolta.yml
 | `npm run raccolta -- --locale --limite 10` | Prova su 10 aste con database e documenti in locale (`.cache/`) |
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
 | `npm run verifica` | Confronta 5 aste a caso del database con il PVP |
-| `npm run conta` | Conta le aste attive per provincia nelle zone configurate (non scrive nulla) |
+| `npm run conta` | Conta le aste future per provincia nelle zone configurate (non scrive nulla) |
 | `npm run discovery -- --test` | Simula un cambio degli indirizzi del PVP e verifica l'autocorrezione |
 | `npm test` | Test automatici (normalizzazione e database su Postgres in memoria) |
 
 ## Cosa succede ogni notte
 
-1. **Indirizzi del PVP**: li ritrova da solo se sono cambiati.
-2. **Aste rimaste a metà**: completa i documenti non ancora archiviati.
-3. **Nuove aste**: legge gli annunci per data di pubblicazione e si ferma appena ritrova quelli già noti.
-   Per ognuna salva la scheda, lo storico del lotto e tutti i documenti.
-   Gli annunci senza provincia nell'elenco del PVP che si rivelano fuori zona vengono ricordati
-   (`pvp_config`, chiave `fuori_zona`) e non si riscaricano più.
-4. **Ricontrollo "smart"**:
-   - ogni notte le aste con vendita entro ±30 giorni (o passata da meno di 30 giorni);
-   - una volta a settimana quelle più lontane.
+**Orizzonte: solo le aste future.** Ci interessano le aste finché c'è tempo per partecipare.
+Passata la data di vendita, quell'esperimento esce dal nostro orizzonte e non si ricontrolla più
+(resta nel database, ma non si aggiorna). Se il bene torna in vendita, il PVP pubblica un annuncio
+nuovo che entra come un'asta nuova.
 
-   Registra le variazioni (prezzo, data, rinvio, deserta, aggiudicata, revocata, rimossa) nella tabella `variazioni`.
+1. **Indirizzi del PVP**: li ritrova da solo se sono cambiati.
+2. **Aste rimaste a metà** (solo future): completa i documenti non ancora archiviati.
+3. **Lettura dell'elenco del PVP**: per ogni regione scorre l'elenco delle aste con vendita da oggi
+   in poi (100 per richiesta: per tutta Italia bastano poche centinaia di richieste). Confrontandolo
+   col database scopre:
+   - le **aste nuove** → scarica scheda, storico del lotto e documenti;
+   - le **aste cambiate** (prezzo, offerta minima, data) → riapre la scheda;
+   - le **aste sparite** dall'elenco → riapre la scheda (rimossa, sospesa…).
+
+   Gli annunci senza provincia nell'elenco che si rivelano fuori zona vengono ricordati
+   (`pvp_config`, chiave `fuori_zona`) e non si riscaricano più.
+4. **Rete di sicurezza**: la scheda di ogni asta futura si riapre comunque almeno una volta a
+   settimana (`GIORNI_TRA_CONTROLLI` in `config/zone.ts`), per cogliere documenti aggiunti o sospensioni.
+   Le variazioni finiscono nella tabella `variazioni`.
 5. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
 
 Rispetto del portale:
@@ -141,9 +146,8 @@ Apri `config/zone.ts` e aggiungi il nome della provincia nella regione giusta, p
 - Per tutta una regione: `province: "*"`.
 - Per tutta Italia: `TUTTA_ITALIA = true`.
 
-Non serve altro: alla raccolta successiva il motore si accorge che le province sono cambiate e rifà
-da solo la raccolta iniziale della regione, recuperando anche le aste già pubblicate (quelle già nel
-database non si riscaricano). Anche la memoria degli annunci "fuori zona" si azzera da sola.
+Non serve altro: alla raccolta successiva il motore trova nell'elenco le aste della nuova provincia
+e le scarica. Anche la memoria degli annunci "fuori zona" si azzera da sola.
 
 ## Note tecniche sul PVP
 

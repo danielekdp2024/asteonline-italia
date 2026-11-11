@@ -89,6 +89,12 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /** Scarica il contenuto di un file creato dall'app. */
+  async scarica(fileId: string): Promise<Buffer> {
+    const r = await this.api.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer" });
+    return Buffer.from(r.data as ArrayBuffer);
+  }
+
   /** Sposta nel cestino un file creato dall'app (recuperabile per 30 giorni). */
   async cestina(fileId: string) {
     await this.api.files.update({ fileId, requestBody: { trashed: true } });

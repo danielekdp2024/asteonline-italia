@@ -31,6 +31,7 @@ beforeAll(async () => {
   // ruoli Supabase assenti in PGlite: li creo per far passare i REVOKE
   await db.exec("create role anon; create role authenticated;");
   await db.exec(readFileSync("supabase/migrations/0001_schema.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0002_caratteristiche.sql", "utf8"));
   // anagrafica (solo Lazio per velocità)
   const lazio = anag.regioni.find((r) => r.nome === "Lazio")!;
   await db.query("insert into regioni values ($1,$2,$3)", [lazio.cod, lazio.nome, slug(lazio.nome)]);
@@ -129,5 +130,38 @@ describe("ricontrollo solo delle aste future", () => {
     await db.query("update aste set ultimo_controllo = now() - interval '8 days'");
     expect(await repo.daRicontrollare({ visti: new Set([4657704]), giorni: 7, limite: 100 })).toEqual([4657704]);
     expect(await repo.daRicontrollare({ giorni: 7, limite: 100, forza: true })).toEqual([4657704]);
+  });
+});
+
+describe("caratteristiche dalle perizie", () => {
+  it("sceglie le aste future con perizia non ancora letta, salva e non le ripropone", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const { colonne } = await import("../src/fasi/caratteristiche.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("update aste set dettaglio_completo = true, stato = 'in_corso'");
+    await db.query("update aste set data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704");
+    await db.query("update aste set data_ora_vendita = now() - interval '2 days' where id_annuncio = 4567080");
+    await db.query("update allegati set tipo = 'PERIZ', drive_file_id = 'f' || id_allegato where id_annuncio = 4657704");
+    expect(await repo.asteDaLeggere(10)).toEqual([4657704]);
+    const perizie = (await repo.perizieAsta(4657704)).map((p) => Number(p.id_allegato));
+    const scheda: any = {
+      lotto_trovato: true, nota_lotto: null, leggibile: true,
+      unita: [
+        { tipologia: "box", vani_catastali: null, camere_da_letto: null, bagni: null, locali: null, mq: 15, mq_tipo: "lorda", piano: "S1", ascensore: null },
+        { tipologia: "appartamento", vani_catastali: 5.5, camere_da_letto: 2, bagni: 1, locali: 4, mq: 84.6, mq_tipo: "commerciale", piano: "2", ascensore: true },
+      ],
+      stato_occupazione: "libero", stato_occupazione_nota: null, abusi: false, abusi_nota: null,
+      costo_regolarizzazione_euro: null, spese_condominiali_insolute_euro: 1200.5, anno_costruzione: 1975,
+      classe_energetica: "G", stato_manutenzione: "discreto", pertinenze: ["box"], sintesi: "Appartamento con box.",
+    };
+    const c = colonne(scheda);
+    expect(c).toMatchObject({ tipologia: "appartamento", camere: 2, mq: 85, unita: 2 });
+    await repo.salvaCaratteristiche({ id_annuncio: 4657704, esito: "ok", perizie, fonte: "testo", modello: "prova", ...c });
+    expect(await repo.asteDaLeggere(10)).toEqual([]);
+    const r = (await db.query<any>("select camere, mq, spese_condominiali_insolute, dati->'unita'->1->>'piano' piano from caratteristiche")).rows[0];
+    expect(r).toMatchObject({ camere: 2, mq: 85, piano: "2" });
+    // arriva una perizia nuova: l'asta torna da leggere
+    await db.query("insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values (999999, 4657704, 'PERIZ', 'nuova.pdf', '/x', 'f999999')");
+    expect(await repo.asteDaLeggere(10)).toEqual([4657704]);
   });
 });

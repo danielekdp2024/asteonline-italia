@@ -19,10 +19,12 @@
     "db:migra": "tsx scripts/migra.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
     "@supabase/supabase-js": "^2.119.0",
     "dotenv": "^18.0.10",
     "googleapis": "^189.0.0",
     "postgres": "^4.1.0",
+    "unpdf": "^1.9.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {

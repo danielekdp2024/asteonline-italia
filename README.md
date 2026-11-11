@@ -81,6 +81,8 @@ gh workflow run raccolta.yml
 | `npm run raccolta` | Raccolta completa (produzione: Supabase + Drive) |
 | `npm run raccolta -- --locale --limite 10` | Prova su 10 aste con database e documenti in locale (`.cache/`) |
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
+| `npm run raccolta -- --solo-perizie --perizie 20` | Solo lettura delle perizie con l'AI, per 20 aste (nessuna richiesta al PVP) |
+| `npm run raccolta -- --senza-perizie` | Raccolta senza la lettura delle perizie |
 | `npm run verifica` | Confronta 5 aste a caso del database con il PVP |
 | `npm run conta` | Conta le aste future per provincia nelle zone configurate (non scrive nulla) |
 | `npm run discovery -- --test` | Simula un cambio degli indirizzi del PVP e verifica l'autocorrezione |
@@ -107,7 +109,20 @@ nuovo che entra come un'asta nuova.
 4. **Rete di sicurezza**: la scheda di ogni asta futura si riapre comunque almeno una volta a
    settimana (`GIORNI_TRA_CONTROLLI` in `config/zone.ts`), per cogliere documenti aggiunti o sospensioni.
    Le variazioni finiscono nella tabella `variazioni`.
-5. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
+5. **Caratteristiche dalle perizie (AI)**: per ogni asta futura non ancora letta, il motore riprende
+   le perizie da Google Drive (nessuna richiesta al PVP) e le fa leggere a Claude (modello Haiku),
+   che compila una scheda fissa: camere, bagni, metri quadri, piano, ascensore, stato di occupazione,
+   abusi e costo per sanarli, spese condominiali insolute, anno, classe energetica, stato di
+   manutenzione, pertinenze e una sintesi. Finisce nella tabella `caratteristiche` (le colonne
+   principali servono alla ricerca, la scheda completa è nel campo `dati`).
+   - Le perizie con testo vero si mandano come testo; quelle scansionate o con testo illeggibile
+     come PDF, che Claude legge come immagine.
+   - Se la perizia descrive più lotti, Claude usa numero di lotto, prezzo e indirizzo dell'annuncio
+     per trovare quello giusto; se non ci riesce l'esito è `lotto_non_trovato`.
+   - Si legge una volta per asta (di nuovo solo se arriva una perizia nuova). Costo indicativo:
+     meno di 1 centesimo di dollaro per asta.
+   - Serve la chiave `ANTHROPIC_API_KEY` (in `.env` e nei segreti di GitHub): senza, la fase viene saltata.
+6. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
 
 Rispetto del portale:
 - una richiesta alla volta, almeno 2 secondi tra due richieste più una pausa casuale;

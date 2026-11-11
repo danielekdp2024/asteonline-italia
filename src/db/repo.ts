@@ -217,6 +217,62 @@ export class Repo {
     return r.map((x) => Number(x.id_annuncio));
   }
 
+  // ───── caratteristiche dalle perizie
+  /**
+   * Aste future di cui leggere la perizia: mai lette, oppure con perizie cambiate da allora,
+   * oppure fallite per errore più di un giorno fa. Prima quelle con la vendita più vicina.
+   */
+  async asteDaLeggere(limite: number): Promise<number[]> {
+    const r = await this.q<{ id_annuncio: string }>(
+      `with p as (
+         select id_annuncio, array_agg(id_allegato order by id_allegato) ids
+         from allegati where tipo = 'PERIZ' and drive_file_id is not null group by id_annuncio)
+       select a.id_annuncio from aste a
+       left join p using (id_annuncio)
+       left join caratteristiche c using (id_annuncio)
+       where a.dettaglio_completo and a.stato <> 'rimossa'
+         and a.categoria not in ('beni_mobili', 'crediti_societa')
+         and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and (c.id_annuncio is null
+              or (c.esito = 'errore' and c.creato_il < now() - interval '1 day')
+              or (p.ids is not null and c.perizie is distinct from p.ids))
+       order by a.data_ora_vendita
+       limit $1`,
+      [limite],
+    );
+    return r.map((x) => Number(x.id_annuncio));
+  }
+
+  async annuncioPerPerizia(id: number) {
+    const r = await this.q<{
+      numero_lotto: string | null;
+      prezzo_base: string | null;
+      comune: string | null;
+      indirizzo: string | null;
+      descrizione: string | null;
+    }>("select numero_lotto, prezzo_base, comune, indirizzo, descrizione from aste where id_annuncio = $1", [id]);
+    return r[0];
+  }
+
+  async perizieAsta(id: number) {
+    return this.q<{ id_allegato: string; nome_file: string; drive_file_id: string }>(
+      `select id_allegato, nome_file, drive_file_id from allegati
+       where id_annuncio = $1 and tipo = 'PERIZ' and drive_file_id is not null order by id_allegato`,
+      [id],
+    );
+  }
+
+  async salvaCaratteristiche(c: { id_annuncio: number; esito: string; dati: unknown; perizie: number[] } & Record<string, unknown>) {
+    const colonne = Object.keys(c);
+    const valori = colonne.map((k) => (k === "dati" ? JSON.stringify(c[k]) : c[k]));
+    const segnaposto = colonne.map((k, i) => (k === "dati" ? `$${i + 1}::text::jsonb` : `$${i + 1}`));
+    const aggiorna = colonne.filter((k) => k !== "id_annuncio").map((k) => `${k} = excluded.${k}`);
+    await this.q(
+      `insert into caratteristiche (${colonne.join(", ")}, creato_il) values (${segnaposto.join(", ")}, now())
+       on conflict (id_annuncio) do update set ${aggiorna.join(", ")}, creato_il = now()`,
+      valori,
+    );
+  }
 
   // ───── esecuzioni
   /** Un'altra esecuzione è in corso? (avviata da meno di `ore` ore e non chiusa) */

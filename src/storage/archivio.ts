@@ -1,7 +1,7 @@
 /**
  * Dove finiscono i PDF. In produzione Google Drive; per prove locali una cartella su disco.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Drive, nomeFileDrive } from "./drive.js";
 
@@ -35,6 +35,8 @@ export interface Archivio {
     link: string;
   }>;
   verifica(): Promise<void>;
+  /** Rilegge un file archiviato (per id restituito da `carica`). */
+  leggi(id: string): Promise<Buffer>;
 }
 
 export class ArchivioDrive implements Archivio {
@@ -48,6 +50,9 @@ export class ArchivioDrive implements Archivio {
   carica(o: Parameters<Archivio["carica"]>[0]) {
     return this.drive.caricaAllegato({ ...o, nome: nomeFileDrive(o.tipo, o.idAllegato, o.nome), mime: tipoMime(o.nome) });
   }
+  leggi(id: string) {
+    return this.drive.scarica(id);
+  }
 }
 
 export class ArchivioLocale implements Archivio {
@@ -59,5 +64,8 @@ export class ArchivioLocale implements Archivio {
     const percorso = join(dir, nomeFileDrive(o.tipo, o.idAllegato, o.nome));
     await writeFile(percorso, o.contenuto);
     return { id: `locale:${percorso}`, link: percorso };
+  }
+  leggi(id: string) {
+    return readFile(id.replace(/^locale:/, ""));
   }
 }

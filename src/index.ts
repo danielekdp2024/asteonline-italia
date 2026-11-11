@@ -5,6 +5,8 @@
  *   npm run raccolta -- --locale        → prova: DB PGlite in .cache/db, PDF in .cache/archivio
  *   npm run raccolta -- --locale --limite 10   → prova su 10 aste nuove
  *   npm run raccolta -- --senza-file    → non scarica i PDF (solo dati)
+ *   npm run raccolta -- --solo-perizie --perizie 20  → solo lettura delle perizie con l'AI (20 aste)
+ *   npm run raccolta -- --senza-perizie → raccolta senza lettura delle perizie
  *
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
@@ -18,6 +20,7 @@ import { ErroreSchema } from "./pvp/schemi.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
 import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
 import { leggiElenco } from "./fasi/nuove.js";
+import { leggiPerizie } from "./fasi/caratteristiche.js";
 import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
 const arg = (n: string) => process.argv.includes(n);
@@ -28,6 +31,10 @@ const valore = (n: string) => {
 
 const LOCALE = arg("--locale");
 const LIMITE = valore("--limite") ? Number(valore("--limite")) : undefined;
+const SOLO_PERIZIE = arg("--solo-perizie");
+/** Quante aste leggere con l'AI per esecuzione (tetto di spesa) e quante in parallelo. */
+const MAX_PERIZIE = Number(valore("--perizie") ?? process.env.MAX_PERIZIE ?? 1500);
+const PERIZIE_PARALLELE = Number(process.env.PERIZIE_PARALLELE ?? 4);
 const MINUTI_MAX = Number(process.env.MINUTI_MAX ?? valore("--minuti") ?? 330); // GitHub: max 6 ore per job
 
 async function main() {
@@ -100,23 +107,27 @@ async function main() {
   try {
     if (!LOCALE && !arg("--senza-file")) await archivio.verifica();
 
-    // anagrafica geografica (comuni, province, regioni) dal PVP
-    const filtri = await ctx.ep.usa((e) => getJson(`${e.backoffice}/filtriRicercaVendite`));
-    const anag = anagraficaDaFiltri(filtri);
-    ctx.geo = new Geografia(anag);
-    if (!(await repo.anagraficaPresente())) {
-      console.log("🗺️  Carico l'anagrafica di regioni, province e comuni…");
-      await repo.caricaAnagrafica(anag);
+    // anagrafica geografica (comuni, province, regioni) dal PVP — non serve per la sola lettura delle perizie
+    if (!SOLO_PERIZIE) {
+      const filtri = await ctx.ep.usa((e) => getJson(`${e.backoffice}/filtriRicercaVendite`));
+      const anag = anagraficaDaFiltri(filtri);
+      ctx.geo = new Geografia(anag);
+      if (!(await repo.anagraficaPresente())) {
+        console.log("🗺️  Carico l'anagrafica di regioni, province e comuni…");
+        await repo.caricaAnagrafica(anag);
+      }
     }
 
     // 0. completa le aste rimaste a metà in esecuzioni precedenti
-    const incomplete = await repo.asteIncomplete();
+    const incomplete = SOLO_PERIZIE ? [] : await repo.asteIncomplete();
     if (incomplete.length) console.log(`\n🧩 Completo ${incomplete.length} aste rimaste a metà`);
     for (const id of incomplete) await archiviaAllegati(ctx, id);
 
     // 1. elenco del PVP (solo aste future): nuove, cambiate, sparite
-    const elenco = await leggiElenco(ctx);
-    const lista = arg("--solo-ricontrollo") ? [] : [...elenco.candidati.values()].slice(0, LIMITE ?? Infinity);
+    const elenco = SOLO_PERIZIE
+      ? { candidati: new Map(), cambiate: [] as number[], visti: new Set<number>(), completo: false }
+      : await leggiElenco(ctx);
+    const lista = arg("--solo-ricontrollo") || SOLO_PERIZIE ? [] : [...elenco.candidati.values()].slice(0, LIMITE ?? Infinity);
     console.log(`\n📥 Annunci nuovi da scaricare: ${lista.length}`);
     let i = 0;
     const esiti: Record<string, number> = {};
@@ -143,7 +154,7 @@ async function main() {
     // 2. ricontrollo delle aste FUTURE già note: cambiate nell'elenco, sparite dall'elenco,
     //    oppure non ricontrollate da più di GIORNI_TRA_CONTROLLI giorni. Le aste passate non si toccano più.
     const daControllare =
-      LIMITE && !arg("--solo-ricontrollo")
+      SOLO_PERIZIE || (LIMITE && !arg("--solo-ricontrollo"))
         ? []
         : [
             ...new Set([
@@ -163,6 +174,11 @@ async function main() {
       i++;
       await sicura(id, { conStorico: false });
       if (i % 50 === 0) console.log(`   ${i}/${daControllare.length} — variazioni: ${ctx.conta.variazioni}`);
+    }
+
+    // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.
+    if (!arg("--senza-perizie") && (!LIMITE || SOLO_PERIZIE)) {
+      await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE });
     }
   } catch (err) {
     if (err instanceof TempoScaduto) {

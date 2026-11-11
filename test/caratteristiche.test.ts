@@ -22,3 +22,12 @@ describe("caratteristiche dal testo della scheda (casi reali)", () => {
     expect(c("Unità immobiliare residenziale distribuita su un unico livello")).toMatchObject({ vani: null, camere: null, bagni: null, mq: null });
   });
 });
+
+describe("pagine PDF leggibili", async () => {
+  const { paginaLeggibile } = await import("../src/perizie/testo.js");
+  it("testo vero sì, simboli no (caso reale: asta 4653091)", () => {
+    expect(paginaLeggibile("Il bene oggetto di pignoramento è costituito da un appartamento sito in Roma, via Appia, piano secondo, composto da tre camere, cucina e bagno, superficie commerciale 85 mq. Lo stato di manutenzione è discreto e l'immobile risulta libero da persone e cose.")).toBe(true);
+    expect(paginaLeggibile("ͳͳͳ Ǥ Ǥ ̵Ǥͷ͸ͺǤǤǤ Ǥ ǡ ̵ ʹͳͳ ǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤǤ")).toBe(false);
+    expect(paginaLeggibile("Pagina 3")).toBe(false);
+  });
+});

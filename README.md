@@ -4,7 +4,7 @@ Ogni notte alle 03:30 raccoglie le aste del **Portale delle Vendite Pubbliche** 
 le salva in un database **Supabase** e archivia tutti i documenti (avviso, ordinanza, perizia,
 planimetrie, foto) sul tuo **Google Drive**. Gira su **GitHub Actions**, quindi il Mac può restare spento.
 
-Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
+Zone attuali: tutto il **Lazio** — Roma, Viterbo, Rieti, Latina, Frosinone (circa 2.700 aste attive).
 
 ---
 
@@ -50,7 +50,7 @@ Zone attuali: province di **Viterbo, Roma, Rieti** (circa 2.000 aste attive).
 
 L'app vede **solo i file che crea lei** (scope `drive.file`), non il resto del tuo Drive.
 I documenti finiscono in `Il mio Drive/AsteOnline Italia/allegati/<provincia>/<n. annuncio>/`.
-Spazio: circa 5 MB per asta, quindi circa 10 GB per le tre province.
+Spazio: circa 5 MB per asta, quindi circa 13–14 GB per il Lazio.
 
 ### 3. File .env e segreti di GitHub
 
@@ -67,7 +67,7 @@ gh secret set -f .env
 La prima raccolta (backfill) scarica circa 2.000 aste e 12.000 documenti, con una richiesta ogni
 2–3 secondi: servono molte ore. **È già stata fatta sul Mac il 10/11/2026** (2.051 aste: Roma 1.599,
 Viterbo 303, Rieti 149). Quando è finita senza aste saltate, nella tabella `pvp_config` compare la
-riga `backfill:Lazio`: da lì in poi ogni notte si cercano solo le pubblicazioni nuove.
+riga `backfill:Lazio` (con l'elenco delle province coperte): da lì in poi ogni notte si cercano solo le pubblicazioni nuove.
 
 Se una notte GitHub la interrompe (limite di 5,5 ore), la raccolta riprende da dove si era fermata.
 Per avviarla subito senza aspettare le 03:30:
@@ -141,9 +141,9 @@ Apri `config/zone.ts` e aggiungi il nome della provincia nella regione giusta, p
 - Per tutta una regione: `province: "*"`.
 - Per tutta Italia: `TUTTA_ITALIA = true`.
 
-Una regione nuova parte con la sua raccolta iniziale. Una provincia aggiunta a una regione già
-raccolta richiede un passo in più: cancella la riga `backfill:<Regione>` nella tabella `pvp_config`
-su Supabase, così la notte dopo il motore recupera anche le aste già pubblicate.
+Non serve altro: alla raccolta successiva il motore si accorge che le province sono cambiate e rifà
+da solo la raccolta iniziale della regione, recuperando anche le aste già pubblicate (quelle già nel
+database non si riscaricano). Anche la memoria degli annunci "fuori zona" si azzera da sola.
 
 ## Note tecniche sul PVP
 

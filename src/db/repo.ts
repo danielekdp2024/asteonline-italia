@@ -57,19 +57,23 @@ export class Repo {
    * Annunci "fuori zona": nell'elenco del PVP non avevano la provincia, il dettaglio ha mostrato
    * che sono fuori dalle nostre province. Li ricordo (id → data) per non riscaricarli a ogni passata.
    */
-  async fuoriZonaNoti(): Promise<Set<number>> {
-    const v = (await this.leggiConfig<Record<string, string>>(CHIAVE_FUORI_ZONA)) ?? {};
-    return new Set(Object.keys(v).map(Number));
+  async fuoriZonaNoti(firma: string): Promise<Set<number>> {
+    return new Set(Object.keys(await this.leggiFuoriZona(firma)).map(Number));
   }
-  async ricordaFuoriZona(ids: number[], giorniDaTenere = 180) {
+  async ricordaFuoriZona(ids: number[], firma: string, giorniDaTenere = 180) {
     if (!ids.length) return;
-    const v = (await this.leggiConfig<Record<string, string>>(CHIAVE_FUORI_ZONA)) ?? {};
+    const v = await this.leggiFuoriZona(firma);
     const oggi = new Date().toISOString().slice(0, 10);
     for (const id of ids) v[String(id)] = oggi;
     // pulizia: oltre ~6 mesi quegli annunci sono comunque fuori dalla finestra di ricerca
     const limite = new Date(Date.now() - giorniDaTenere * 86400_000).toISOString().slice(0, 10);
     for (const [k, d] of Object.entries(v)) if (d < limite) delete v[k];
-    await this.scriviConfig(CHIAVE_FUORI_ZONA, v);
+    await this.scriviConfig(CHIAVE_FUORI_ZONA, { zone: firma, ids: v });
+  }
+  /** La memoria vale solo per le zone con cui è stata scritta: se le zone cambiano, si riparte da zero. */
+  private async leggiFuoriZona(firma: string): Promise<Record<string, string>> {
+    const v = await this.leggiConfig<{ zone?: string; ids?: Record<string, string> }>(CHIAVE_FUORI_ZONA);
+    return v?.zone === firma && v.ids ? { ...v.ids } : {};
   }
 
   cacheEndpoint(): CacheConfig {

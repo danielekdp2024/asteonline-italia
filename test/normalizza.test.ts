@@ -99,3 +99,18 @@ describe("doppioni (caso reale: asta 4622450 inclusa nelle sue stesse vendite pr
     expect(unici(st, (s) => s.id_annuncio)).toEqual([{ id_annuncio: 1, esito: "AGGIU" }, { id_annuncio: 2, esito: "ASDES" }]);
   });
 });
+
+describe("prima raccolta e province aggiunte", async () => {
+  const { backfillCopreZona } = await import("../src/fasi/contesto.js");
+  const lazio = { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina", "Frosinone"] };
+  it("formato vecchio senza province: va rifatta", () => {
+    expect(backfillCopreZona({ completato: "2026-11-10" }, lazio)).toBe(false);
+    expect(backfillCopreZona(null, lazio)).toBe(false);
+  });
+  it("provincia aggiunta: va rifatta; stesse province: no", () => {
+    expect(backfillCopreZona({ province: ["rieti", "roma", "viterbo"] }, lazio)).toBe(false);
+    expect(backfillCopreZona({ province: ["frosinone", "latina", "rieti", "roma", "viterbo"] }, lazio)).toBe(true);
+    expect(backfillCopreZona({ province: "*" }, lazio)).toBe(true);
+    expect(backfillCopreZona({ province: ["roma"] }, { regione: "Lazio", province: "*" })).toBe(false);
+  });
+});

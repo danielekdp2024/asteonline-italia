@@ -18,7 +18,7 @@ import { ErroreSchema } from "./pvp/schemi.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
 import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
 import { trovaNuove } from "./fasi/nuove.js";
-import { TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
+import { firmaZone, provinceZona, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
 const arg = (n: string) => process.argv.includes(n);
 const valore = (n: string) => {
@@ -139,12 +139,13 @@ async function main() {
       }
     } finally {
       // anche se l'esecuzione si interrompe, quelli già verificati non si riscaricano più
-      await repo.ricordaFuoriZona(nuoviFuoriZona).catch((e) => console.error("Impossibile salvare gli annunci fuori zona:", e));
+      await repo.ricordaFuoriZona(nuoviFuoriZona, firmaZone()).catch((e) => console.error("Impossibile salvare gli annunci fuori zona:", e));
     }
     if (lista.length) console.log(`   esiti: ${JSON.stringify(esiti)}`);
     // il backfill si considera finito solo se nessuna asta è fallita (altrimenti la prossima volta si riprova)
     if (!LIMITE && asteFallite.length === 0)
-      for (const z of zoneInBackfill) await repo.scriviConfig(`backfill:${z}`, { completato: new Date().toISOString() });
+      for (const z of zoneAttive().filter((z) => zoneInBackfill.includes(z.chiave)))
+        await repo.scriviConfig(`backfill:${z.chiave}`, { completato: new Date().toISOString(), province: provinceZona(z) });
 
     // 2. ricontrollo delle aste note
     const daControllare =

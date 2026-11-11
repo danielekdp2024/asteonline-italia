@@ -47,3 +47,26 @@ export function provinciaInQualcheZona(provincia: string | null | undefined, reg
     (z) => (TUTTA_ITALIA || !regione || slug(z.regione) === slug(regione)) && provinciaAmmessa(z, provincia),
   );
 }
+
+/** Province di una zona in forma confrontabile ("*" oppure slug ordinati). */
+export function provinceZona(zona: Zona): string[] | "*" {
+  return zona.province === "*" ? "*" : [...zona.province].map(slug).sort();
+}
+
+/**
+ * La prima raccolta (backfill) registrata copre ancora tutte le province della zona?
+ * Se nel frattempo ne è stata aggiunta una, la raccolta iniziale va rifatta per recuperare
+ * anche le aste già pubblicate. Una registrazione senza elenco province (formato vecchio) non basta.
+ */
+export function backfillCopreZona(registrato: unknown, zona: Zona): boolean {
+  const fatte = (registrato as { province?: string[] | "*" } | null)?.province;
+  if (!fatte) return false;
+  if (fatte === "*") return true;
+  const ora = provinceZona(zona);
+  return ora !== "*" && ora.every((p) => fatte.includes(p));
+}
+
+/** Firma delle zone configurate: se cambia, la memoria degli annunci "fuori zona" non vale più. */
+export function firmaZone(): string {
+  return JSON.stringify(zoneAttive().map((z) => [slug(z.regione), provinceZona(z)]));
+}

@@ -10,7 +10,7 @@ import { GIORNI_DOPO_VENDITA } from "../../config/zone.js";
 import { paginaRicerca, provinciaElemento } from "../pvp/ricerca.js";
 import type { ElementoRicerca } from "../pvp/schemi.js";
 import { isoLocaleRoma } from "../normalizza/stato.js";
-import { controllaTempo, provinciaAmmessa, tipoAmmesso, zoneAttive, type Contesto } from "./contesto.js";
+import { backfillCopreZona, controllaTempo, firmaZone, provinciaAmmessa, tipoAmmesso, zoneAttive, type Contesto } from "./contesto.js";
 
 const MAX_PAGINE = 400;
 
@@ -19,11 +19,11 @@ export async function trovaNuove(ctx: Contesto): Promise<{ candidati: Map<number
   const zoneInBackfill: string[] = [];
   const limiteVendita = isoLocaleRoma(new Date(Date.now() - GIORNI_DOPO_VENDITA * 86400_000));
   const ultimaOk = await ctx.repo.ultimaEsecuzioneOk();
-  const fuoriZona = await ctx.repo.fuoriZonaNoti();
+  const fuoriZona = await ctx.repo.fuoriZonaNoti(firmaZone());
   let saltatiFuoriZona = 0;
 
   for (const zona of zoneAttive()) {
-    const backfill = !(await ctx.repo.leggiConfig(`backfill:${zona.chiave}`));
+    const backfill = !backfillCopreZona(await ctx.repo.leggiConfig(`backfill:${zona.chiave}`), zona);
     if (backfill) zoneInBackfill.push(zona.chiave);
     const soglia = backfill || !ultimaOk ? null : new Date(ultimaOk.getTime() - 3 * 86400_000).toISOString().slice(0, 10);
     const ordinamento = backfill ? "dataVendita,desc" : "dataPubblicazione,desc";

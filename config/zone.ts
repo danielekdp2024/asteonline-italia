@@ -18,7 +18,7 @@ export interface Zona {
 }
 
 export const ZONE: Zona[] = [
-  { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti"] },
+  { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina", "Frosinone"] },
 ];
 
 /** Tipi di lotto da raccogliere (IMMOBILI, MOBILI, CREDITI, AZIENDE, ALTRO). Vuoto = tutti. */

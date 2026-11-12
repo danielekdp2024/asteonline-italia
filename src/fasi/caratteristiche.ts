@@ -167,6 +167,24 @@ async function leggiUna(ctx: Contesto, client: Anthropic, id: number, stat: Stat
   const bytePdf = file.filter((f) => !f.comeTesto).reduce((s, f) => s + f.contenuto.length, 0);
   let quota = bytePdf > MAX_BYTE_PDF ? (MAX_BYTE_PDF / bytePdf) * 0.9 : 1;
   let perizie = await prepara(file, annuncio.lotto, quota);
+  // le pagine non pesano tutte uguale (foto ad alta risoluzione): si ricontrolla il peso reale
+  for (let tentativo = 0; tentativo < 4; tentativo++) {
+    const peso = perizie.reduce((s, p) => s + (p.tipo === "pdf" ? p.pdf.length : 0), 0);
+    if (peso <= MAX_BYTE_PDF) break;
+    quota = Math.min(quota, 1) * (MAX_BYTE_PDF / peso) * 0.8;
+    perizie = await prepara(file, annuncio.lotto, quota);
+  }
+  const peso = perizie.reduce((s, p) => s + (p.tipo === "pdf" ? p.pdf.length : 0), 0);
+  if (peso > MAX_BYTE_PDF) {
+    // PDF con immagini condivise da tutte le pagine: tagliarlo non lo alleggerisce (caso raro)
+    await ctx.repo.salvaCaratteristiche({
+      id_annuncio: id,
+      esito: "perizia_illeggibile",
+      dati: { motivo: `PDF troppo pesante anche accorciato (${Math.round(peso / 1e6)} MB)` },
+      perizie: idsPerizie,
+    });
+    return "perizia_illeggibile";
+  }
   for (let tentativo = 0; tentativo < 3; tentativo++) {
     const token = await contaToken(client, annuncio, perizie);
     if (token <= MAX_TOKEN_PERIZIA) break;

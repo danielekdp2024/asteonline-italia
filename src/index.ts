@@ -7,6 +7,7 @@
  *   npm run raccolta -- --senza-file    → non scarica i PDF (solo dati)
  *   npm run raccolta -- --solo-perizie --perizie 20  → solo lettura delle perizie con l'AI (20 aste)
  *   npm run raccolta -- --senza-perizie → raccolta senza lettura delle perizie
+ *   npm run raccolta -- --leggi-aste 4632708,4632629 → legge a richiesta le perizie di queste aste
  *
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
@@ -20,7 +21,8 @@ import { ErroreSchema } from "./pvp/schemi.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
 import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
 import { leggiElenco } from "./fasi/nuove.js";
-import { leggiPerizie } from "./fasi/caratteristiche.js";
+import { LimiteSpesa, leggiPerizie } from "./fasi/caratteristiche.js";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
 const arg = (n: string) => process.argv.includes(n);
@@ -31,11 +33,30 @@ const valore = (n: string) => {
 
 const LOCALE = arg("--locale");
 const LIMITE = valore("--limite") ? Number(valore("--limite")) : undefined;
-const SOLO_PERIZIE = arg("--solo-perizie");
+/** Lettura a richiesta: perizie di aste precise, anche fuori dalle regole automatiche (box, terreni…). */
+const LEGGI_ASTE = valore("--leggi-aste")
+  ?.split(/[,\s]+/)
+  .map(Number)
+  .filter((n) => Number.isInteger(n) && n > 0);
+const SOLO_PERIZIE = arg("--solo-perizie") || !!LEGGI_ASTE;
 /** Quante aste leggere con l'AI per esecuzione (tetto di spesa) e quante in parallelo. */
 const MAX_PERIZIE = Number(valore("--perizie") ?? process.env.MAX_PERIZIE ?? 1500);
 const PERIZIE_PARALLELE = Number(process.env.PERIZIE_PARALLELE ?? 4);
 const MINUTI_MAX = Number(process.env.MINUTI_MAX ?? valore("--minuti") ?? 330); // GitHub: max 6 ore per job
+
+/** Avviso di limite di spesa: a schermo, nel riepilogo di GitHub e nel file letto dal workflow. */
+function avvisoLimiteSpesa(testo: string) {
+  console.warn(`\n💸 ${testo}`);
+  const corpo =
+    `La lettura delle perizie con l'AI si è fermata perché è stato raggiunto il limite di spesa ` +
+    `mensile (o il credito) dell'account Anthropic.\n\n` +
+    `- La raccolta delle aste è andata avanti normalmente: si è fermata solo la lettura delle perizie.\n` +
+    `- Riprende da sola, da dove era rimasta, quando il limite si libera (nuovo mese) ` +
+    `o se lo alzi su platform.claude.com → Spesa.\n\n` +
+    `Dettaglio tecnico: ${testo}\n`;
+  writeFileSync("avviso-perizie.md", corpo);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## 💸 Perizie ferme\n\n${corpo}`);
+}
 
 async function main() {
   const inizio = Date.now();
@@ -178,7 +199,14 @@ async function main() {
 
     // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.
     if (!arg("--senza-perizie") && (!LIMITE || SOLO_PERIZIE)) {
-      await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE });
+      try {
+        await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE, ids: LEGGI_ASTE });
+      } catch (err) {
+        if (!(err instanceof LimiteSpesa)) throw err;
+        // non è un errore della raccolta: avviso (su GitHub diventa una segnalazione via email)
+        avvisoLimiteSpesa(err.message);
+        messaggio = err.message;
+      }
     }
   } catch (err) {
     if (err instanceof TempoScaduto) {

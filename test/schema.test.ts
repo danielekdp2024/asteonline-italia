@@ -133,6 +133,18 @@ describe("ricontrollo solo delle aste future", () => {
   });
 });
 
+const REGOLE = async () => {
+  const c = await import("../config/perizie.js");
+  const { PERTINENZE } = await import("../config/tassonomia.js");
+  return {
+    abitazioni: c.TIPOLOGIE_ABITAZIONE,
+    negoziUffici: c.TIPOLOGIE_NEGOZI_UFFICI,
+    sogliaCommerciali: c.SOGLIA_LOTTI_COMMERCIALI,
+    parole: c.PAROLE_DA_LEGGERE,
+    pertinenze: [...PERTINENZE],
+  };
+};
+
 describe("caratteristiche dalle perizie", () => {
   it("sceglie le aste future con perizia non ancora letta, salva e non le ripropone", async () => {
     const { Repo } = await import("../src/db/repo.js");
@@ -141,8 +153,10 @@ describe("caratteristiche dalle perizie", () => {
     await db.query("update aste set dettaglio_completo = true, stato = 'in_corso'");
     await db.query("update aste set data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704");
     await db.query("update aste set data_ora_vendita = now() - interval '2 days' where id_annuncio = 4567080");
+    await db.query("update aste set tipologie_pvp = '{APPARTAMENTO}', categoria = 'residenziale' where id_annuncio = 4657704");
     await db.query("update allegati set tipo = 'PERIZ', drive_file_id = 'f' || id_allegato where id_annuncio = 4657704");
-    expect(await repo.asteDaLeggere(10)).toEqual([4657704]);
+    const regole = await REGOLE();
+    expect(await repo.asteDaLeggere(10, regole)).toEqual([4657704]);
     const perizie = (await repo.perizieAsta(4657704)).map((p) => Number(p.id_allegato));
     const scheda: any = {
       lotto_trovato: true, nota_lotto: null, leggibile: true,
@@ -157,11 +171,45 @@ describe("caratteristiche dalle perizie", () => {
     const c = colonne(scheda);
     expect(c).toMatchObject({ tipologia: "appartamento", camere: 2, mq: 85, unita: 2 });
     await repo.salvaCaratteristiche({ id_annuncio: 4657704, esito: "ok", perizie, fonte: "testo", modello: "prova", ...c });
-    expect(await repo.asteDaLeggere(10)).toEqual([]);
+    expect(await repo.asteDaLeggere(10, regole)).toEqual([]);
     const r = (await db.query<any>("select camere, mq, spese_condominiali_insolute, dati->'unita'->1->>'piano' piano from caratteristiche")).rows[0];
     expect(r).toMatchObject({ camere: 2, mq: 85, piano: "2" });
     // arriva una perizia nuova: l'asta torna da leggere
     await db.query("insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values (999999, 4657704, 'PERIZ', 'nuova.pdf', '/x', 'f999999')");
-    expect(await repo.asteDaLeggere(10)).toEqual([4657704]);
+    expect(await repo.asteDaLeggere(10, regole)).toEqual([4657704]);
+  });
+});
+
+describe("quali perizie si leggono in automatico", () => {
+  it("abitazioni (anche con pertinenze), negozi e uffici sì; box, cantine, capannoni, terreni e centri commerciali no", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("delete from caratteristiche");
+    await db.query("update aste set data_ora_vendita = now() - interval '2 days'"); // le aste esistenti escono di scena
+    const aste: [number, string, string[], string, string | null][] = [
+      [9001, "residenziale", ["APPARTAMENTO", "CANTINA"], "P1", null],
+      [9002, "industriale", ["MAGAZZINO", "ABITAZIONE_IN_VILLE"], "P2", null], // villa con magazzino
+      [9003, "box", ["GARAGE_AUTORIMESSA"], "P3", null],
+      [9004, "residenziale", ["CANTINA"], "P3", null], // cantina da sola
+      [9005, "industriale", ["MAGAZZINI_E_DEPOSITO"], "P4", null],
+      [9006, "terreni", ["LOTTO_EDIFICABILE"], "P4", null],
+      [9007, "commerciale", ["NEGOZIO"], "P5", null], // negozio di una procedura piccola
+      [9008, "commerciale", ["UFFICI_E_STUDI"], "P5", null],
+      [9009, "altro", [], "P6", "Appartamento al secondo piano"],
+      [9010, "altro", [], "P6", "Lastrico solare"],
+      [9011, "commerciale", ["ALBERGHI_E_PENSIONI"], "P7", null],
+    ];
+    // centro commerciale: 6 lotti di negozi nella stessa procedura → a richiesta
+    for (let i = 0; i < 6; i++) aste.push([9100 + i, "commerciale", ["NEGOZIO"], "CC", null]);
+    for (const [id, cat, tip, proc, descr] of aste) {
+      await db.query(
+        `insert into aste (id_annuncio, categoria, tipologie_pvp, tribunale, procedura, anno_procedura, descrizione,
+                           dettaglio_completo, stato, data_ora_vendita)
+         values ($1, $2, $3, 'Tribunale di Prova', $4, 2024, $5, true, 'in_corso', now() + interval '30 days')`,
+        [id, cat, tip, proc, descr],
+      );
+    }
+    const scelte = await repo.asteDaLeggere(100, await REGOLE());
+    expect(scelte.sort()).toEqual([9001, 9002, 9007, 9008, 9009]);
   });
 });

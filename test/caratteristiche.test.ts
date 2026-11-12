@@ -31,3 +31,31 @@ describe("pagine PDF leggibili", async () => {
     expect(paginaLeggibile("Pagina 3")).toBe(false);
   });
 });
+
+describe("perizie troppo lunghe", () => {
+  it("tiene le prime pagine e quelle che citano il lotto", async () => {
+    const { scegliPagine } = await import("../src/perizie/testo.js");
+    const pagine = Array.from({ length: 100 }, (_, i) => `pagina ${i}`);
+    pagine[60] = "Descrizione del LOTTO N. 7: appartamento al piano primo";
+    pagine[80] = "lotto 17: box";
+    expect(scegliPagine(pagine, 100, "7", 200)).toHaveLength(100); // sotto il tetto: tutte
+    const s = scegliPagine(pagine, 100, "007", 10);
+    expect(s).toHaveLength(10);
+    expect(s).toContain(0);
+    expect(s).toContain(60);
+    expect(s).toContain(61);
+    expect(s).not.toContain(80); // "lotto 17" non è il lotto 7
+    expect(scegliPagine([], 50, null, 5)).toEqual([0, 1, 2, 3, 4]); // scansione: le prime
+  });
+
+  it("riconosce il limite di spesa tra gli errori dell'API", async () => {
+    const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    const { eLimiteSpesa } = await import("../src/fasi/caratteristiche.js");
+    const err = (status: number, type: string, message: string) =>
+      Anthropic.APIError.generate(status, { type: "error", error: { type, message } }, message, new Headers());
+    expect(eLimiteSpesa(err(402, "billing_error", "Your credit balance is too low"))).toBe(true);
+    expect(eLimiteSpesa(err(400, "invalid_request_error", "You have reached your specified workspace API usage limits"))).toBe(true);
+    expect(eLimiteSpesa(err(429, "rate_limit_error", "Number of requests has exceeded your rate limit"))).toBe(false);
+    expect(eLimiteSpesa(new Error("rete"))).toBe(false);
+  });
+});

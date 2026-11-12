@@ -83,6 +83,7 @@ gh workflow run raccolta.yml
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
 | `npm run raccolta -- --solo-perizie --perizie 20` | Solo lettura delle perizie con l'AI, per 20 aste (nessuna richiesta al PVP) |
 | `npm run raccolta -- --senza-perizie` | Raccolta senza la lettura delle perizie |
+| `npm run raccolta -- --leggi-aste 4632708,4632629` | Lettura a richiesta delle perizie di queste aste (anche box, terreni…) |
 | `npm run verifica` | Confronta 5 aste a caso del database con il PVP |
 | `npm run conta` | Conta le aste future per provincia nelle zone configurate (non scrive nulla) |
 | `npm run discovery -- --test` | Simula un cambio degli indirizzi del PVP e verifica l'autocorrezione |
@@ -109,7 +110,8 @@ nuovo che entra come un'asta nuova.
 4. **Rete di sicurezza**: la scheda di ogni asta futura si riapre comunque almeno una volta a
    settimana (`GIORNI_TRA_CONTROLLI` in `config/zone.ts`), per cogliere documenti aggiunti o sospensioni.
    Le variazioni finiscono nella tabella `variazioni`.
-5. **Caratteristiche dalle perizie (AI)**: per ogni asta futura non ancora letta, il motore riprende
+5. **Caratteristiche dalle perizie (AI)**: per ogni asta futura non ancora letta **di abitazioni,
+   negozi o uffici** (regole in `config/perizie.ts`), il motore riprende
    le perizie da Google Drive (nessuna richiesta al PVP) e le fa leggere a Claude (modello Haiku),
    che compila una scheda fissa: camere, bagni, metri quadri, piano, ascensore, stato di occupazione,
    abusi e costo per sanarli, spese condominiali insolute, anno, classe energetica, stato di
@@ -119,8 +121,19 @@ nuovo che entra come un'asta nuova.
      come PDF, che Claude legge come immagine.
    - Se la perizia descrive più lotti, Claude usa numero di lotto, prezzo e indirizzo dell'annuncio
      per trovare quello giusto; se non ci riesce l'esito è `lotto_non_trovato`.
-   - Si legge una volta per asta (di nuovo solo se arriva una perizia nuova). Costo indicativo:
-     meno di 1 centesimo di dollaro per asta.
+   - **Cosa si legge in automatico**: lotti con un'abitazione (anche con box, cantina o magazzino nello
+     stesso lotto), negozi e uffici. **Solo a richiesta** (`--leggi-aste`): box, posti auto, cantine e
+     magazzini da soli, capannoni, terreni (anche edificabili), alberghi, e i negozi/uffici di procedure
+     con più di 5 lotti commerciali (centri commerciali). Ogni lotto si valuta da solo.
+   - Per perizia si intende l'allegato PERIZ, ma anche STIMA e gli allegati con "perizia", "stima" o
+     "CTU" nel nome.
+   - **Tetto per asta**: prima di spendere si contano i token (gratis); oltre 90.000 la perizia si
+     accorcia (prime pagine + pagine che citano il lotto), perché oltre ~100.000 il prezzo quintuplica.
+   - Si legge una volta per asta (di nuovo solo se arriva una perizia nuova). Costo misurato
+     (12/11/2026): circa 0,4 centesimi di dollaro per asta.
+   - **Limite di spesa**: se l'account Anthropic raggiunge il limite mensile (o finisce il credito) la
+     lettura si ferma senza errori, la raccolta continua e su GitHub si apre una segnalazione (Issue,
+     che arriva via email). Riprende da sola quando il limite si libera.
    - Serve la chiave `ANTHROPIC_API_KEY` (in `.env` e nei segreti di GitHub): senza, la fase viene saltata.
 6. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
 

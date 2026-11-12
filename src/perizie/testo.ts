@@ -37,3 +37,43 @@ export async function testoPdf(contenuto: Buffer): Promise<TestoPdf> {
 export function bastaIlTesto(t: TestoPdf): boolean {
   return t.pagine.length > 0 && t.leggibili / t.pagine.length >= 0.85;
 }
+
+/**
+ * Pagine da tenere quando una perizia è troppo lunga: le prime (descrizione, risposte ai quesiti),
+ * poi quelle che citano il lotto dell'annuncio (perizie con molti lotti), in ordine di pagina.
+ */
+export function scegliPagine(pagine: string[], totale: number, lotto: string | null, massimo: number): number[] {
+  if (totale <= massimo) return Array.from({ length: totale }, (_, i) => i);
+  const scelte = new Set<number>();
+  const numero = lotto?.replace(/^0+/, "").trim();
+  if (numero && /^\d+$/.test(numero)) {
+    // "lotto 3", "lotto n. 3", "lotto n° 3", "lotto numero 3"
+    const re = new RegExp(`lott[oi]\\s*(n(umero|\\.|°|º)?\\s*)?0*${numero}(?!\\d)`, "i");
+    const citano = pagine.map((p, i) => (re.test(p) ? i : -1)).filter((i) => i >= 0);
+    // metà del posto alle prime pagine, metà a quelle del lotto
+    for (let i = 0; i < Math.ceil(massimo / 2) && i < totale; i++) scelte.add(i);
+    for (const i of citano) {
+      if (scelte.size >= massimo) break;
+      scelte.add(i);
+      if (scelte.size < massimo && i + 1 < totale) scelte.add(i + 1);
+    }
+  }
+  for (let i = 0; scelte.size < massimo && i < totale; i++) scelte.add(i);
+  return [...scelte].sort((a, b) => a - b);
+}
+
+/** Nuovo PDF con le sole pagine indicate (numerate da 0). */
+export async function soloPagine(contenuto: Buffer, indici: number[]): Promise<Buffer> {
+  const { PDFDocument } = await import("pdf-lib");
+  const sorgente = await PDFDocument.load(contenuto, { ignoreEncryption: true });
+  const nuovo = await PDFDocument.create();
+  const copiate = await nuovo.copyPages(sorgente, indici);
+  for (const p of copiate) nuovo.addPage(p);
+  return Buffer.from(await nuovo.save());
+}
+
+/** Numero di pagine di un PDF (anche quando il testo non si riesce a estrarre). */
+export async function contaPagine(contenuto: Buffer): Promise<number> {
+  const { PDFDocument } = await import("pdf-lib");
+  return (await PDFDocument.load(contenuto, { ignoreEncryption: true })).getPageCount();
+}

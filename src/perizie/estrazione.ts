@@ -54,6 +54,7 @@ e compila la scheda del lotto indicato. Regole:
 - La stessa perizia può descrivere più lotti: usa i dati dell'annuncio (numero lotto, prezzo base,
   indirizzo, descrizione) per scegliere il lotto giusto. Se non ci riesci, lotto_trovato = false.
 - Se il lotto ha più unità (es. appartamento + box), mettile tutte in "unita", l'abitazione per prima.
+- Se una perizia è indicata come "accorciata", mancano delle pagine: se il dato non c'è, metti null.
 - Numeri come numeri (es. 85.5, 3200), senza simboli. Il testo può avere errori di riconoscimento.`;
 
 export interface DatiAnnuncio {
@@ -65,7 +66,7 @@ export interface DatiAnnuncio {
   descrizione: string | null;
 }
 
-export type Perizia = { nome: string } & ({ tipo: "testo"; testo: string } | { tipo: "pdf"; pdf: Buffer });
+export type Perizia = { nome: string; nota?: string } & ({ tipo: "testo"; testo: string } | { tipo: "pdf"; pdf: Buffer });
 
 export interface EsitoLettura {
   scheda: SchedaPerizia | null;
@@ -74,7 +75,8 @@ export interface EsitoLettura {
   tokenUscita: number;
 }
 
-export async function leggiPerizia(client: Anthropic, annuncio: DatiAnnuncio, perizie: Perizia[]): Promise<EsitoLettura> {
+/** Messaggio per Claude: le perizie (testo o PDF) e i dati dell'annuncio. */
+function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[]): Anthropic.ContentBlockParam[] {
   const intestazione =
     `Annuncio ${annuncio.id}` +
     (annuncio.lotto ? ` — lotto ${annuncio.lotto}` : "") +
@@ -84,23 +86,37 @@ export async function leggiPerizia(client: Anthropic, annuncio: DatiAnnuncio, pe
 
   const blocchi: Anthropic.ContentBlockParam[] = [];
   for (const p of perizie) {
+    const nota = p.nota ? ` (${p.nota})` : "";
     if (p.tipo === "pdf") {
       blocchi.push({
         type: "document",
-        title: p.nome,
+        title: p.nome + nota,
         source: { type: "base64", media_type: "application/pdf", data: p.pdf.toString("base64") },
       });
     } else {
-      blocchi.push({ type: "text", text: `=== Perizia: ${p.nome} ===\n${p.testo}` });
+      blocchi.push({ type: "text", text: `=== Perizia: ${p.nome}${nota} ===\n${p.testo}` });
     }
   }
   blocchi.push({ type: "text", text: `${intestazione}\n\nCompila la scheda del lotto di questo annuncio.` });
+  return blocchi;
+}
 
+/** Token in ingresso che costerebbe la lettura (conteggio gratuito, nessuna spesa). */
+export async function contaToken(client: Anthropic, annuncio: DatiAnnuncio, perizie: Perizia[]): Promise<number> {
+  const r = await client.messages.countTokens({
+    model: MODELLO_PERIZIE,
+    system: SISTEMA,
+    messages: [{ role: "user", content: contenuto(annuncio, perizie) }],
+  });
+  return r.input_tokens;
+}
+
+export async function leggiPerizia(client: Anthropic, annuncio: DatiAnnuncio, perizie: Perizia[]): Promise<EsitoLettura> {
   const r = await client.messages.parse({
     model: MODELLO_PERIZIE,
     max_tokens: 16000,
     system: SISTEMA,
-    messages: [{ role: "user", content: blocchi }],
+    messages: [{ role: "user", content: contenuto(annuncio, perizie) }],
     output_config: { format: zodOutputFormat(SchedaPerizia) },
   });
   return {

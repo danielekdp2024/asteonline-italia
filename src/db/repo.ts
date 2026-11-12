@@ -38,6 +38,12 @@ export async function connettiPglite(dir?: string): Promise<{ q: Query; chiudi: 
 
 const CHIAVE_FUORI_ZONA = "fuori_zona";
 
+/**
+ * Quali allegati sono perizie: tipo PERIZ, ma anche STIMA e gli allegati generici (ALTRO o senza tipo)
+ * con "perizia", "stima" o "CTU" nel nome (alcuni tribunali li classificano così).
+ */
+const E_PERIZIA = `(tipo in ('PERIZ', 'STIMA') or (coalesce(tipo, 'ALTRO') = 'ALTRO' and nome_file ~* '(perizi|stima|\\mctu\\M)'))`;
+
 export class Repo {
   constructor(private q: Query) {}
 
@@ -219,26 +225,41 @@ export class Repo {
 
   // ───── caratteristiche dalle perizie
   /**
-   * Aste future di cui leggere la perizia: mai lette, oppure con perizie cambiate da allora,
-   * oppure fallite per errore più di un giorno fa. Prima quelle con la vendita più vicina.
+   * Aste future da leggere in automatico: abitazioni, negozi e uffici (vedi config/perizie.ts),
+   * mai lette, con perizie cambiate da allora, o fallite per errore più di un giorno fa.
+   * Prima quelle con la vendita più vicina.
    */
-  async asteDaLeggere(limite: number): Promise<number[]> {
+  async asteDaLeggere(
+    limite: number,
+    regole: { abitazioni: string[]; negoziUffici: string[]; sogliaCommerciali: number; parole: string; pertinenze: string[] },
+  ): Promise<number[]> {
     const r = await this.q<{ id_annuncio: string }>(
       `with p as (
          select id_annuncio, array_agg(id_allegato order by id_allegato) ids
-         from allegati where tipo = 'PERIZ' and drive_file_id is not null group by id_annuncio)
+         from allegati where ${E_PERIZIA} and drive_file_id is not null group by id_annuncio),
+       comm as (  -- lotti di soli negozi/uffici per procedura (aste future)
+         select tribunale, procedura, anno_procedura, count(distinct coalesce(id_lotto, id_annuncio)) n
+         from aste
+         where stato <> 'rimossa' and data_ora_vendita >= (now() at time zone 'Europe/Rome')
+           and tipologie_pvp && $3::text[] and not tipologie_pvp && $2::text[]
+         group by 1, 2, 3)
        select a.id_annuncio from aste a
        left join p using (id_annuncio)
        left join caratteristiche c using (id_annuncio)
+       left join comm on comm.tribunale = a.tribunale and comm.procedura = a.procedura
+                     and comm.anno_procedura is not distinct from a.anno_procedura
        where a.dettaglio_completo and a.stato <> 'rimossa'
-         and a.categoria not in ('beni_mobili', 'crediti_societa')
          and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and (a.tipologie_pvp && $2::text[]
+              or (a.categoria = 'residenziale' and not (cardinality(a.tipologie_pvp) > 0 and a.tipologie_pvp <@ $6::text[]))
+              or (a.tipologie_pvp && $3::text[] and coalesce(comm.n, 0) <= $4)
+              or (a.categoria = 'altro' and a.descrizione ~* $5))
          and (c.id_annuncio is null
               or (c.esito = 'errore' and c.creato_il < now() - interval '1 day')
               or (p.ids is not null and c.perizie is distinct from p.ids))
        order by a.data_ora_vendita
        limit $1`,
-      [limite],
+      [limite, regole.abitazioni, regole.negoziUffici, regole.sogliaCommerciali, regole.parole, regole.pertinenze],
     );
     return r.map((x) => Number(x.id_annuncio));
   }
@@ -257,7 +278,7 @@ export class Repo {
   async perizieAsta(id: number) {
     return this.q<{ id_allegato: string; nome_file: string; drive_file_id: string }>(
       `select id_allegato, nome_file, drive_file_id from allegati
-       where id_annuncio = $1 and tipo = 'PERIZ' and drive_file_id is not null order by id_allegato`,
+       where id_annuncio = $1 and ${E_PERIZIA} and drive_file_id is not null order by id_allegato`,
       [id],
     );
   }

@@ -18,6 +18,10 @@ concurrency:
   group: raccolta-pvp
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  issues: write   # per la segnalazione "limite di spesa raggiunto"
+
 jobs:
   raccolta:
     runs-on: ubuntu-latest
@@ -44,3 +48,19 @@ jobs:
           MINUTI_MAX: "330"
           OPZIONI: ${{ github.event.inputs.opzioni }}
         run: npm run raccolta -- ${{ github.event_name == 'schedule' && '--notturna' || '' }} $OPZIONI
+
+      # Limite di spesa Anthropic raggiunto: apre una segnalazione (Issue) su GitHub, che arriva via email.
+      # Una sola segnalazione aperta alla volta: le notti successive non ne aprono altre.
+      - name: Avviso limite di spesa perizie
+        if: always() && hashFiles('avviso-perizie.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITOLO: "Perizie ferme: limite di spesa Anthropic raggiunto"
+        run: |
+          aperte=$(gh issue list --state open --search "\"$TITOLO\" in:title" --json number --jq 'length')
+          if [ "$aperte" = "0" ]; then
+            printf '@%s\n\n' "${{ github.repository_owner }}" | cat - avviso-perizie.md > corpo.md
+            gh issue create --title "$TITOLO" --body-file corpo.md
+          else
+            echo "Segnalazione già aperta: non ne creo un'altra."
+          fi

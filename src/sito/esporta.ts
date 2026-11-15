@@ -74,6 +74,8 @@ interface Riga {
   riscaldamento: string | null;
   piani_edificio: number | null;
   descrizione_ai: string | null;
+  perizia_esterna: boolean | null;
+  ha_perizia: boolean;
   foto: string[] | null; // drive_file_id in ordine
 }
 
@@ -95,6 +97,9 @@ async function main() {
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
             c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
             c.valore_stima, c.riscaldamento, c.piani_edificio, c.descrizione descrizione_ai,
+            (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
+            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null
+                      and (l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)')) ha_perizia,
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
      from aste a
@@ -172,6 +177,8 @@ async function main() {
       pianiEd: r.piani_edificio,
       descrAi: r.descrizione_ai,
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
+      perEst: r.esito === "ok" && !!r.perizia_esterna, // perizia presa da un sito di pubblicità (non dal PVP)
+      noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
       agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,

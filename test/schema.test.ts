@@ -33,6 +33,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/0001_schema.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/0002_caratteristiche.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/0003_caratteristiche_v2.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0004_fonti_esterne.sql", "utf8"));
   // anagrafica (solo Lazio per velocità)
   const lazio = anag.regioni.find((r) => r.nome === "Lazio")!;
   await db.query("insert into regioni values ($1,$2,$3)", [lazio.cod, lazio.nome, slug(lazio.nome)]);
@@ -217,5 +218,39 @@ describe("quali perizie si leggono in automatico", () => {
     }
     const scelte = await repo.asteDaLeggere(100, await REGOLE());
     expect(scelte.sort()).toEqual([9001, 9002, 9007, 9008, 9009]);
+  });
+});
+
+describe("perizie e foto dai siti di pubblicità", () => {
+  it("propone le aste future senza perizia con link Fallco, una volta; la perizia esterna entra nella lettura", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("delete from caratteristiche");
+    await db.query("delete from allegati where id_annuncio = 4657704");
+    await db.query("delete from immagini where id_annuncio = 4657704");
+    const siti = [
+      { link: "https://www.astegiudiziarie.it", urlInserizione: "https://www.astegiudiziarie.it/x" },
+      { link: "https://www.fallcoaste.it", urlInserizione: "https://www.fallcoaste.it/vendita/casa-1.html" },
+    ];
+    await db.query("update aste set raw_dettaglio = $1::jsonb, data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704", [JSON.stringify({ siti })]);
+    let da = await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10);
+    expect(da.map((a) => [a.id, a.url, a.manca_perizia, a.mancano_foto])).toEqual([[4657704, "https://www.fallcoaste.it/vendita/casa-1.html", true, true]]);
+    // asta passata: mai
+    expect((await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).some((a) => a.id === 4567080)).toBe(false);
+
+    await repo.salvaAllegatoEsterno({ id_allegato: -1809929717704, id_annuncio: 4657704, tipo: "PERIZ", nome_file: "PERIZIA.pdf", url: "https://cdn/x.pdf", fonte: "fallco", drive_file_id: "d1", drive_link: "l", sha256: "s", dimensione: 10 });
+    await repo.segnaFonteEsterna({ id_annuncio: 4657704, sito: "fallco", url: "u", esito: "trovata", perizie: 1, foto: 0 });
+    expect(await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).toEqual([]);
+    expect((await repo.perizieAsta(4657704)).map((p) => Number(p.id_allegato))).toEqual([-1809929717704]);
+    expect(await repo.asteDaLeggere(10, await REGOLE())).toContain(4657704);
+    // l'asta resta "completa": l'allegato esterno è già su Drive
+    expect((await db.query<any>("select dettaglio_completo from aste where id_annuncio = 4657704")).rows[0].dettaglio_completo).toBe(true);
+
+    // nulla trovato: si riprova dopo 7 giorni
+    await repo.segnaFonteEsterna({ id_annuncio: 4657704, sito: "fallco", url: "u", esito: "niente", perizie: 0, foto: 0 });
+    await db.query("delete from allegati where id_allegato = -1809929717704");
+    expect(await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).toEqual([]);
+    await db.query("update fonti_esterne set controllato_il = now() - interval '8 days'");
+    expect((await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).map((a) => a.id)).toEqual([4657704]);
   });
 });

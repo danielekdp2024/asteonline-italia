@@ -266,8 +266,12 @@
     if (a.unita > 1) k.push(['', 'Unità nel lotto', String(a.unita)]);
     $('sc-sintesi').innerHTML = k.map(function(x){ return '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>'; }).join('');
     $('sc-fonte').textContent = a.perizia
-      ? 'Fonte: perizia pubblicata sul PVP, letta il ' + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
-      : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme nel confronto.';
+      ? (a.perEst
+          ? 'Fonte: perizia non pubblicata sul PVP, ripresa dal sito di pubblicità dell\'asta (Fallco Aste) e letta il '
+          : 'Fonte: perizia pubblicata sul PVP, letta il ') + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
+      : a.noPer
+        ? 'La perizia di questa asta non è pubblicata sul PVP: occupazione e difformità sono da verificare. La recuperiamo noi nel confronto.'
+        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme nel confronto.';
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,

@@ -8,6 +8,8 @@
  *   npm run raccolta -- --solo-perizie --perizie 20  → solo lettura delle perizie con l'AI (20 aste)
  *   npm run raccolta -- --senza-perizie → raccolta senza lettura delle perizie
  *   npm run raccolta -- --leggi-aste 4632708,4632629 → legge a richiesta le perizie di queste aste
+ *   npm run raccolta -- --solo-perizie --fonti-esterne --fonti 500 → prima cerca perizie/foto mancanti su Fallco Aste (500 aste)
+ *   npm run raccolta -- --senza-fonti   → non cerca perizie e foto sui siti di pubblicità
  *
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
@@ -22,6 +24,7 @@ import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio
 import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
 import { leggiElenco } from "./fasi/nuove.js";
 import { LimiteSpesa, leggiPerizie } from "./fasi/caratteristiche.js";
+import { perizieDaFonti } from "./fasi/fonti.js";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
@@ -195,6 +198,12 @@ async function main() {
       i++;
       await sicura(id, { conStorico: false });
       if (i % 50 === 0) console.log(`   ${i}/${daControllare.length} — variazioni: ${ctx.conta.variazioni}`);
+    }
+
+    // 3. perizie e foto che mancano sul PVP, dai siti di pubblicità (Fallco Aste)
+    if (!LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"))) {
+      // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
+      await perizieDaFonti(ctx, { limite: Number(valore("--fonti") ?? process.env.FONTI_MAX ?? 150) });
     }
 
     // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.

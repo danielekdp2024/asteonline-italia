@@ -223,6 +223,62 @@ export class Repo {
     return r.map((x) => Number(x.id_annuncio));
   }
 
+  // ───── fonti esterne (siti di pubblicità indicati dal PVP)
+  /**
+   * Aste future senza perizia o senza foto che il PVP dice pubblicate su un sito (es. "fallcoaste"):
+   * mai controllate su quel sito, o controllate senza trovare nulla da più di 7 giorni.
+   */
+  async asteDaFonteEsterna(sito: string, dominio: string, limite: number) {
+    const r = await this.q<{ id_annuncio: string; url: string; manca_perizia: boolean; mancano_foto: boolean; sigla_provincia: string | null }>(
+      `select a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia,
+              not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA}) manca_perizia,
+              not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) mancano_foto
+       from aste a
+       cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) s
+       left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = $1
+       where a.dettaglio_completo and a.stato <> 'rimossa'
+         and a.categoria not in ('beni_mobili', 'crediti_societa')
+         and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and s->>'link' ilike '%' || $2 || '%' and coalesce(s->>'urlInserizione', '') <> ''
+         and (f.id_annuncio is null or (f.esito <> 'trovata' and f.controllato_il < now() - interval '7 days'))
+         and (not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA})
+              or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null))
+       order by 4 desc, a.data_ora_vendita  -- prima le aste senza perizia, poi quelle senza foto
+       limit $3`,
+      [sito, dominio, limite],
+    );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /** Allegato preso da un sito esterno (id negativo), già caricato su Drive. */
+  async salvaAllegatoEsterno(a: { id_allegato: number; id_annuncio: number; tipo: string; nome_file: string; url: string; fonte: string; drive_file_id: string; drive_link: string; sha256: string; dimensione: number }) {
+    await this.q(
+      `insert into allegati (id_allegato, id_annuncio, tipo, nome_file, dimensione, link_pvp, drive_file_id, drive_link, sha256, scaricato_il, fonte)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), $10)
+       on conflict (id_allegato) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link,
+         sha256 = excluded.sha256, scaricato_il = now()
+       where allegati.id_annuncio = excluded.id_annuncio`,
+      [a.id_allegato, a.id_annuncio, a.tipo, a.nome_file, a.dimensione, a.url, a.drive_file_id, a.drive_link, a.sha256, a.fonte],
+    );
+  }
+
+  async salvaImmagineEsterna(idAnnuncio: number, ordine: number, url: string, driveId: string, link: string, fonte: string) {
+    await this.q(
+      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link, fonte) values ($1, $2, $3, $4, $5, $6)
+       on conflict (id_annuncio, ordine) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link`,
+      [idAnnuncio, ordine, url, driveId, link, fonte],
+    );
+  }
+
+  async segnaFonteEsterna(r: { id_annuncio: number; sito: string; url: string; esito: string; perizie: number; foto: number }) {
+    await this.q(
+      `insert into fonti_esterne (id_annuncio, sito, url, esito, perizie, foto, controllato_il) values ($1, $2, $3, $4, $5, $6, now())
+       on conflict (id_annuncio, sito) do update set url = excluded.url, esito = excluded.esito,
+         perizie = excluded.perizie, foto = excluded.foto, controllato_il = now()`,
+      [r.id_annuncio, r.sito, r.url, r.esito, r.perizie, r.foto],
+    );
+  }
+
   // ───── caratteristiche dalle perizie
   /**
    * Aste future da leggere in automatico: abitazioni, negozi e uffici (vedi config/perizie.ts),

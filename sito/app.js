@@ -1,13 +1,14 @@
 /* AsteOnline Italia: comportamento del sito.
    15/11/2026: collegato ai dati veri. Il motore notturno scrive dati/indice.json (tutte le aste)
    e dati/aste/{id}.json (una scheda per asta); il sito non tocca mai il database.
-   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=… · #asta/{id}[/confronto] */
+   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=… · #asta/{id}[/consulenza] · i vecchi link #confronto e #asta/{id}/confronto funzionano ancora */
 (function(){
   'use strict';
   // logo inline dal <template> (prende il colore della fascia)
   var tpl = document.getElementById('logo-svg');
   document.querySelectorAll('[data-logo]').forEach(function(el){ el.appendChild(tpl.content.cloneNode(true)); });
 
+  var avvio = Date.now(); // per scartare gli invii automatici troppo rapidi
   // ───────────── utilità ─────────────
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -46,7 +47,7 @@
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
         '<div class="badge">' + badge(a) + '</div>' +
-        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Apri la scheda</a><a class="link" href="#asta/' + a.id + '/confronto">Richiedi un confronto</a></div>' +
+        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Apri la scheda</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
       '</div></article>';
   }
 
@@ -224,12 +225,13 @@
   var astaCorrente = null;
   function scheda(id, alModulo){
     mostra('scheda');
+    moduloIn('scheda');
     $('sc-errore').hidden = true;
     Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ if (!r.ok) throw new Error('nf'); return r.json(); }), carica()])
-      .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('confronto').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
+      .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
       .catch(function(){
         $('h-scheda').textContent = 'Asta non trovata';
-        $('sc-errore').textContent = 'Questa asta non è tra quelle in programma: potrebbe essere già stata venduta o rinviata. Cerca tra le aste attive o richiedi un confronto.';
+        $('sc-errore').textContent = 'Questa asta non è tra quelle in programma: potrebbe essere già stata venduta o rinviata. Cerca tra le aste attive o richiedi una consulenza: la prima è sempre gratuita.';
         $('sc-errore').hidden = false;
         window.scrollTo(0, 0);
       });
@@ -268,10 +270,10 @@
     $('sc-fonte').textContent = a.perizia
       ? (a.perEst
           ? 'Fonte: perizia non pubblicata sul PVP, ripresa dal sito di pubblicità dell\'asta (Fallco Aste) e letta il '
-          : 'Fonte: perizia pubblicata sul PVP, letta il ') + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
+          : 'Fonte: perizia pubblicata sul PVP, letta il ') + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme in consulenza: la prima è sempre gratuita.'
       : a.noPer
-        ? 'La perizia di questa asta non è pubblicata sul PVP: occupazione e difformità sono da verificare. La recuperiamo noi nel confronto.'
-        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme nel confronto.';
+        ? 'La perizia di questa asta non è pubblicata sul PVP: occupazione e difformità sono da verificare. La recuperiamo noi: usa «Richiedi consulenza», la prima è sempre gratuita.'
+        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme: usa «Richiedi consulenza», la prima è sempre gratuita.';
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
@@ -299,12 +301,28 @@
     $('ris-sintesi').textContent = 'Le aste non sono disponibili in questo momento. Riprova tra poco.';
   }
 
+  // il modulo di consulenza è uno solo: nella scheda (su un'asta) o in fondo alla home (senza asta)
+  var fcCasa = $('consulenza').parentNode, fcDopo = $('consulenza').nextSibling;
+  function moduloIn(dove){
+    var f = $('consulenza'), home = dove === 'home';
+    if (home) { $('consulenza-home').appendChild(f); astaCorrente = null; }
+    else if (f.parentNode !== fcCasa) fcCasa.insertBefore(f, fcDopo);
+    $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
+    $('btn-consulenza-home').hidden = home;
+  }
+
   function vista(){
     var h = decodeURIComponent(location.hash.replace(/^#/, ''));
-    var m = h.match(/^asta\/(\d+)(\/confronto)?$/);
+    // vecchi link: #confronto e #asta/{id}/confronto diventano …/consulenza
+    if (/(^|\/)confronto$/.test(h)) { h = h.replace(/confronto$/, 'consulenza'); history.replaceState(null, '', '#' + h); }
+    var m = h.match(/^asta\/(\d+)(\/consulenza)?$/);
     if (m) return scheda(m[1], !!m[2]);
     if (h.indexOf('cerca') === 0) return risultati(parametri(h));
-    if (h === 'confronto' && !$('vista-scheda').hidden) { $('confronto').scrollIntoView(); return; }
+    if (h === 'consulenza') {
+      var dove = $('consulenza');
+      if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('consulenza-home').parentNode; }
+      dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true }); return;
+    }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';
     mostra('home');
     if (h === 'salva') { $('salva').scrollIntoView(); return; }
@@ -376,8 +394,8 @@
         if (trovate.length > 1 && trovate.length <= 20) { location.hash = hashCerca({ ids: trovate.map(function(a){ return a.id; }).join(',') }); return; }
       }
       avviso(f, /^\s*https?:\/\/\S+\s*$/.test(t)
-        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi un confronto».'
-        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi un confronto» e lo verifichiamo noi.');
+        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi consulenza» (la prima è sempre gratuita).'
+        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi consulenza» e lo verifichiamo noi: la prima consulenza è sempre gratuita.');
     });
   });
 
@@ -391,7 +409,7 @@
     segui.textContent = on ? 'Stai seguendo questa asta' : 'Segui questa asta';
   });
 
-  // ───────────── moduli di contatto (in prova: non inviano ancora) ─────────────
+  // ───────────── moduli di contatto (la consulenza va a richiesta.php; «salva la ricerca» è ancora in prova) ─────────────
   function errore(campo, testo){
     var box = $(campo.getAttribute('aria-describedby'));
     if (testo) { campo.setAttribute('aria-invalid', 'true'); box.textContent = testo; box.hidden = false; }
@@ -413,7 +431,7 @@
     stato(fs, 'Versione di prova: la ricerca non viene ancora salvata e non ricevi email.');
   });
 
-  var fc = $('confronto');
+  var fc = $('consulenza');
   fc.addEventListener('submit', function(e){
     e.preventDefault();
     var nome = $('c-nome'), rec = $('c-rec'), priv = $('c-priv');
@@ -422,6 +440,20 @@
     var e3 = errore(priv, priv.checked ? '' : 'Per inviare la richiesta serve il consenso privacy.');
     var n = [e1, e2, e3].filter(Boolean).length;
     if (n) { stato(fc, n === 1 ? 'Un campo da correggere.' : n + ' campi da correggere.'); primoErrore([e1 && nome, e2 && rec, e3 && priv]); return; }
-    stato(fc, 'Versione di prova: la richiesta' + (astaCorrente ? ' sull\'asta ' + astaCorrente.id : '') + ' non viene ancora inviata a nessuno.');
+    var invia = fc.querySelector('button[type="submit"]'), dati = new FormData();
+    dati.append('nome', nome.value.trim()); dati.append('recapito', rec.value.trim());
+    dati.append('messaggio', $('c-msg').value.trim()); dati.append('privacy', '1');
+    dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
+    dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
+    invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
+    fetch('richiesta.php', { method: 'POST', body: dati })
+      .then(function(r){ return r.json().catch(function(){ return { ok: false }; }); })
+      .then(function(x){
+        if (!x.ok) throw new Error(x.errore || '');
+        fc.reset();
+        stato(fc, 'Richiesta inviata. Ti ricontatteremo nel più breve tempo possibile. La prima consulenza è sempre gratuita.');
+      })
+      .catch(function(err){ stato(fc, (err && err.message) || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'); })
+      .then(function(){ invia.disabled = false; invia.textContent = 'Invia la richiesta'; });
   });
 })();

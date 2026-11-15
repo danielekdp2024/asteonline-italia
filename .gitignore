@@ -9,3 +9,6 @@ tmp/
 credenziali/
 avviso-perizie.md
 sito/dati/
+
+# impostazioni del modulo consulenza (solo su Aruba, mai nel repo)
+sito/impostazioni-consulenza.php

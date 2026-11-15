@@ -13,7 +13,7 @@ Prototipo navigabile del sito pubblico di **AsteOnline Italia**: ricerca di aste
 Il sito ha tre obiettivi, in quest'ordine:
 1. far trovare un'asta al visitatore (tre modi di ricerca);
 2. dargli l'essenziale dell'immobile in una scheda chiara;
-3. trasformarlo in contatto: "Segui/Salva ricerca" (contatto freddo, solo email) oppure "Richiedi un confronto" (contatto caldo, telefonata).
+3. trasformarlo in contatto: "Segui/Salva ricerca" (contatto freddo, solo email) oppure "Richiedi consulenza" (contatto caldo, telefonata).
 
 Anteprima online (versione di riferimento): https://claude.ai/artifact/9ypPeF69LkK6DJBb6H2oF2
 
@@ -44,12 +44,12 @@ Note tecniche sul file attuale:
 Due "viste" nello stesso file, gestite con l'hash dell'URL:
 - `#home` o nessun hash → home (`#vista-home`)
 - `#scheda` → scheda asta di esempio (`#vista-scheda`)
-- `#confronto` → apre la scheda e scorre al modulo di richiesta
+- `#consulenza` (e `#asta/{id}/consulenza`) → scorre al modulo di richiesta; i vecchi `#confronto` e `#asta/{id}/confronto` funzionano ancora
 
 ### Home, dall'alto in basso
 | Sezione | id | Contenuto |
 |---|---|---|
-| Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Giorno/Notte, pulsante "Richiedi un confronto". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
+| Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Giorno/Notte, pulsante "Richiedi consulenza". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
 | Ricerca | `#h-hero` | tre schede per intenzione: **Cerco un immobile** (zona, tipologia, "Offerta minima fino a…" + descrizione libera per la ricerca AI con esempi cliccabili), **Ho visto un annuncio** (link o testo dell'annuncio), **Conosco la procedura** (tribunale, numero/anno RGE, lotto, ID PVP). Sotto: tre contatori [N]. |
 | Occasioni della settimana | `#occasioni` | scelta della provincia (datalist con tutte le province italiane), titolo dinamico, tre card d'asta. Riga "Criterio di selezione: [da definire]". |
 | Come funziona | `#come` | tre passi. |
@@ -57,16 +57,16 @@ Due "viste" nello stesso file, gestite con l'hash dell'URL:
 | Chi ti segue | `#chi` | tre profili con foto quadrata, ruolo, primo paragrafo visibile, resto in `<details>` "Leggi tutta la bio". |
 | Il libro | `#libro` | *Comprare in Asta con Metodo* + lead magnet *Il prezzo basso non basta*. Fuori dal menu principale, link nel piè di pagina. |
 | Domande frequenti | `#faq` | cinque `<details>`. |
-| Salva la ricerca | `#salva` | email + scelta avvisi (nuove aste, ribassi, scadenze). Link secondario a "Richiedi un confronto". |
+| Salva la ricerca | `#salva` | email + scelta avvisi (nuove aste, ribassi, scadenze). Link secondario a "Richiedi consulenza". |
 | Piè di pagina | – | ragione sociale [da inserire], fonte dati PVP, link libro, Privacy, Cookie. |
 
 ### Card d'asta (home)
-Offerta minima in evidenza, prezzo base sotto, tipologia e comune, data · tribunale · RGE, due etichette di stato, **un solo pulsante principale** "Apri la scheda" + link piccolo "Richiedi un confronto".
+Offerta minima in evidenza, prezzo base sotto, tipologia e comune, data · tribunale · RGE, due etichette di stato, **un solo pulsante principale** "Apri la scheda" + link piccolo "Richiedi consulenza".
 
 ### Scheda asta (`#scheda`)
 Percorso (breadcrumb), etichette (Ribassata, n° tentativo, tipologia), titolo, galleria foto, poi due colonne:
 - **principale**: In sintesi (occupazione, difformità, superficie, vani + "Fonte: perizia del [data]"); Dati della vendita; Storico della vendita (tentativi precedenti e % di ribasso); Descrizione; **Analisi AsteOnline** (riquadro con blocchi sfocati e lucchetto: è la leva per il contatto); Documenti ufficiali (solo link al PVP);
-- **laterale**: offerta minima, data e giorni mancanti, "Richiedi un confronto", "Segui questa asta" (interruttore), modulo **Richiedi un confronto su questa asta** (nome, un recapito, consenso privacy).
+- **laterale**: offerta minima, data e giorni mancanti, "Richiedi consulenza", "Segui questa asta" (interruttore), modulo **Richiedi consulenza su questa asta** (nome, un recapito, consenso privacy).
 
 ## 4. Palette e stile (palette "Ardesia", scelta da Daniele)
 
@@ -105,7 +105,7 @@ Ogni fascia ha `data-day` e `data-night`. Lo script applica la classe `t-blu | t
 | Piè di pagina | perla | blu |
 | Scheda (fondo) | perla | blu |
 | Analisi AsteOnline | blu | grafite |
-| Modulo confronto | grafite | grafite |
+| Modulo consulenza | grafite | grafite |
 
 La Notte è una versione scura vera (solo blu e grafite, card bianche). L'interruttore è una piccola icona discreta (luna/sole).
 
@@ -114,9 +114,9 @@ La Notte è una versione scura vera (solo blu e grafite, card bianche). L'interr
 - **Copertura nazionale**: tutta Italia, tutti i tribunali. Le limitazioni attuali (province di Roma, Viterbo, Rieti) valgono solo per la fase di test, non pubblica. Nessuna frase di copertura limitata nel sito.
 - **Ricerca in primo piano**, nessun volto in apertura. Il libro sta sotto, come elemento di autorevolezza.
 - **Etichette**: "Libero" resta "Libero" quando la perizia lo dice. Per gli abusi si usano forme prudenti: "Nessuna difformità in perizia" / "Difformità segnalate" / "Difformità da verificare". Un dato non trovato dal motore non deve mai diventare verde.
-- **Informazioni parziali**: la scheda mostra i dati essenziali; costo complessivo, criticità, valore di mercato e strategia di offerta restano nell'Analisi, che si sblocca con il confronto.
+- **Informazioni parziali**: la scheda mostra i dati essenziali; costo complessivo, criticità, valore di mercato e strategia di offerta restano nell'Analisi, che si sblocca con la consulenza.
 - **Documenti**: si linka il PVP. I PDF salvati su Drive restano interni finché il legale non si esprime sulla ripubblicazione (dati personali dei debitori).
-- **Contatti**: "Richiedi un confronto" (non "Prenota una call") porta a una richiamata. **Primo confronto gratuito.** Tempi: "Ti ricontatteremo nel più breve tempo possibile" (niente ore precise). "Salva la ricerca" e "Segui" sono percorsi separati, solo email.
+- **Contatti**: "Richiedi consulenza" (non "Prenota una call") porta a una richiamata. **La prima consulenza è sempre gratuita** (dal 15/11/2026 la parola «consulenza» sostituisce «confronto» in tutto il sito). Tempi: "Ti ricontatteremo nel più breve tempo possibile" (niente ore precise). "Salva la ricerca" e "Segui" sono percorsi separati, solo email.
 - **Budget**: il filtro è sull'**offerta minima**, scritto in chiaro. Il costo complessivo dell'operazione resta nella consulenza.
 - **Occasioni della settimana**: per provincia scelta dal visitatore, tre aste; il criterio di selezione è ancora da definire.
 - **Servizio di accompagnamento** (testo FAQ): dalla ricerca e selezione dell'immobile alla compilazione della domanda, supporto in asta, post vendita fino alla consegna delle chiavi.
@@ -162,7 +162,7 @@ Da completare:
    - **conferma della richiesta di contatto** (cosa succede dopo, tempi, cosa aspettarsi);
    - **ricerca senza risultati**.
 8. Pagine Privacy e Cookie, banner cookie.
-9. Misurazione delle conversioni (Segui, Salva ricerca, Richiedi un confronto), utile per le campagne Meta.
+9. Misurazione delle conversioni (Segui, Salva ricerca, Richiedi consulenza), utile per le campagne Meta.
 
 ## 8. Collegamento al motore dati (passo successivo)
 

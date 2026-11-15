@@ -1,7 +1,7 @@
 /* AsteOnline Italia: comportamento del sito.
    15/11/2026: collegato ai dati veri. Il motore notturno scrive dati/indice.json (tutte le aste)
    e dati/aste/{id}.json (una scheda per asta); il sito non tocca mai il database.
-   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=… · #asta/{id}[/confronto] */
+   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=… · #asta/{id}[/consulenza] · i vecchi link #confronto e #asta/{id}/confronto funzionano ancora */
 (function(){
   'use strict';
   // logo inline dal <template> (prende il colore della fascia)
@@ -46,7 +46,7 @@
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
         '<div class="badge">' + badge(a) + '</div>' +
-        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Apri la scheda</a><a class="link" href="#asta/' + a.id + '/confronto">Richiedi un confronto</a></div>' +
+        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Apri la scheda</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
       '</div></article>';
   }
 
@@ -226,10 +226,10 @@
     mostra('scheda');
     $('sc-errore').hidden = true;
     Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ if (!r.ok) throw new Error('nf'); return r.json(); }), carica()])
-      .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('confronto').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
+      .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
       .catch(function(){
         $('h-scheda').textContent = 'Asta non trovata';
-        $('sc-errore').textContent = 'Questa asta non è tra quelle in programma: potrebbe essere già stata venduta o rinviata. Cerca tra le aste attive o richiedi un confronto.';
+        $('sc-errore').textContent = 'Questa asta non è tra quelle in programma: potrebbe essere già stata venduta o rinviata. Cerca tra le aste attive o richiedi una consulenza: la prima è sempre gratuita.';
         $('sc-errore').hidden = false;
         window.scrollTo(0, 0);
       });
@@ -268,10 +268,10 @@
     $('sc-fonte').textContent = a.perizia
       ? (a.perEst
           ? 'Fonte: perizia non pubblicata sul PVP, ripresa dal sito di pubblicità dell\'asta (Fallco Aste) e letta il '
-          : 'Fonte: perizia pubblicata sul PVP, letta il ') + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
+          : 'Fonte: perizia pubblicata sul PVP, letta il ') + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme in consulenza: la prima è sempre gratuita.'
       : a.noPer
-        ? 'La perizia di questa asta non è pubblicata sul PVP: occupazione e difformità sono da verificare. La recuperiamo noi nel confronto.'
-        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme nel confronto.';
+        ? 'La perizia di questa asta non è pubblicata sul PVP: occupazione e difformità sono da verificare. La recuperiamo noi: usa «Richiedi consulenza», la prima è sempre gratuita.'
+        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme: usa «Richiedi consulenza», la prima è sempre gratuita.';
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
@@ -301,10 +301,12 @@
 
   function vista(){
     var h = decodeURIComponent(location.hash.replace(/^#/, ''));
-    var m = h.match(/^asta\/(\d+)(\/confronto)?$/);
+    // vecchi link: #confronto e #asta/{id}/confronto diventano …/consulenza
+    if (/(^|\/)confronto$/.test(h)) { h = h.replace(/confronto$/, 'consulenza'); history.replaceState(null, '', '#' + h); }
+    var m = h.match(/^asta\/(\d+)(\/consulenza)?$/);
     if (m) return scheda(m[1], !!m[2]);
     if (h.indexOf('cerca') === 0) return risultati(parametri(h));
-    if (h === 'confronto' && !$('vista-scheda').hidden) { $('confronto').scrollIntoView(); return; }
+    if (h === 'consulenza' && !$('vista-scheda').hidden) { $('consulenza').scrollIntoView(); return; }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';
     mostra('home');
     if (h === 'salva') { $('salva').scrollIntoView(); return; }
@@ -376,8 +378,8 @@
         if (trovate.length > 1 && trovate.length <= 20) { location.hash = hashCerca({ ids: trovate.map(function(a){ return a.id; }).join(',') }); return; }
       }
       avviso(f, /^\s*https?:\/\/\S+\s*$/.test(t)
-        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi un confronto».'
-        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi un confronto» e lo verifichiamo noi.');
+        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi consulenza» (la prima è sempre gratuita).'
+        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi consulenza» e lo verifichiamo noi: la prima consulenza è sempre gratuita.');
     });
   });
 
@@ -413,7 +415,7 @@
     stato(fs, 'Versione di prova: la ricerca non viene ancora salvata e non ricevi email.');
   });
 
-  var fc = $('confronto');
+  var fc = $('consulenza');
   fc.addEventListener('submit', function(e){
     e.preventDefault();
     var nome = $('c-nome'), rec = $('c-rec'), priv = $('c-priv');

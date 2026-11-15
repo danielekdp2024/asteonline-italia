@@ -62,7 +62,7 @@ jobs:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_CARTELLA: ${{ vars.FTP_CARTELLA || '/www.asteonlineitalia.it/prova' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
         run: npm run sito:esporta -- --pubblica
 
       # Limite di spesa Anthropic raggiunto: apre una segnalazione (Issue) su GitHub, che arriva via email.

@@ -4,7 +4,7 @@
  * Carica solo ciò che è cambiato: sul server c'è `dati/manifest.json` con l'impronta di ogni file
  * e l'elenco delle aste di cui le foto sono già online. Toglie le schede e le foto delle aste
  * uscite dall'orizzonte. Le credenziali arrivano da variabili d'ambiente (segreti di GitHub o .env):
- *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA (es. /www.asteonlineitalia.it/prova)
+ *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD; FTP_CARTELLA facoltativa (di default: /www.<dominio>/prova se esiste, altrimenti /prova)
  *   FTP_SICURO=no solo se l'hosting non accetta FTP cifrato.
  */
 import { createHash } from "node:crypto";
@@ -32,11 +32,18 @@ export class Pubblicazione {
 
   static async apri(): Promise<Pubblicazione> {
     const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA } = process.env;
-    if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD || !FTP_CARTELLA)
-      throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE, FTP_PASSWORD o FTP_CARTELLA (vedi README).");
+    if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD)
+      throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE o FTP_PASSWORD (vedi README).");
     const ftp = new Client(60_000);
     await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
-    const cartella = FTP_CARTELLA.replace(/\/$/, "");
+    // senza FTP_CARTELLA: sottocartella "prova" della cartella del sito (su Aruba di solito /www.dominio.it)
+    let cartella = FTP_CARTELLA?.replace(/\/$/, "");
+    if (!cartella) {
+      const radice = (await ftp.list("/")).filter((x) => x.isDirectory).map((x) => x.name);
+      const www = radice.find((n) => /^www\./i.test(n));
+      cartella = www ? `/${www}/prova` : "/prova";
+      console.log(`🌐 Pubblicazione: cartelle sul server ${JSON.stringify(radice)} → uso ${cartella}`);
+    }
     await ftp.ensureDir(cartella);
     let manifest: Manifest = { file: {}, foto: [] };
     try {

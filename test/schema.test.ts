@@ -32,6 +32,7 @@ beforeAll(async () => {
   await db.exec("create role anon; create role authenticated;");
   await db.exec(readFileSync("supabase/migrations/0001_schema.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/0002_caratteristiche.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0003_caratteristiche_v2.sql", "utf8"));
   // anagrafica (solo Lazio per velocità)
   const lazio = anag.regioni.find((r) => r.nome === "Lazio")!;
   await db.query("insert into regioni values ($1,$2,$3)", [lazio.cod, lazio.nome, slug(lazio.nome)]);
@@ -177,6 +178,11 @@ describe("caratteristiche dalle perizie", () => {
     // arriva una perizia nuova: l'asta torna da leggere
     await db.query("insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values (999999, 4657704, 'PERIZ', 'nuova.pdf', '/x', 'f999999')");
     expect(await repo.asteDaLeggere(10, regole)).toEqual([4657704]);
+    // scheda nuova (versione 2): le aste lette con la versione 1 si rileggono, una volta
+    await repo.salvaCaratteristiche({ id_annuncio: 4657704, esito: "ok", perizie: [...perizie, 999999].sort((a, b) => a - b), dati: {} });
+    expect(await repo.asteDaLeggere(10, { ...regole, versione: 2 })).toEqual([4657704]);
+    await repo.salvaCaratteristiche({ id_annuncio: 4657704, esito: "ok", perizie: [...perizie, 999999].sort((a, b) => a - b), dati: {}, versione: 2 });
+    expect(await repo.asteDaLeggere(10, { ...regole, versione: 2 })).toEqual([]);
   });
 });
 

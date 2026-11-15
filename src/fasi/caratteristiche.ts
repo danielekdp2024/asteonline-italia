@@ -23,6 +23,7 @@ import {
   contaToken,
   leggiPerizia,
   MODELLO_PERIZIE,
+  VERSIONE_SCHEDA,
   unitaPrincipale,
   type DatiAnnuncio,
   type Perizia,
@@ -71,6 +72,7 @@ export async function leggiPerizie(
       sogliaCommerciali: SOGLIA_LOTTI_COMMERCIALI,
       parole: PAROLE_DA_LEGGERE,
       pertinenze: [...PERTINENZE],
+      versione: VERSIONE_SCHEDA,
     }));
   console.log(`\n📄 Perizie da leggere con l'AI (${MODELLO_PERIZIE})${opz.ids ? " a richiesta" : ""}: ${ids.length}`);
   const stat: StatPerizie = { lette: 0, errori: 0, accorciate: 0, tokenIngresso: 0, tokenUscita: 0 };
@@ -203,6 +205,7 @@ async function leggiUna(ctx: Contesto, client: Anthropic, id: number, stat: Stat
     perizie: idsPerizie,
     fonte: accorciata ? `${fonte} (accorciata, ${totPagine} pagine)` : fonte,
     modello: MODELLO_PERIZIE,
+    versione: VERSIONE_SCHEDA,
     token_ingresso: r.tokenIngresso,
     token_uscita: r.tokenUscita,
   };
@@ -258,6 +261,10 @@ export function colonne(s: SchedaPerizia) {
     stato_manutenzione: s.stato_manutenzione,
     pertinenze: s.pertinenze,
     sintesi: s.sintesi,
+    valore_stima: s.valore_stima_euro,
+    riscaldamento: s.riscaldamento,
+    piani_edificio: intero(s.piani_edificio),
+    descrizione: s.descrizione,
     dati: s,
   };
 }

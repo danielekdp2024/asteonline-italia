@@ -231,7 +231,7 @@ export class Repo {
    */
   async asteDaLeggere(
     limite: number,
-    regole: { abitazioni: string[]; negoziUffici: string[]; sogliaCommerciali: number; parole: string; pertinenze: string[] },
+    regole: { abitazioni: string[]; negoziUffici: string[]; sogliaCommerciali: number; parole: string; pertinenze: string[]; versione?: number },
   ): Promise<number[]> {
     const r = await this.q<{ id_annuncio: string }>(
       `with p as (
@@ -255,11 +255,12 @@ export class Repo {
               or (a.tipologie_pvp && $3::text[] and coalesce(comm.n, 0) <= $4)
               or (a.categoria = 'altro' and a.descrizione ~* $5))
          and (c.id_annuncio is null
+              or (c.esito in ('ok', 'lotto_non_trovato') and c.versione < $7)
               or (c.esito = 'errore' and c.creato_il < now() - interval '1 day')
               or (p.ids is not null and c.perizie is distinct from p.ids))
        order by a.data_ora_vendita
        limit $1`,
-      [limite, regole.abitazioni, regole.negoziUffici, regole.sogliaCommerciali, regole.parole, regole.pertinenze],
+      [limite, regole.abitazioni, regole.negoziUffici, regole.sogliaCommerciali, regole.parole, regole.pertinenze, regole.versione ?? 1],
     );
     return r.map((x) => Number(x.id_annuncio));
   }

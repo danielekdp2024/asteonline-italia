@@ -42,7 +42,7 @@
     return '<article class="asta card">' +
       '<div class="foto">' + CASA + foto + flag(a) + '</div>' +
       '<div class="corpo">' +
-        '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">Prezzo base ' + euro(a.base) + '</span></div>' +
+        '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">Prezzo base ' + euro(a.base) + (a.stima ? ' · Perizia ' + euro(a.stima) : '') + '</span></div>' +
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
         '<div class="badge">' + badge(a) + '</div>' +
@@ -257,7 +257,8 @@
     if (a.mq) k.push(['', 'Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo + (a.mqTipo === 'commerciale' ? '' : '') : '')]);
     if (a.cam) k.push(['', 'Camere', a.cam + (a.bagni ? ' · ' + a.bagni + (a.bagni === 1 ? ' bagno' : ' bagni') : '')]);
     else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
-    if (a.piano) k.push(['', 'Piano', a.piano + (a.asc === true ? ' · ascensore' : '')]);
+    if (a.piano) k.push(['', 'Piano', a.piano + (a.pianiEd ? ' su ' + a.pianiEd : '') + (a.asc === true ? ' · ascensore' : a.asc === false ? ' · senza ascensore' : '')]);
+    if (a.risc) k.push(['', 'Riscaldamento', a.risc.charAt(0).toUpperCase() + a.risc.slice(1)]);
     if (a.kw && a.kw.length) k.push(['', 'Dotazioni', a.kw.slice(0, 5).join(', ')]);
     if (a.stato) k.push(['', 'Stato dell\'immobile', a.stato.charAt(0).toUpperCase() + a.stato.slice(1)]);
     if (a.anno) k.push(['', 'Anno di costruzione', String(a.anno)]);
@@ -268,15 +269,21 @@
       ? 'Fonte: perizia pubblicata sul PVP, letta il ' + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
       : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme nel confronto.';
     // dati della vendita
-    var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
+    var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
       a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
       a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
     $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
-    $('sc-descr').textContent = a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita sul PVP.';
+    $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita sul PVP.';
+    $('sc-descr-pvp').hidden = !(a.descrAi && a.descr);
+    $('sc-descr-pvp').textContent = a.descrAi && a.descr ? 'Dall\'avviso di vendita sul PVP: ' + a.descr : '';
+    $('sc-descr-fonte').textContent = a.descrAi ? 'Descrizione ricavata dalla perizia.' : '';
     $('sc-pvp').href = a.pvp;
     $('sc-off').textContent = euro(a.off);
     $('sc-base').textContent = 'Prezzo base ' + euro(a.base);
+    var diff = a.stima && a.off && a.stima > a.off ? Math.round((1 - a.off / a.stima) * 100) : 0;
+    $('sc-stima').hidden = !a.stima;
+    $('sc-stima').innerHTML = a.stima ? 'Valore di perizia ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di perizia</b>' : '') : '';
     $('sc-data').textContent = data(a.data) + (ora(a.data) ? ' · ' + ora(a.data) : '');
     $('sc-giorni').textContent = giorniA(a.data);
     var agg = new Date(d.aggiornato);

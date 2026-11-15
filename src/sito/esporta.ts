@@ -70,6 +70,10 @@ interface Riga {
   anno_costruzione: number | null;
   classe_energetica: string | null;
   unita: number | null;
+  valore_stima: string | null;
+  riscaldamento: string | null;
+  piani_edificio: number | null;
+  descrizione_ai: string | null;
   foto: string[] | null; // drive_file_id in ordine
 }
 
@@ -90,6 +94,7 @@ async function main() {
             c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
             c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
+            c.valore_stima, c.riscaldamento, c.piani_edificio, c.descrizione descrizione_ai,
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
      from aste a
@@ -139,6 +144,7 @@ async function main() {
       cam: r.camere,
       bagni: r.bagni,
       kw: parole(r.descrizione, (r.pertinenze ?? []).join(" ")),
+      stima: num(r.valore_stima),
       fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
       pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
     };
@@ -162,6 +168,9 @@ async function main() {
       anno: r.anno_costruzione,
       ape: r.classe_energetica,
       unita: r.unita,
+      risc: r.riscaldamento,
+      pianiEd: r.piani_edificio,
+      descrAi: r.descrizione_ai,
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,

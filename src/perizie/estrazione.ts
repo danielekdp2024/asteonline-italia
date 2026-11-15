@@ -12,6 +12,9 @@ import { z } from "zod/v4";
 
 export const MODELLO_PERIZIE = process.env.MODELLO_PERIZIE || "claude-haiku-5-5";
 
+/** Versione della scheda: se cambia, le aste lette con una versione precedente si rileggono. */
+export const VERSIONE_SCHEDA = 2;
+
 const n = z.number().nullable();
 const s = z.string().nullable();
 
@@ -43,6 +46,17 @@ export const SchedaPerizia = z.object({
   classe_energetica: s,
   stato_manutenzione: z.enum(["ottimo", "buono", "discreto", "scadente", "da ristrutturare"]).nullable(),
   pertinenze: z.array(z.string()).describe("balcone, terrazzo, giardino, corte, cantina, box, posto auto, soffitta…"),
+  valore_stima_euro: n.describe(
+    "valore di stima FINALE del lotto indicato dal perito (quello proposto come base d'asta, dopo eventuali abbattimenti); null se non c'è",
+  ),
+  valore_mercato_euro: n.describe("valore di mercato prima degli abbattimenti, se la perizia lo distingue"),
+  riscaldamento: s.describe('breve, es. "autonomo a gas, radiatori", "stufa a pellet", "assente"'),
+  piani_edificio: n.describe("numero di piani fuori terra dell'edificio"),
+  descrizione: z
+    .string()
+    .describe(
+      "4-6 frasi oggettive per il pubblico: tipo di immobile, posizione e contesto, superficie e locali, stato e dotazioni, occupazione. Se un dato manca non citarlo (mai frasi come \"non indicato\"). Niente giudizi di convenienza, niente consigli, niente nomi o dati personali di debitori o occupanti.",
+    ),
   sintesi: z.string().describe("2-3 frasi per un acquirente: cos'è, dove, condizioni, punti di attenzione"),
   leggibile: z.boolean().describe("false se la perizia è quasi del tutto illeggibile"),
 });

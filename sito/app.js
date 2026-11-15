@@ -59,9 +59,9 @@
 
   // ───────────── occasioni della settimana ─────────────
   var PROV = ["Agrigento","Alessandria","Ancona","Aosta","Arezzo","Ascoli Piceno","Asti","Avellino","Bari","Barletta-Andria-Trani","Belluno","Benevento","Bergamo","Biella","Bologna","Bolzano","Brescia","Brindisi","Cagliari","Caltanissetta","Campobasso","Caserta","Catania","Catanzaro","Chieti","Como","Cosenza","Cremona","Crotone","Cuneo","Enna","Fermo","Ferrara","Firenze","Foggia","Forlì-Cesena","Frosinone","Genova","Gorizia","Grosseto","Imperia","Isernia","L'Aquila","La Spezia","Latina","Lecce","Lecco","Livorno","Lodi","Lucca","Macerata","Mantova","Massa-Carrara","Matera","Messina","Milano","Modena","Monza e Brianza","Napoli","Novara","Nuoro","Oristano","Padova","Palermo","Parma","Pavia","Perugia","Pesaro e Urbino","Pescara","Piacenza","Pisa","Pistoia","Pordenone","Potenza","Prato","Ragusa","Ravenna","Reggio Calabria","Reggio Emilia","Rieti","Rimini","Roma","Rovigo","Salerno","Sassari","Savona","Siena","Siracusa","Sondrio","Sud Sardegna","Taranto","Teramo","Terni","Torino","Trapani","Trento","Treviso","Trieste","Udine","Varese","Venezia","Verbano-Cusio-Ossola","Vercelli","Verona","Vibo Valentia","Vicenza","Viterbo"];
-  var dl = $('province');
-  PROV.forEach(function(p){ var o = document.createElement('option'); o.value = p; dl.appendChild(o); });
   var fProv = $('f-prov');
+  PROV.forEach(function(p){ var o = document.createElement('option'); o.value = p; o.textContent = p; fProv.appendChild(o); });
+  fProv.value = 'Viterbo';
   function occasioni(){
     var v = fProv.value.trim();
     $('occ-prov').textContent = v ? 'in provincia di ' + v : 'nella tua provincia';
@@ -130,7 +130,7 @@
     if (/\b(box|garage|posto auto|posti auto)\b/.test(t) && !/\bcon (il |un )?(box|garage|posto auto)/.test(t)) p.tipo = 'box';
     else if (/\b(negozi|negozio|ufficio|uffici|locale commerciale|commerciale)\b/.test(t)) p.tipo = 'commerciale';
     else if (/\bterren/.test(t)) p.tipo = 'terreni';
-    else if (/\b(casa|appartament|villa|villino|bilocal|trilocal|quadrilocal|monolocal|attico|abitazion|camer|stanz)/.test(t)) p.tipo = 'residenziale';
+    else if (/\b(cas[ae]|casett|casal|rustic|appartament|vill[aeio]|villett|bilocal|trilocal|quadrilocal|monolocal|attic|mansard|abitazion|camer|stanz|indipendent)/.test(t)) p.tipo = 'residenziale';
     // libero, pertinenze
     if (/\bliber[oa]\b/.test(t)) p.libero = '1';
     var kw = PAROLE.filter(function(k){ return t.indexOf(' ' + k) >= 0 || (k === 'giardino' && /giardin/.test(t)) || (k === 'terrazzo' && /terrazz/.test(t)); });
@@ -152,7 +152,7 @@
 
   function filtra(aste, p){
     var z = norm(p.zona), kw = p.kw ? p.kw.split(',') : [];
-    var rge = p.rge ? p.rge.replace(/\s/g, '') : '', trib = norm(p.trib), lotto = norm(p.lotto);
+    var rge = p.rge ? p.rge.replace(/\s/g, '') : '', trib = norm(p.trib), lotto = norm(p.lotto), ids = p.ids ? p.ids.split(',') : null;
     return aste.filter(function(a){
       if (z && !(norm(a.com) === z || norm(a.prov) === z || norm(a.reg) === z || (a.pr && a.pr.toLowerCase() === z) || norm(a.com).indexOf(z) === 0)) return false;
       if (p.tipo && a.cat !== p.tipo) return false;
@@ -160,6 +160,7 @@
       if (p.camere && !(a.cam >= +p.camere)) return false;
       if (p.libero && a.occ !== 'libero') return false;
       if (kw.length && !kw.every(function(k){ return a.kw.indexOf(k) >= 0; })) return false;
+      if (ids && ids.indexOf(String(a.id)) < 0) return false;
       if (rge && (a.rge || '').replace(/\s/g, '') !== rge) return false;
       if (trib && norm(a.trib).indexOf(trib) !== 0) return false;
       if (lotto && norm(a.lotto).replace(/^lotto\s*/, '') !== lotto.replace(/^lotto\s*/, '')) return false;
@@ -186,12 +187,12 @@
   function risultati(p){
     mostra('risultati');
     carica().then(function(d){
-      if (p.q) { var c = capisci(p.q, d.aste); Object.keys(c).forEach(function(k){ if (p[k] == null || p[k] === '') p[k] = c[k]; }); }
+      if (p.q) { var c = capisci(p.q, d.aste); p = { q: p.q, ord: p.ord }; Object.keys(c).forEach(function(k){ p[k] = c[k]; }); }
       $('r-zona').value = p.zona || ''; $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
       $('r-camere').value = p.camere || ''; $('r-ord').value = p.ord || 'data';
       var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); }) : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
         p.camere ? 'almeno ' + p.camere + (p.camere == 1 ? ' camera' : ' camere') : '', p.libero ? 'libero' : '', p.kw ? 'con ' + p.kw.replace(/,/g, ', ') : '',
-        p.trib ? 'Tribunale di ' + p.trib : '', p.rge ? 'RGE ' + p.rge : '', p.lotto ? 'lotto ' + p.lotto : ''].filter(Boolean);
+        p.ids ? 'aste con comune e prezzo dell\'annuncio' : '', p.trib ? 'Tribunale di ' + p.trib : '', p.rge ? 'RGE ' + p.rge : '', p.lotto ? 'lotto ' + p.lotto : ''].filter(Boolean);
       var boxParole = $('ris-parole');
       boxParole.hidden = !p.q;
       boxParole.textContent = p.q ? 'Hai scritto: «' + p.q + '». Abbiamo cercato: ' + (capito.join(' · ') || 'tutte le aste') + '.' : '';
@@ -258,6 +259,10 @@
     else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
     if (a.piano) k.push(['', 'Piano', a.piano + (a.asc === true ? ' · ascensore' : '')]);
     if (a.kw && a.kw.length) k.push(['', 'Dotazioni', a.kw.slice(0, 5).join(', ')]);
+    if (a.stato) k.push(['', 'Stato dell\'immobile', a.stato.charAt(0).toUpperCase() + a.stato.slice(1)]);
+    if (a.anno) k.push(['', 'Anno di costruzione', String(a.anno)]);
+    if (a.ape) k.push(['', 'Classe energetica', a.ape]);
+    if (a.unita > 1) k.push(['', 'Unità nel lotto', String(a.unita)]);
     $('sc-sintesi').innerHTML = k.map(function(x){ return '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>'; }).join('');
     $('sc-fonte').textContent = a.perizia
       ? 'Fonte: perizia pubblicata sul PVP, letta il ' + data(a.perizia) + '. Quanto pesano le difformità e cosa comportano lo vediamo insieme nel confronto.'
@@ -345,7 +350,23 @@
         var p = { rge: r[1] + '/' + r[2], trib: tr ? tr[1].trim() : '' };
         if (filtra(d.aste, p).length) { location.hash = hashCerca(p); return; }
       }
-      avviso(f, 'Non riconosciamo questo annuncio tra le aste in programma. Molti annunci non riportano i dati della procedura: mandacelo con «Richiedi un confronto» e lo verifichiamo noi.');
+      // senza dati della procedura: comune + prezzo (base o offerta minima, entro il 2%)
+      var prezzi = [];
+      (t.match(/(?:€\s*)?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?(?:\s*(?:€|euro))?|(?:€\s*)\d{4,}|\d{4,}\s*(?:€|euro)/gi) || []).forEach(function(x){
+        var n = parseInt(x.replace(/,\d+/, '').replace(/\D/g, ''), 10); if (n >= 1000) prezzi.push(n);
+      });
+      var luogo = capisci(t, d.aste).zona;
+      if (prezzi.length) {
+        var trovate = d.aste.filter(function(a){
+          if (luogo && norm(a.com) !== luogo && norm(a.prov) !== luogo) return false;
+          return prezzi.some(function(n){ return [a.base, a.off].some(function(v){ return v && Math.abs(v - n) / n <= 0.02; }); });
+        });
+        if (trovate.length === 1) { location.hash = '#asta/' + trovate[0].id; return; }
+        if (trovate.length > 1 && trovate.length <= 20) { location.hash = hashCerca({ ids: trovate.map(function(a){ return a.id; }).join(',') }); return; }
+      }
+      avviso(f, /^\s*https?:\/\/\S+\s*$/.test(t)
+        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi un confronto».'
+        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi un confronto» e lo verifichiamo noi.');
     });
   });
 

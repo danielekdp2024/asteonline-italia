@@ -137,7 +137,7 @@
     <div class="wrap">
       <div class="testa">
         <div><h2 id="h-occ">Occasioni della settimana <span id="occ-prov">in provincia di Viterbo</span></h2><p class="muted">Tre aste selezionate per te nella provincia che scegli.</p></div>
-        <div class="provincia"><label for="f-prov">Scegli la provincia</label><input id="f-prov" list="province" value="Viterbo" autocomplete="off"></div>
+        <div class="provincia"><label for="f-prov">Scegli la provincia</label><select id="f-prov"></select></div>
       </div>
       <div class="carte" data-ui id="occ-carte" aria-live="polite"></div>
       <p class="nota-sel" id="occ-nota">Criterio di selezione: abitazioni con la perizia già letta, prima quelle con foto e libere, in vendita nelle prossime settimane.</p>
@@ -419,7 +419,6 @@
   </div>
 </footer>
 
-<datalist id="province"></datalist>
 
 <script src="app.js"></script>
 <script type="module" src="assets/kit/motion/motion.js"></script>

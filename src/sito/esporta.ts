@@ -66,6 +66,10 @@ interface Riga {
   abusi: boolean | null;
   pertinenze: string[] | null;
   perizia_letta_il: Date | null;
+  stato_manutenzione: string | null;
+  anno_costruzione: number | null;
+  classe_energetica: string | null;
+  unita: number | null;
   foto: string[] | null; // drive_file_id in ordine
 }
 
@@ -85,6 +89,7 @@ async function main() {
             a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon,
             c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
+            c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
      from aste a
@@ -153,6 +158,10 @@ async function main() {
       piano: r.piano,
       asc: r.ascensore,
       pert: r.pertinenze ?? [],
+      stato: r.stato_manutenzione,
+      anno: r.anno_costruzione,
+      ape: r.classe_energetica,
+      unita: r.unita,
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,

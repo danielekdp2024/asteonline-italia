@@ -170,7 +170,7 @@ main > section > .wrap{position:relative;z-index:1}
 /* ---------------------------------------------------------------- occasioni: card d'asta */
 .provincia{display:flex;flex-direction:column;gap:6px;justify-self:stretch;width:100%}
 .provincia label{font-size:var(--t-small);color:var(--muted)}
-.provincia input{font:16px var(--f-body);min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+.provincia :is(input,select){font:16px var(--f-body);min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
 @media (max-width:1023px){ .provincia{justify-self:start} }
 .carte{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:var(--gutter)}
 .asta{border:1px solid var(--bordi);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column}

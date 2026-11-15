@@ -363,6 +363,8 @@
             <p class="muted">La prima consulenza è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
             <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" type="text" autocomplete="name" aria-describedby="c-nome-err"><p class="field__error" id="c-nome-err" hidden></p></div>
             <div class="campo"><label for="c-rec">Telefono o email</label><input id="c-rec" type="text" autocomplete="tel" aria-describedby="c-rec-err"><p class="field__error" id="c-rec-err" hidden></p></div>
+            <div class="campo"><label for="c-msg">Messaggio <span class="facoltativo">(facoltativo)</span></label><textarea id="c-msg" rows="3" maxlength="2000"></textarea></div>
+            <div class="trappola" aria-hidden="true"><label for="c-sito">Lascia vuoto questo campo</label><input id="c-sito" type="text" tabindex="-1" autocomplete="off"></div>
             <div class="consenso"><input id="c-priv" type="checkbox" aria-describedby="c-priv-err"><label for="c-priv">Ho letto l&#39;<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a> e acconsento a essere ricontattato.</label></div>
             <p class="field__error" id="c-priv-err" hidden></p>
             <button class="btn btn--primary" type="submit">Invia la richiesta</button>
@@ -400,7 +402,8 @@
       <div class="chiusura-consulenza">
         <h3>Preferisci parlarne?</h3>
         <p class="muted measure">La prima consulenza è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
-        <a class="btn btn--primary" href="#consulenza">Richiedi consulenza<svg class="m-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        <a class="btn btn--primary" id="btn-consulenza-home" href="#consulenza">Richiedi consulenza<svg class="m-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        <div id="consulenza-home"></div>
       </div>
     </div>
   </div>

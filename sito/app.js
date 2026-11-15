@@ -8,6 +8,7 @@
   var tpl = document.getElementById('logo-svg');
   document.querySelectorAll('[data-logo]').forEach(function(el){ el.appendChild(tpl.content.cloneNode(true)); });
 
+  var avvio = Date.now(); // per scartare gli invii automatici troppo rapidi
   // ───────────── utilità ─────────────
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -224,6 +225,7 @@
   var astaCorrente = null;
   function scheda(id, alModulo){
     mostra('scheda');
+    moduloIn('scheda');
     $('sc-errore').hidden = true;
     Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ if (!r.ok) throw new Error('nf'); return r.json(); }), carica()])
       .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
@@ -299,6 +301,16 @@
     $('ris-sintesi').textContent = 'Le aste non sono disponibili in questo momento. Riprova tra poco.';
   }
 
+  // il modulo di consulenza è uno solo: nella scheda (su un'asta) o in fondo alla home (senza asta)
+  var fcCasa = $('consulenza').parentNode, fcDopo = $('consulenza').nextSibling;
+  function moduloIn(dove){
+    var f = $('consulenza'), home = dove === 'home';
+    if (home) { $('consulenza-home').appendChild(f); astaCorrente = null; }
+    else if (f.parentNode !== fcCasa) fcCasa.insertBefore(f, fcDopo);
+    $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
+    $('btn-consulenza-home').hidden = home;
+  }
+
   function vista(){
     var h = decodeURIComponent(location.hash.replace(/^#/, ''));
     // vecchi link: #confronto e #asta/{id}/confronto diventano …/consulenza
@@ -306,7 +318,11 @@
     var m = h.match(/^asta\/(\d+)(\/consulenza)?$/);
     if (m) return scheda(m[1], !!m[2]);
     if (h.indexOf('cerca') === 0) return risultati(parametri(h));
-    if (h === 'consulenza' && !$('vista-scheda').hidden) { $('consulenza').scrollIntoView(); return; }
+    if (h === 'consulenza') {
+      var dove = $('consulenza');
+      if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('consulenza-home').parentNode; }
+      dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true }); return;
+    }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';
     mostra('home');
     if (h === 'salva') { $('salva').scrollIntoView(); return; }
@@ -393,7 +409,7 @@
     segui.textContent = on ? 'Stai seguendo questa asta' : 'Segui questa asta';
   });
 
-  // ───────────── moduli di contatto (in prova: non inviano ancora) ─────────────
+  // ───────────── moduli di contatto (la consulenza va a richiesta.php; «salva la ricerca» è ancora in prova) ─────────────
   function errore(campo, testo){
     var box = $(campo.getAttribute('aria-describedby'));
     if (testo) { campo.setAttribute('aria-invalid', 'true'); box.textContent = testo; box.hidden = false; }
@@ -424,6 +440,20 @@
     var e3 = errore(priv, priv.checked ? '' : 'Per inviare la richiesta serve il consenso privacy.');
     var n = [e1, e2, e3].filter(Boolean).length;
     if (n) { stato(fc, n === 1 ? 'Un campo da correggere.' : n + ' campi da correggere.'); primoErrore([e1 && nome, e2 && rec, e3 && priv]); return; }
-    stato(fc, 'Versione di prova: la richiesta' + (astaCorrente ? ' sull\'asta ' + astaCorrente.id : '') + ' non viene ancora inviata a nessuno.');
+    var invia = fc.querySelector('button[type="submit"]'), dati = new FormData();
+    dati.append('nome', nome.value.trim()); dati.append('recapito', rec.value.trim());
+    dati.append('messaggio', $('c-msg').value.trim()); dati.append('privacy', '1');
+    dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
+    dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
+    invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
+    fetch('richiesta.php', { method: 'POST', body: dati })
+      .then(function(r){ return r.json().catch(function(){ return { ok: false }; }); })
+      .then(function(x){
+        if (!x.ok) throw new Error(x.errore || '');
+        fc.reset();
+        stato(fc, 'Richiesta inviata. Ti ricontatteremo nel più breve tempo possibile. La prima consulenza è sempre gratuita.');
+      })
+      .catch(function(err){ stato(fc, (err && err.message) || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'); })
+      .then(function(){ invia.disabled = false; invia.textContent = 'Invia la richiesta'; });
   });
 })();

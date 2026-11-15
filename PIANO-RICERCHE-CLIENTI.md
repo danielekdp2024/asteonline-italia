@@ -1,6 +1,6 @@
 # AsteOnline Italia — Fase 2: ricerche dei clienti
 
-> Piano da approvare prima di scrivere codice (15/11/2026).
+> Piano scritto il 15/11/2026, **approvato da Daniele il 15/11/2026** con le decisioni della sezione 6.
 > Si appoggia sul motore di raccolta già in funzione (README): stesso progetto Supabase,
 > stesse tabelle `aste` e `caratteristiche`, nessun dato duplicato.
 
@@ -40,21 +40,27 @@ la proposta resta una scelta umana.
 | Camere, bagni minimi | `caratteristiche.camere`, `bagni` | idem |
 | Ascensore obbligatorio | `caratteristiche.ascensore` | idem |
 | Escludi abusi | `caratteristiche.abusi` | idem |
+| Piano minimo / massimo | `caratteristiche.piano` | oggi testo libero ("terra", "2°", "rialzato"): va normalizzato in numero |
 | Data asta entro / non prima di | `data_ora_vendita` | per lasciare tempo a visita e offerta |
+
+**Rimandati a un passo successivo** (le perizie oggi non li estraggono, serve ampliare la lettura AI):
+giardino, box o posto auto inclusi, contratto di locazione opponibile.
 
 **Stato di occupazione: attenzione.** Il campo letto dalle perizie descrive la situazione
 *fisica* (libero, occupato dal debitore, locato, occupato senza titolo). Per l'aggiudicatario conta
 quella *giuridica*: senza un contratto opponibile alla procedura l'immobile è da considerare libero,
 anche se occupato dal debitore. Il filtro proposto quindi è
 **"escludi locati con contratto opponibile"**, non "solo liberi" (che scarterebbe aste buone).
-Da confermare.
+**Deciso:** il database oggi non sa se un contratto è opponibile, quindi per ora gli immobili
+"locato" compaiono come **"da verificare"**; il filtro vero arriva quando la lettura delle perizie
+estrarrà anche l'opponibilità.
 
 **Aste senza perizia letta** (box, terreni, capannoni, perizie illeggibili): per i criteri che
 dipendono dalla perizia (mq, camere…) l'asta compare come "da verificare" invece di essere scartata.
 
 ---
 
-## 3. Database (nuova migrazione `0003_clienti.sql`)
+## 3. Database (nuova migrazione `0005_clienti.sql`)
 
 ```sql
 create table profili (            -- chi accede: staff o cliente (collegato a Supabase Auth)
@@ -141,23 +147,29 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 
 ## 5. Passi di costruzione
 
-1. Migrazione `0003_clienti.sql` + funzione di abbinamento + test su Postgres in memoria (come gli
-   altri test del progetto).
+1. Migrazione `0005_clienti.sql` (le 0003 e 0004 esistono già) + normalizzazione del piano +
+   funzione di abbinamento + test su Postgres in memoria (come gli altri test del progetto).
 2. Fase "Abbinamenti" nel motore notturno.
 3. Area **gestione**: clienti, ricerche, aste compatibili, proponi/scarta. → Utilizzabile da subito.
-4. Bozze email + invio.
+4. Bozze email con pulsante "Copia" (invio dall'app più avanti, vedi decisione 3).
 5. Area **clienti** con accesso via email e RLS; prova con un cliente di test.
 6. Informativa privacy per i clienti (dati personali e preferenze di investimento: titolare Alfa Capital).
 
 ---
 
-## 6. Decisioni aperte
+## 6. Decisioni prese (15/11/2026)
 
-1. **Criteri**: la tabella del punto 2 va bene? Manca qualcosa (es. piano, giardino, box incluso)?
-2. **Prezzo**: confronto di default sull'offerta minima (quella che il cliente può davvero offrire)?
-3. **Invio email**: dall'app con un indirizzo del dominio (es. ricerche@asteonlineitalia.it, servizio
-   tipo Resend, gratis fino a 3.000 email/mese), oppure solo bozza da copiare in Gmail?
-4. **Sito**: dove si trova oggi la cartella del sito fatto con Craft Anything e su quale hosting
-   andrà? L'area clienti va sotto lo stesso dominio.
-5. **Documenti**: il cliente deve poter aprire la perizia? Oggi i PDF su Drive sono privati
-   (scope `drive.file`): servirebbe un piccolo passaggio che li serve solo agli utenti autorizzati.
+1. **Criteri**: la tabella del punto 2 va bene, con il piano aggiunto (da normalizzare in numero).
+   Giardino, box/posto auto e contratto opponibile sono rimandati: servono nuovi campi nella
+   lettura AI delle perizie. Fino ad allora i "locato" compaiono come "da verificare".
+2. **Prezzo**: confronto di default sull'**offerta minima**; nella scheda si mostra sempre anche
+   il prezzo base.
+3. **Invio email**: all'inizio **solo bozza da copiare in Gmail**. L'invio dall'app con un
+   indirizzo del dominio (es. ricerche@asteonlineitalia.it) si aggiunge quando i clienti
+   saranno abbastanza da giustificarlo (richiede un servizio di invio e i DNS su Aruba).
+4. **Sito**: già risolta. Il sito è nel repo, cartella `sito/`, pubblicato su Aruba
+   (`www.asteonlineitalia.it`). Gestione e area clienti vanno in `/gestione` e `/area-clienti`
+   sullo stesso dominio.
+5. **Documenti**: nella prima versione il cliente **non apre i PDF da Drive**: vede i dati
+   oggettivi e il link al PVP, dove la perizia è pubblica. Il passaggio per servire i PDF privati
+   solo agli utenti autorizzati si valuta quando l'area clienti sarà in uso.

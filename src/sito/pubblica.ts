@@ -30,12 +30,20 @@ export class Pubblicazione {
     public manifest: Manifest,
   ) {}
 
-  static async apri(): Promise<Pubblicazione> {
-    const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA } = process.env;
+  /** Collegamento FTP. Si apre due volte: all'inizio (manifest) e al caricamento, perché nel mezzo
+   *  la preparazione delle foto può durare molti minuti e il server chiude le connessioni ferme. */
+  private static async collega(): Promise<Client> {
+    const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD } = process.env;
     if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD)
       throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE o FTP_PASSWORD (vedi README).");
     const ftp = new Client(60_000);
     await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
+    return ftp;
+  }
+
+  static async apri(): Promise<Pubblicazione> {
+    const { FTP_CARTELLA } = process.env;
+    const ftp = await Pubblicazione.collega();
     // senza FTP_CARTELLA: sottocartella "prova" della cartella del sito (su Aruba di solito /www.dominio.it)
     let cartella = FTP_CARTELLA?.replace(/\/$/, "");
     if (!cartella) {
@@ -53,6 +61,7 @@ export class Pubblicazione {
     } catch {
       console.log("🌐 Pubblicazione: primo caricamento (nessun manifest sul server).");
     }
+    ftp.close();
     return new Pubblicazione(ftp, cartella, manifest);
   }
 
@@ -78,6 +87,7 @@ export class Pubblicazione {
       }
     }
 
+    this.ftp = await Pubblicazione.collega();
     let caricati = 0;
     const nuovo: Manifest = { file: {}, foto: [] };
     let dirCorrente = "";

@@ -114,6 +114,13 @@ create table email_clienti (
 );
 ```
 
+> **Costruito il 15/11/2026** (`supabase/migrations/0005_clienti.sql`, branch `fase2/abbinamenti`), con queste
+> aggiunte rispetto allo schema qui sopra: `ricerche.piano_min`, `piano_max`, `data_asta_entro`;
+> `abbinamenti.da_verificare` (i motivi: prezzo, mq, camere, bagni, piano, ascensore, abusi, locato);
+> `caratteristiche.piano_num` (il piano in numero, calcolato da `piano_numero(piano)`);
+> `trova_abbinamenti_tutte(aste)` per il giro notturno. RLS accesa senza regole (accede solo il motore):
+> le regole per staff e clienti sono scritte in fondo alla migrazione, da attivare ai passi 3 e 5.
+
 Funzione SQL `trova_abbinamenti(ricerca_id)` che fa il confronto, usata sia dal motore di notte
 sia dall'app quando si salva una ricerca. Nuova fase nel motore, dopo le perizie:
 `5. Abbinamenti` (per le sole aste nuove o cambiate nella notte: pochi millisecondi).

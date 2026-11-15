@@ -5,6 +5,7 @@
  * e l'elenco delle aste di cui le foto sono già online. Toglie le schede e le foto delle aste
  * uscite dall'orizzonte. Le credenziali arrivano da variabili d'ambiente (segreti di GitHub o .env):
  *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA (es. /www.asteonlineitalia.it/prova)
+ *   FTP_SICURO=no solo se l'hosting non accetta FTP cifrato.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -34,7 +35,7 @@ export class Pubblicazione {
     if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD || !FTP_CARTELLA)
       throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE, FTP_PASSWORD o FTP_CARTELLA (vedi README).");
     const ftp = new Client(60_000);
-    await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: true, secureOptions: { servername: FTP_HOST } });
+    await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
     const cartella = FTP_CARTELLA.replace(/\/$/, "");
     await ftp.ensureDir(cartella);
     let manifest: Manifest = { file: {}, foto: [] };

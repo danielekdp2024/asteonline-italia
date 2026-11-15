@@ -9,8 +9,8 @@
 return [
   // dove arrivano le richieste (casella o inoltro da creare su Aruba)
   'destinatario' => 'consulenze@asteonlineitalia.it',
-  // mittente: deve essere un indirizzo del dominio, altrimenti Aruba la scarta o finisce nello spam
-  'mittente' => 'noreply@asteonlineitalia.it',
+  // mittente: una casella ESISTENTE del dominio, altrimenti Aruba la scarta o finisce nello spam
+  'mittente' => 'consulenze@asteonlineitalia.it',
   // 'mail' = spedisce davvero; 'file' = scrive l'email in un file (solo per le prove in locale)
   'modo' => 'mail',
   // 'file_prova' => '/percorso/consulenze-prova.txt',

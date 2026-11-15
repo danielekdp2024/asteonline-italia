@@ -1,0 +1,113 @@
+/**
+ * Caricamento del sito su Aruba via FTP (cifrato, FTPS).
+ *
+ * Carica solo ciò che è cambiato: sul server c'è `dati/manifest.json` con l'impronta di ogni file
+ * e l'elenco delle aste di cui le foto sono già online. Toglie le schede e le foto delle aste
+ * uscite dall'orizzonte. Le credenziali arrivano da variabili d'ambiente (segreti di GitHub o .env):
+ *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA (es. /www.asteonlineitalia.it/prova)
+ */
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join, posix, relative } from "node:path";
+import { Readable, Writable } from "node:stream";
+import { Client } from "basic-ftp";
+
+/** File del sito (codice e grafica), oltre ai dati. */
+const SITO = "sito";
+const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "assets"];
+
+interface Manifest {
+  file: Record<string, string>; // percorso relativo → impronta
+  foto: number[]; // aste con le foto già online
+}
+
+export class Pubblicazione {
+  private constructor(
+    private ftp: Client,
+    private cartella: string,
+    public manifest: Manifest,
+  ) {}
+
+  static async apri(): Promise<Pubblicazione> {
+    const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA } = process.env;
+    if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD || !FTP_CARTELLA)
+      throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE, FTP_PASSWORD o FTP_CARTELLA (vedi README).");
+    const ftp = new Client(60_000);
+    await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: true, secureOptions: { servername: FTP_HOST } });
+    const cartella = FTP_CARTELLA.replace(/\/$/, "");
+    await ftp.ensureDir(cartella);
+    let manifest: Manifest = { file: {}, foto: [] };
+    try {
+      const pezzi: Buffer[] = [];
+      await ftp.downloadTo(new Writable({ write(c, _e, cb) { pezzi.push(c); cb(); } }), `${cartella}/dati/manifest.json`);
+      manifest = JSON.parse(Buffer.concat(pezzi).toString("utf8"));
+    } catch {
+      console.log("🌐 Pubblicazione: primo caricamento (nessun manifest sul server).");
+    }
+    return new Pubblicazione(ftp, cartella, manifest);
+  }
+
+  async carica(dirDati: string, asteVive: number[]) {
+    const vive = new Set(asteVive);
+    const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
+    for (const f of FILE_SITO) {
+      const p = join(SITO, f);
+      if (!existsSync(p)) continue;
+      for (const file of await elenca(p)) locali.set(relative(SITO, file).split("\\").join("/"), file);
+    }
+    for (const file of await elenca(join(dirDati, "aste"))) locali.set(`dati/aste/${file.split(/[\\/]/).pop()}`, file);
+    locali.set("dati/indice.json", join(dirDati, "indice.json"));
+    // foto: solo le aste nuove (le foto di un annuncio non cambiano)
+    const fotoNuove: number[] = [];
+    const dirFoto = join(dirDati, "foto");
+    if (existsSync(dirFoto)) {
+      for (const id of await readdir(dirFoto)) {
+        const n = Number(id);
+        if (!vive.has(n) || this.manifest.foto.includes(n)) continue;
+        for (const file of await elenca(join(dirFoto, id))) locali.set(`dati/foto/${id}/${file.split(/[\\/]/).pop()}`, file);
+        fotoNuove.push(n);
+      }
+    }
+
+    let caricati = 0;
+    const nuovo: Manifest = { file: {}, foto: [] };
+    let dirCorrente = "";
+    for (const [remoto, locale] of locali) {
+      const impronta = createHash("sha1").update(await readFile(locale)).digest("hex").slice(0, 16);
+      nuovo.file[remoto] = impronta;
+      if (this.manifest.file[remoto] === impronta) continue;
+      const dir = posix.dirname(`${this.cartella}/${remoto}`);
+      if (dir !== dirCorrente) {
+        await this.ftp.ensureDir(dir);
+        dirCorrente = dir;
+      }
+      await this.ftp.uploadFrom(locale, `${this.cartella}/${remoto}`);
+      caricati++;
+      if (caricati % 200 === 0) console.log(`   caricati ${caricati} file…`);
+    }
+    // via le schede e le foto delle aste uscite dall'orizzonte
+    let tolti = 0;
+    for (const remoto of Object.keys(this.manifest.file)) {
+      if (remoto in nuovo.file) continue;
+      if (remoto.startsWith("dati/foto/") && vive.has(Number(remoto.split("/")[2]))) {
+        nuovo.file[remoto] = this.manifest.file[remoto]; // foto già online di un'asta viva
+        continue;
+      }
+      await this.ftp.remove(`${this.cartella}/${remoto}`).catch(() => {});
+      tolti++;
+    }
+    nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id)), ...fotoNuove])];
+    await this.ftp.ensureDir(`${this.cartella}/dati`);
+    await this.ftp.uploadFrom(Readable.from([JSON.stringify(nuovo)]), `${this.cartella}/dati/manifest.json`);
+    this.ftp.close();
+    console.log(`🌐 Pubblicazione su Aruba: ${caricati} file caricati, ${tolti} tolti, foto di ${fotoNuove.length} aste nuove.`);
+  }
+}
+
+async function elenca(p: string): Promise<string[]> {
+  if (!(await stat(p)).isDirectory()) return [p];
+  const out: string[] = [];
+  for (const x of await readdir(p)) out.push(...(await elenca(join(p, x))));
+  return out;
+}

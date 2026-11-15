@@ -1,0 +1,189 @@
+# Handoff: landing page AsteOnline Italia
+
+Data: 14 novembre 2026
+Da: chat di progettazione (Claude) → a: Claude Code
+Committente: Daniele D'Aversa. Lingua di lavoro: **solo italiano**, in chat e nel sito.
+
+---
+
+## 1. Cos'è
+
+Prototipo navigabile del sito pubblico di **AsteOnline Italia**: ricerca di aste giudiziarie immobiliari con dati dal Portale Vendite Pubbliche (PVP) e raccolta di contatti per il servizio di accompagnamento in asta.
+
+Il sito ha tre obiettivi, in quest'ordine:
+1. far trovare un'asta al visitatore (tre modi di ricerca);
+2. dargli l'essenziale dell'immobile in una scheda chiara;
+3. trasformarlo in contatto: "Segui/Salva ricerca" (contatto freddo, solo email) oppure "Richiedi un confronto" (contatto caldo, telefonata).
+
+Anteprima online (versione di riferimento): https://claude.ai/artifact/9ypPeF69LkK6DJBb6H2oF2
+
+## 2. File consegnati
+
+```
+asteonline-landing/
+├── HANDOFF.md                 questo documento
+├── index.html                 tutta la pagina (HTML + CSS + JS in un file, nessuna dipendenza)
+└── assets/
+    ├── logo-asteonline.svg        logo originale (blu #0C2A52 + archi rossi #E34B2F)
+    ├── logo-asteonline-bianco.svg variante per fondi scuri
+    └── team/
+        ├── daniele-daversa.jpg    640×640, già compresse per il web
+        ├── fabio-spalvieri.jpg
+        └── alfonso-buono.jpg
+```
+
+Note tecniche sul file attuale:
+- `index.html` si apre direttamente nel browser.
+- Il logo è **incorporato inline** in un `<template id="logo-svg">` con `fill="currentColor"`, così prende il colore della fascia. Gli SVG in `assets/` sono le stesse forme, come file separati.
+- Le tre foto sono **incorporate in base64** dentro `index.html`. In `assets/team/` ci sono le stesse immagini come file: primo intervento consigliato, sostituire i `data:` URI con i percorsi dei file.
+- Le foto originali ad alta risoluzione (PNG quadrati 1254 px) sono su Google Drive: `00_CENTRO_PROGETTI_DANIELE/…/SITO_E_MARKETING/2026-11-12_BIO_E_FOTO_TEAM_SITO/`.
+- Font: Google Fonts, Space Grotesk (titoli) e Inter (testo).
+
+## 3. Struttura della pagina
+
+Due "viste" nello stesso file, gestite con l'hash dell'URL:
+- `#home` o nessun hash → home (`#vista-home`)
+- `#scheda` → scheda asta di esempio (`#vista-scheda`)
+- `#confronto` → apre la scheda e scorre al modulo di richiesta
+
+### Home, dall'alto in basso
+| Sezione | id | Contenuto |
+|---|---|---|
+| Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Giorno/Notte, pulsante "Richiedi un confronto". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
+| Ricerca | `#h-hero` | tre schede per intenzione: **Cerco un immobile** (zona, tipologia, "Offerta minima fino a…" + descrizione libera per la ricerca AI con esempi cliccabili), **Ho visto un annuncio** (link o testo dell'annuncio), **Conosco la procedura** (tribunale, numero/anno RGE, lotto, ID PVP). Sotto: tre contatori [N]. |
+| Occasioni della settimana | `#occasioni` | scelta della provincia (datalist con tutte le province italiane), titolo dinamico, tre card d'asta. Riga "Criterio di selezione: [da definire]". |
+| Come funziona | `#come` | tre passi. |
+| Metodo C.A.S.A. | `#metodo` | quattro card C / A / S / A (la "Agire" in rosso). |
+| Chi ti segue | `#chi` | tre profili con foto quadrata, ruolo, primo paragrafo visibile, resto in `<details>` "Leggi tutta la bio". |
+| Il libro | `#libro` | *Comprare in Asta con Metodo* + lead magnet *Il prezzo basso non basta*. Fuori dal menu principale, link nel piè di pagina. |
+| Domande frequenti | `#faq` | cinque `<details>`. |
+| Salva la ricerca | `#salva` | email + scelta avvisi (nuove aste, ribassi, scadenze). Link secondario a "Richiedi un confronto". |
+| Piè di pagina | – | ragione sociale [da inserire], fonte dati PVP, link libro, Privacy, Cookie. |
+
+### Card d'asta (home)
+Offerta minima in evidenza, prezzo base sotto, tipologia e comune, data · tribunale · RGE, due etichette di stato, **un solo pulsante principale** "Apri la scheda" + link piccolo "Richiedi un confronto".
+
+### Scheda asta (`#scheda`)
+Percorso (breadcrumb), etichette (Ribassata, n° tentativo, tipologia), titolo, galleria foto, poi due colonne:
+- **principale**: In sintesi (occupazione, difformità, superficie, vani + "Fonte: perizia del [data]"); Dati della vendita; Storico della vendita (tentativi precedenti e % di ribasso); Descrizione; **Analisi AsteOnline** (riquadro con blocchi sfocati e lucchetto: è la leva per il contatto); Documenti ufficiali (solo link al PVP);
+- **laterale**: offerta minima, data e giorni mancanti, "Richiedi un confronto", "Segui questa asta" (interruttore), modulo **Richiedi un confronto su questa asta** (nome, un recapito, consenso privacy).
+
+## 4. Palette e stile (palette "Ardesia", scelta da Daniele)
+
+| Nome | Hex | Uso |
+|---|---|---|
+| Blu logo | `#0C2A52` | fasce scure, testo su chiaro, pulsanti secondari |
+| Grafite | `#20262E` | fasce scure alternate, intestazione |
+| Bianco | `#FFFFFF` | fasce chiare, **tutte le card** |
+| Perla | `#ECEEF1` | fasce chiare alternate |
+| Rosso logo | `#E34B2F` | solo nel logo e nei focus |
+| Rosso pulsante | `#C73A22` | pulsanti principali (testo bianco), accenti su fondo chiaro |
+| Grigio bordi | `#D9DDE3` | unico grigio di servizio per bordi |
+
+Testo secondario: `#44546B` su chiaro, `#CDD3DC` su scuro.
+Colori di stato (fuori palette per scelta, servono a segnalare): verde `#E3F2E8`/`#1D5B33` (Libero, nessuna difformità), rosso chiaro `#FBE5E0`/`#8A2A1C` (Occupato, difformità segnalate), giallo `#FFF1D6`/`#6B4A0B` (da verificare).
+
+**Regole**:
+- Nessun altro blu oltre al blu del logo: il contrasto tra fasce viene dall'alternanza con grafite e neutri.
+- Mai due fasce scure attaccate in modalità Giorno.
+- Sulle fasce scure gli accenti sono **bianchi**, non rosa o salmone. Il rosso solo su pulsanti ed etichette a fondo pieno.
+
+### Giorno / Notte
+Ogni fascia ha `data-day` e `data-night`. Lo script applica la classe `t-blu | t-graf | t-bianco | t-perla`, che imposta le variabili CSS (`--ink`, `--muted`, `--line`, `--link`, `--chip`, `--btn`…). La scelta si ricorda in `localStorage` (`aoi-tema`).
+
+| Sezione | Giorno | Notte |
+|---|---|---|
+| Intestazione | grafite | grafite |
+| Ricerca | bianco | blu |
+| Occasioni | blu | grafite |
+| Come funziona | perla | blu |
+| Metodo | grafite | grafite |
+| Chi ti segue | bianco | blu |
+| Libro | blu | grafite |
+| FAQ | perla | blu |
+| Salva ricerca | grafite | grafite |
+| Piè di pagina | perla | blu |
+| Scheda (fondo) | perla | blu |
+| Analisi AsteOnline | blu | grafite |
+| Modulo confronto | grafite | grafite |
+
+La Notte è una versione scura vera (solo blu e grafite, card bianche). L'interruttore è una piccola icona discreta (luna/sole).
+
+## 5. Decisioni prese con Daniele (non rimettere in discussione)
+
+- **Copertura nazionale**: tutta Italia, tutti i tribunali. Le limitazioni attuali (province di Roma, Viterbo, Rieti) valgono solo per la fase di test, non pubblica. Nessuna frase di copertura limitata nel sito.
+- **Ricerca in primo piano**, nessun volto in apertura. Il libro sta sotto, come elemento di autorevolezza.
+- **Etichette**: "Libero" resta "Libero" quando la perizia lo dice. Per gli abusi si usano forme prudenti: "Nessuna difformità in perizia" / "Difformità segnalate" / "Difformità da verificare". Un dato non trovato dal motore non deve mai diventare verde.
+- **Informazioni parziali**: la scheda mostra i dati essenziali; costo complessivo, criticità, valore di mercato e strategia di offerta restano nell'Analisi, che si sblocca con il confronto.
+- **Documenti**: si linka il PVP. I PDF salvati su Drive restano interni finché il legale non si esprime sulla ripubblicazione (dati personali dei debitori).
+- **Contatti**: "Richiedi un confronto" (non "Prenota una call") porta a una richiamata. **Primo confronto gratuito.** Tempi: "Ti ricontatteremo nel più breve tempo possibile" (niente ore precise). "Salva la ricerca" e "Segui" sono percorsi separati, solo email.
+- **Budget**: il filtro è sull'**offerta minima**, scritto in chiaro. Il costo complessivo dell'operazione resta nella consulenza.
+- **Occasioni della settimana**: per provincia scelta dal visitatore, tre aste; il criterio di selezione è ancora da definire.
+- **Servizio di accompagnamento** (testo FAQ): dalla ricerca e selezione dell'immobile alla compilazione della domanda, supporto in asta, post vendita fino alla consegna delle chiavi.
+- **Casa 30**: questo è il nome corretto, fondata nel 2014.
+- **Bio**: approvate da Fabio Spalvieri e Alfonso Buono. La bio di Daniele è la sua versione del 12/11 (vedi sezione 7).
+
+## 6. Stato: cosa funziona e cosa è finto
+
+Funziona (solo lato browser):
+- cambio scheda di ricerca, esempi che riempiono il campo AI;
+- scelta provincia che aggiorna il titolo;
+- navigazione home ↔ scheda via hash;
+- Giorno/Notte con memoria;
+- menu mobile;
+- "Segui questa asta" come interruttore;
+- validazione dei moduli (email valida, recapito, consenso privacy).
+
+È finto (anteprima):
+- le **ricerche** non interrogano nulla: mostrano un avviso e portano alle tre card d'esempio;
+- i **moduli** non inviano dati: mostrano un messaggio "Anteprima del sito…";
+- **tutti i dati d'asta** sono segnaposto tra `[parentesi quadre]`;
+- i link "Scopri il libro su Amazon" e "Scarica gratis…" puntano a `#libro`;
+- Privacy e Cookie sono testo senza pagina.
+
+## 7. Cose da correggere o da completare
+
+Priorità alta:
+1. **Sostituire le foto base64** con i file in `assets/team/` (e il logo inline, se si preferisce, con gli SVG).
+2. **Bio di Daniele: tre frasi da far rivedere al legale** prima di andare online. Suonano come promesse:
+   - "operazioni immobiliari profittevoli";
+   - "in maniera semplice e sicura per ogni cliente";
+   - "un protocollo sperimentato e validato negli anni".
+   Daniele ha scelto di tenerle per ora: non cambiarle senza il suo via libera.
+3. **Informativa privacy e consenso** dei moduli: testo provvisorio, va allineato a quello del legale (lavoro GDPR in corso).
+4. **Piè di pagina**: inserire ragione sociale e P.IVA della società titolare del sito (da confermare con Daniele).
+
+Da completare:
+5. Copertina vera del libro nella sezione `#libro` (ora è un riquadro segnaposto).
+6. Criterio di selezione delle "Occasioni della settimana".
+7. Schermate mancanti, chieste dal collaboratore che ha revisionato il prototipo:
+   - **risultati di ricerca** (lista + filtri + ordinamento);
+   - **annuncio non riconosciuto** (quando il motore non trova una corrispondenza certa);
+   - **conferma della richiesta di contatto** (cosa succede dopo, tempi, cosa aspettarsi);
+   - **ricerca senza risultati**.
+8. Pagine Privacy e Cookie, banner cookie.
+9. Misurazione delle conversioni (Segui, Salva ricerca, Richiedi un confronto), utile per le campagne Meta.
+
+## 8. Collegamento al motore dati (passo successivo)
+
+Il motore di raccolta PVP esiste già (progetto separato su GitHub):
+- gira ogni notte su GitHub Actions verso le 03:30;
+- salva le aste in **Supabase** (tabelle per aste, storico vendite, `variazioni`, `esecuzioni`) e i documenti su Google Drive.
+
+Corrispondenze da realizzare:
+- card e scheda ← tabella aste;
+- "Storico della vendita" ← storico + `variazioni`;
+- badge Nuova / Ribassata / In scadenza ← `variazioni` e data vendita;
+- "Dati aggiornati il…" ← ultima riga `ok` di `esecuzioni`.
+
+Ancora da fare lato motore:
+- **estrazione dalla perizia** di superficie, vani, camere, occupazione e difformità (con fonte e data). Serve sia alla scheda sia alla ricerca AI;
+- ricerca AI: interpretare la descrizione libera e restituire anche il motivo della corrispondenza ("ha 3 camere e l'offerta minima rientra nel budget");
+- "Ho visto un annuncio": estrarre dal link o dal testo tribunale, RGE, indirizzo e prezzo, poi confrontarli con il database. Molti portali bloccano la lettura automatica, quindi va gestito anche il testo incollato.
+
+## 9. Indicazioni per lavorare in Claude Code
+
+- Rispondere a Daniele **sempre in italiano**, in modo semplice: non è uno sviluppatore.
+- Mantenere palette, regole delle fasce e decisioni della sezione 5.
+- Prima mossa suggerita: separare `index.html` in `index.html` + `styles.css` + `app.js` e sostituire le immagini incorporate, senza cambiare l'aspetto. Poi verificare a 390 px (smartphone) e a 1280 px che non ci sia scorrimento orizzontale.
+- Riferimenti di ispirazione indicati da Daniele: asteflorio.it (dati e ricerca AI), aglasteimmobiliari.it, valeriopisano.eu/metodo.

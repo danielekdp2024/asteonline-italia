@@ -25,6 +25,8 @@ permissions:
 jobs:
   raccolta:
     runs-on: ubuntu-latest
+    env:
+      HA_FTP: ${{ secrets.FTP_HOST != '' }}
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
           cache: npm
 
       - name: Installa dipendenze
-        run: npm ci --omit=optional
+        run: npm ci   # include i pacchetti opzionali: servono a sharp (foto) su Linux
 
       - name: Raccolta
         env:
@@ -48,6 +50,20 @@ jobs:
           MINUTI_MAX: "330"
           OPZIONI: ${{ github.event.inputs.opzioni }}
         run: npm run raccolta -- ${{ github.event_name == 'schedule' && '--notturna' || '' }} $OPZIONI
+
+      # Sito: dati e foto aggiornati e caricati su Aruba (solo se i segreti FTP sono impostati).
+      - name: Aggiorna il sito
+        if: success() && env.HA_FTP == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA || '/www.asteonlineitalia.it/prova' }}
+        run: npm run sito:esporta -- --pubblica
 
       # Limite di spesa Anthropic raggiunto: apre una segnalazione (Issue) su GitHub, che arriva via email.
       # Una sola segnalazione aperta alla volta: le notti successive non ne aprono altre.

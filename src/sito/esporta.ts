@@ -1,0 +1,210 @@
+/**
+ * Esporta i dati del sito: dopo la raccolta notturna scrive in `sito/dati/`
+ *   - indice.json        tutte le aste immobiliari future (card, ricerca, occasioni, numeri)
+ *   - aste/{id}.json     la scheda completa di ogni asta
+ *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
+ * Il sito è statico: legge questi file e non tocca mai il database (che resta privato).
+ *
+ *   npm run sito:esporta                 → dati + foto in sito/dati
+ *   npm run sito:esporta -- --senza-foto → solo i dati
+ *   npm run sito:esporta -- --pubblica   → e poi carica su Aruba (FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA)
+ *
+ * Con --pubblica le foto già presenti sul sito non si rigenerano (elenco in dati/manifest.json sul server):
+ * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
+ */
+import "dotenv/config";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import sharp from "sharp";
+import { connettiPostgres } from "../db/repo.js";
+import { ArchivioDrive } from "../storage/archivio.js";
+import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
+import { Pubblicazione } from "./pubblica.js";
+
+const USCITA = process.env.SITO_DATI ?? "sito/dati";
+const FOTO_PER_ASTA = 8;
+
+interface Riga {
+  id_annuncio: string;
+  categoria: string;
+  tipologie_pvp: string[];
+  comune: string | null;
+  sigla_provincia: string | null;
+  provincia: string | null;
+  regione: string | null;
+  tribunale: string | null;
+  procedura: string | null;
+  anno_procedura: number | null;
+  numero_lotto: string | null;
+  indirizzo: string | null;
+  descrizione: string | null;
+  prezzo_base: string | null;
+  offerta_minima: string | null;
+  rialzo_minimo: string | null;
+  tipo_vendita: string | null;
+  modalita_vendita: string | null;
+  vendita: string; // ora italiana, "YYYY-MM-DDTHH:MI"
+  termine: string | null;
+  data_pubblicazione: Date | null;
+  ultimo_controllo: Date | null;
+  link_pvp: string;
+  lat: number | null;
+  lon: number | null;
+  // perizia letta con l'AI
+  esito: string | null;
+  tipologia_ai: string | null;
+  camere: number | null;
+  bagni: number | null;
+  locali: number | null;
+  vani_catastali: string | null;
+  mq: number | null;
+  mq_tipo: string | null;
+  piano: string | null;
+  ascensore: boolean | null;
+  stato_occupazione: string | null;
+  abusi: boolean | null;
+  pertinenze: string[] | null;
+  perizia_letta_il: Date | null;
+  foto: string[] | null; // drive_file_id in ordine
+}
+
+const num = (x: string | null) => (x == null ? null : Number(x));
+
+async function main() {
+  const senzaFoto = process.argv.includes("--senza-foto");
+  const pub = process.argv.includes("--pubblica") ? await Pubblicazione.apri() : null;
+  const fotoOnline = new Set(pub?.manifest.foto ?? []);
+  const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
+  const righe = await conn.q<Riga>(
+    `select a.id_annuncio, a.categoria, a.tipologie_pvp, a.comune, a.sigla_provincia, a.provincia, a.regione,
+            a.tribunale, a.procedura, a.anno_procedura, a.numero_lotto, a.indirizzo, a.descrizione,
+            a.prezzo_base, a.offerta_minima, a.rialzo_minimo, a.tipo_vendita, a.modalita_vendita,
+            to_char(a.data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita,
+            to_char(a.termine_offerte, 'YYYY-MM-DD"T"HH24:MI') termine,
+            a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon,
+            c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
+            c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
+            (select array_agg(i.drive_file_id order by i.ordine) from immagini i
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
+     from aste a
+     left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
+     where a.stato <> 'rimossa' and a.dettaglio_completo
+       and a.categoria not in ('beni_mobili', 'crediti_societa')
+       and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+     order by a.data_ora_vendita`,
+  );
+  const [ultima] = await conn.q<{ fine: Date }>(
+    "select fine from esecuzioni where stato = 'ok' and fine is not null order by fine desc limit 1",
+  );
+  const oggi = new Date();
+
+  await mkdir(join(USCITA, "aste"), { recursive: true });
+  const indice = [];
+  const archivio = senzaFoto ? null : new ArchivioDrive();
+  let fotoNuove = 0;
+
+  for (const r of righe) {
+    const id = Number(r.id_annuncio);
+    const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
+    const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
+    if (archivio && foto.length && !fotoOnline.has(id)) fotoNuove += await preparaFoto(archivio, id, foto);
+    const occ = occupazione(r.stato_occupazione);
+    const rge = r.procedura ? `${r.procedura}${r.anno_procedura ? "/" + r.anno_procedura : ""}` : null;
+    const comune = r.comune ?? null;
+
+    const breve = {
+      id,
+      tip: tipologia,
+      cat: r.categoria,
+      com: comune,
+      pr: r.sigla_provincia,
+      prov: r.provincia,
+      reg: r.regione,
+      trib: cittaTribunale(r.tribunale),
+      rge,
+      lotto: r.numero_lotto,
+      off: num(r.offerta_minima),
+      base: num(r.prezzo_base),
+      data: r.vendita,
+      foto: foto.length,
+      occ,
+      ab: r.esito === "ok" ? r.abusi : null,
+      mq: r.mq,
+      cam: r.camere,
+      bagni: r.bagni,
+      kw: parole(r.descrizione, (r.pertinenze ?? []).join(" ")),
+      fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
+      pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
+    };
+    indice.push(breve);
+
+    const scheda = {
+      ...breve,
+      ind: r.indirizzo,
+      descr: r.descrizione?.trim() ?? null,
+      rialzo: num(r.rialzo_minimo),
+      mod: modalita(r.modalita_vendita),
+      tipoVendita: r.tipo_vendita,
+      termine: r.termine,
+      vani: r.vani_catastali != null ? Number(r.vani_catastali) : null,
+      loc: r.locali,
+      mqTipo: r.mq_tipo,
+      piano: r.piano,
+      asc: r.ascensore,
+      pert: r.pertinenze ?? [],
+      perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
+      pvp: r.link_pvp,
+      geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
+      agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,
+    };
+    await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(scheda));
+  }
+
+  // schede delle aste uscite dall'orizzonte: si tolgono
+  const vive = new Set(indice.map((a) => `${a.id}.json`));
+  for (const f of await readdir(join(USCITA, "aste"))) if (!vive.has(f)) await rm(join(USCITA, "aste", f));
+
+  const unGiorno = 86_400_000;
+  const numeri = {
+    attive: indice.length,
+    nuoveOggi: indice.filter((a) => a.pub && oggi.getTime() - new Date(a.pub).getTime() <= 2 * unGiorno).length,
+    settimana: indice.filter((a) => new Date(a.data).getTime() - oggi.getTime() <= 7 * unGiorno).length,
+  };
+  await writeFile(
+    join(USCITA, "indice.json"),
+    JSON.stringify({ aggiornato: (ultima?.fine ?? oggi).toISOString(), numeri, aste: indice }),
+  );
+  console.log(`🌐 Sito: ${indice.length} aste esportate in ${USCITA}${archivio ? `, foto nuove ${fotoNuove}` : ""}`);
+  await conn.chiudi();
+  if (pub) await pub.carica(USCITA, indice.map((a) => a.id));
+}
+
+/** Foto ridotte in webp: solo quelle che mancano (le foto di un annuncio non cambiano). */
+async function preparaFoto(archivio: ArchivioDrive, id: number, fileIds: string[]): Promise<number> {
+  const dir = join(USCITA, "foto", String(id));
+  let nuove = 0;
+  for (let n = 0; n < fileIds.length; n++) {
+    const grande = join(dir, `${n + 1}.webp`);
+    if (existsSync(grande)) continue;
+    try {
+      const originale = await archivio.leggi(fileIds[n]);
+      await mkdir(dir, { recursive: true });
+      const img = sharp(originale, { failOn: "none" }).rotate();
+      await img.clone().resize({ width: 1200, withoutEnlargement: true }).webp({ quality: 72 }).toFile(grande);
+      if (n === 0) await img.clone().resize({ width: 480, height: 320, fit: "cover" }).webp({ quality: 68 }).toFile(join(dir, "1-p.webp"));
+      nuove++;
+    } catch (err) {
+      console.warn(`   ⚠️  foto ${n + 1} dell'asta ${id}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  return nuove;
+}
+
+const maiuscola = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const isoData = (d: Date) => d.toISOString().slice(0, 10);
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

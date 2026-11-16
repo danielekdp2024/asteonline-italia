@@ -302,6 +302,27 @@ describe("riesecuzione", () => {
   });
 });
 
+describe("fase notturna del motore", () => {
+  it("Repo.trovaAbbinamenti: tutte le ricerche attive, conta solo i nuovi; senza ricerche non fa nulla", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    expect(await repo.trovaAbbinamenti()).toEqual({ ricerche: 0, nuovi: 0 });
+    await asta({ id: 1 });
+    await asta({ id: 2, categoria: "box" });
+    const a = await ricerca({ categorie: ["residenziale"] });
+    await ricerca({ categorie: ["box"] });
+    await ricerca({ attiva: false });
+    expect(await repo.trovaAbbinamenti()).toEqual({ ricerche: 2, nuovi: 2 });
+    expect(await repo.trovaAbbinamenti()).toEqual({ ricerche: 2, nuovi: 0 });
+    // la notte dopo: un'asta nuova, e la perizia della 1 è stata letta
+    await asta({ id: 3 });
+    await q("update ricerche set mq_min = 70 where id = $1", [a]);
+    await perizia(1, { mq: 80 });
+    expect(await repo.trovaAbbinamenti()).toEqual({ ricerche: 2, nuovi: 1 });
+    expect(await esito(a)).toEqual({ 1: "ok", 3: "mq" });
+  });
+});
+
 describe("pulizia e sicurezza", () => {
   it("cancellando cliente o asta spariscono ricerche e abbinamenti", async () => {
     await q("insert into clienti (id, nome) values (50, 'Temporaneo')");

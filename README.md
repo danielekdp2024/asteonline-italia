@@ -83,6 +83,7 @@ gh workflow run raccolta.yml
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
 | `npm run raccolta -- --solo-perizie --perizie 20` | Solo lettura delle perizie con l'AI, per 20 aste (nessuna richiesta al PVP) |
 | `npm run raccolta -- --senza-perizie` | Raccolta senza la lettura delle perizie |
+| `npm run raccolta -- --senza-abbinamenti` | Raccolta senza il confronto con le ricerche dei clienti |
 | `npm run raccolta -- --leggi-aste 4632708,4632629` | Lettura a richiesta delle perizie di queste aste (anche box, terreni…) |
 | `npm run verifica` | Confronta 5 aste a caso del database con il PVP |
 | `npm run conta` | Conta le aste future per provincia nelle zone configurate (non scrive nulla) |
@@ -135,7 +136,12 @@ nuovo che entra come un'asta nuova.
      lettura si ferma senza errori, la raccolta continua e su GitHub si apre una segnalazione (Issue,
      che arriva via email). Riprende da sola quando il limite si libera.
    - Serve la chiave `ANTHROPIC_API_KEY` (in `.env` e nei segreti di GitHub): senza, la fase viene saltata.
-6. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
+6. **Abbinamenti con le ricerche dei clienti**: tutte le ricerche attive (tabella `ricerche`) si
+   confrontano con le aste in corso; le aste compatibili finiscono in `abbinamenti`, quelle con
+   dati di perizia mancanti o locate come "da verificare". Proposte e scarti già fatti non si
+   toccano. Dura pochi millisecondi per ricerca; un errore qui non ferma la raccolta né il sito
+   (resta scritto nel registro). Si salta con `--senza-abbinamenti` e nelle prove `--locale`.
+7. **Registro**: inizio, fine, numeri ed eventuali errori finiscono nella tabella `esecuzioni`.
 
 Rispetto del portale:
 - una richiesta alla volta, almeno 2 secondi tra due richieste più una pausa casuale;

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheda cliente · Gestione AsteOnline Italia</title>
+<link rel="icon" href="../assets/logo-asteonline.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
+<link rel="stylesheet" href="gestione.css">
+</head>
+<body>
+<main>
+  <div class="dentro">
+    <p class="briciole"><a href="clienti.html">Clienti</a> › <span id="briciola">…</span></p>
+    <div class="testata">
+      <div>
+        <h1 id="titolo">Scheda cliente</h1>
+        <p class="muted" id="sotto"></p>
+      </div>
+    </div>
+
+    <!-- dati del cliente -->
+    <form class="card" id="form-cliente" novalidate>
+      <h2>Dati del cliente</h2>
+      <div class="campi">
+        <div class="campo">
+          <label for="c-nome">Nome</label>
+          <input type="text" id="c-nome" name="nome" autocomplete="off" required aria-describedby="e-c-nome">
+          <span class="errore-campo" id="e-c-nome" hidden>Scrivi il nome del cliente.</span>
+        </div>
+        <div class="campo">
+          <label for="c-cognome">Cognome</label>
+          <input type="text" id="c-cognome" name="cognome" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="c-email">Email</label>
+          <input type="email" id="c-email" name="email" autocomplete="off" aria-describedby="e-c-email">
+          <span class="errore-campo" id="e-c-email" hidden>L'indirizzo non sembra completo: controlla che ci sia la chiocciola e il dominio.</span>
+        </div>
+        <div class="campo">
+          <label for="c-telefono">Telefono</label>
+          <input type="tel" id="c-telefono" name="telefono" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="c-tipo">Tipo di cliente</label>
+          <select id="c-tipo" name="tipo">
+            <option value="">Non indicato</option>
+            <option value="privato">Privato</option>
+            <option value="investitore">Investitore</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="c-seguito">Seguito da</label>
+          <select id="c-seguito" name="seguito_da"><option value="">Nessuno in particolare</option></select>
+        </div>
+        <div class="campo">
+          <span class="etichetta">Consenso privacy</span>
+          <label class="spunta"><input type="checkbox" id="c-consenso"> Il cliente ha dato il consenso al trattamento dei dati</label>
+          <span class="aiuto" id="c-consenso-nota">Senza consenso non vanno inviate proposte al cliente.</span>
+        </div>
+        <div class="campo" id="c-consenso-campo" hidden>
+          <label for="c-consenso-data">Data del consenso</label>
+          <input type="date" id="c-consenso-data">
+        </div>
+        <div class="campo c12">
+          <label for="c-note">Note</label>
+          <textarea id="c-note" name="note"></textarea>
+        </div>
+      </div>
+      <div class="azioni" style="margin-top:20px">
+        <button class="btn btn--primario" type="submit" id="salva-cliente">Salva i dati</button>
+        <a class="btn" href="clienti.html" id="annulla-cliente" hidden>Annulla</a>
+      </div>
+    </form>
+
+    <!-- ricerche e aste compatibili -->
+    <section id="sezione-ricerche" hidden>
+      <div class="testata" style="margin:40px 0 0">
+        <div>
+          <h2>Ricerche e aste compatibili</h2>
+          <p class="muted piccolo">Le aste compatibili si aggiornano ogni notte e ogni volta che salvi una ricerca.</p>
+        </div>
+        <button class="btn btn--primario" type="button" id="nuova-ricerca">Aggiungi ricerca</button>
+      </div>
+      <div id="ricerche"></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="finestra-ricerca" aria-labelledby="fr-titolo">
+  <form id="form-ricerca" novalidate>
+    <header>
+      <h2 id="fr-titolo">Nuova ricerca</h2>
+      <button class="btn btn--piano" type="button" id="fr-chiudi">Chiudi</button>
+    </header>
+    <div class="corpo">
+      <p class="avviso avviso--ko" id="fr-errore" role="alert" hidden></p>
+      <fieldset>
+        <div class="campi">
+          <div class="campo c12">
+            <label for="r-nome">Nome della ricerca</label>
+            <input type="text" id="r-nome" autocomplete="off" required aria-describedby="e-r-nome">
+            <span class="aiuto">Formato: una frase breve, ad esempio "Trilocale a Viterbo sotto 120.000 €".</span>
+            <span class="errore-campo" id="e-r-nome" hidden>Dai un nome alla ricerca, per riconoscerla nella scheda.</span>
+          </div>
+          <div class="campo c12">
+            <label class="spunta"><input type="checkbox" id="r-attiva" checked> Ricerca attiva (confrontata ogni notte con le aste)</label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Zona</legend>
+        <p class="aiuto" style="margin-bottom:12px">Basta che l'asta rientri in una tra province, comuni e raggio. Senza nessuna zona la ricerca vale ovunque.</p>
+        <div class="campi">
+          <div class="campo">
+            <label for="r-province">Province</label>
+            <div class="scelta" id="s-province"><input type="text" id="r-province" autocomplete="off" placeholder="Scrivi per cercare"><ul class="proposte" hidden></ul><div class="scelti"></div></div>
+          </div>
+          <div class="campo">
+            <label for="r-comuni">Comuni</label>
+            <div class="scelta" id="s-comuni"><input type="text" id="r-comuni" autocomplete="off" placeholder="Scrivi almeno 2 lettere"><ul class="proposte" hidden></ul><div class="scelti"></div></div>
+          </div>
+          <div class="campo">
+            <label for="r-centro">Raggio: comune al centro</label>
+            <div class="scelta" id="s-centro"><input type="text" id="r-centro" autocomplete="off" placeholder="Scrivi almeno 2 lettere"><ul class="proposte" hidden></ul><div class="scelti"></div></div>
+            <span class="aiuto" id="r-centro-nota">Il centro si ricava dalle aste di quel comune già in archivio.</span>
+          </div>
+          <div class="campo c3">
+            <label for="r-raggio">Raggio (km)</label>
+            <input type="number" id="r-raggio" min="1" max="300" step="1" inputmode="numeric" aria-describedby="e-r-raggio">
+            <span class="errore-campo" id="e-r-raggio" hidden>Per usare il raggio servono i km e il centro (comune o coordinate).</span>
+          </div>
+          <div class="campo c3"></div>
+          <div class="campo c3">
+            <label for="r-lat">Latitudine del centro</label>
+            <input type="number" id="r-lat" step="any" min="35" max="48" inputmode="decimal">
+          </div>
+          <div class="campo c3">
+            <label for="r-lon">Longitudine del centro</label>
+            <input type="number" id="r-lon" step="any" min="6" max="19" inputmode="decimal">
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Categoria</legend>
+        <div class="spunte" id="r-categorie">
+          <label class="spunta"><input type="checkbox" value="residenziale"> Residenziale</label>
+          <label class="spunta"><input type="checkbox" value="commerciale"> Commerciale</label>
+          <label class="spunta"><input type="checkbox" value="box"> Box e posti auto</label>
+          <label class="spunta"><input type="checkbox" value="terreni"> Terreni</label>
+          <label class="spunta"><input type="checkbox" value="industriale"> Industriale</label>
+        </div>
+        <p class="aiuto" style="margin-top:8px">Nessuna spunta = tutte le categorie.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Prezzo</legend>
+        <div class="campi">
+          <div class="campo c12">
+            <span class="etichetta" id="l-campo-prezzo">Confronta il prezzo con</span>
+            <div class="spunte" role="radiogroup" aria-labelledby="l-campo-prezzo">
+              <label class="spunta"><input type="radio" name="campo_prezzo" value="offerta_minima" checked> Offerta minima</label>
+              <label class="spunta"><input type="radio" name="campo_prezzo" value="prezzo_base"> Prezzo base</label>
+            </div>
+            <span class="aiuto">Nella scheda di ogni asta si vedono sempre tutti e due.</span>
+          </div>
+          <div class="campo c3">
+            <label for="r-prezzo-min">Prezzo minimo (€)</label>
+            <input type="number" id="r-prezzo-min" min="0" step="1000" inputmode="numeric">
+          </div>
+          <div class="campo c3">
+            <label for="r-prezzo-max">Prezzo massimo (€)</label>
+            <input type="number" id="r-prezzo-max" min="0" step="1000" inputmode="numeric" aria-describedby="e-r-prezzo">
+            <span class="errore-campo" id="e-r-prezzo" hidden>Il prezzo massimo è più basso del minimo: correggi uno dei due.</span>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Immobile</legend>
+        <p class="aiuto" style="margin-bottom:12px">Questi dati vengono dalla perizia. Se per un'asta mancano, l'asta non viene scartata: compare tra quelle "da verificare".</p>
+        <div class="campi">
+          <div class="campo c3">
+            <label for="r-mq-min">Mq minimi</label>
+            <input type="number" id="r-mq-min" min="0" step="1" inputmode="numeric">
+          </div>
+          <div class="campo c3">
+            <label for="r-mq-max">Mq massimi</label>
+            <input type="number" id="r-mq-max" min="0" step="1" inputmode="numeric" aria-describedby="e-r-mq">
+            <span class="errore-campo" id="e-r-mq" hidden>I mq massimi sono meno dei minimi: correggi uno dei due.</span>
+          </div>
+          <div class="campo c3">
+            <label for="r-camere">Camere minime</label>
+            <input type="number" id="r-camere" min="0" max="20" step="1" inputmode="numeric">
+          </div>
+          <div class="campo c3">
+            <label for="r-bagni">Bagni minimi</label>
+            <input type="number" id="r-bagni" min="0" max="20" step="1" inputmode="numeric">
+          </div>
+          <div class="campo c3">
+            <label for="r-piano-min">Piano minimo</label>
+            <input type="number" id="r-piano-min" min="-3" max="30" step="1" inputmode="numeric" aria-describedby="a-piano">
+          </div>
+          <div class="campo c3">
+            <label for="r-piano-max">Piano massimo</label>
+            <input type="number" id="r-piano-max" min="-3" max="30" step="1" inputmode="numeric" aria-describedby="e-r-piano">
+            <span class="errore-campo" id="e-r-piano" hidden>Il piano massimo è più basso del minimo: correggi uno dei due.</span>
+          </div>
+          <div class="campo">
+            <span class="aiuto" id="a-piano" style="margin-top:26px">Formato: 0 = piano terra o rialzato, -1 = seminterrato, 1 = primo piano.</span>
+          </div>
+          <div class="campo c12">
+            <label class="spunta"><input type="checkbox" id="r-ascensore"> Ascensore obbligatorio</label>
+            <label class="spunta"><input type="checkbox" id="r-abusi"> Escludi gli immobili con abusi edilizi segnalati in perizia</label>
+            <label class="spunta"><input type="checkbox" id="r-locati"> Escludi gli immobili locati</label>
+            <span class="aiuto">Per ora i locati non vengono scartati ma compaiono "da verificare": l'archivio non sa ancora se il contratto è opponibile alla procedura.</span>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Data dell'asta</legend>
+        <div class="campi">
+          <div class="campo c4">
+            <label for="r-giorni">Giorni minimi all'asta</label>
+            <input type="number" id="r-giorni" min="0" max="365" step="1" value="10" inputmode="numeric">
+            <span class="aiuto">Il tempo che serve per visita e offerta.</span>
+          </div>
+          <div class="campo c4">
+            <label for="r-entro">Asta entro il</label>
+            <input type="date" id="r-entro">
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    <footer>
+      <button class="btn" type="button" id="fr-annulla">Annulla</button>
+      <button class="btn btn--primario" type="submit" id="fr-salva">Salva e cerca le aste</button>
+    </footer>
+  </form>
+</dialog>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script type="module" src="cliente.js"></script>
+</body>
+</html>

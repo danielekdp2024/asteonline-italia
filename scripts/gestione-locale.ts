@@ -1,0 +1,303 @@
+/**
+ * npm run gestione:locale → http://localhost:8770/gestione/
+ *
+ * Server di PROVA per l'area gestione, senza toccare Supabase: un Postgres in memoria (PGlite)
+ * con le migrazioni vere e dati finti, più un'imitazione della piccola parte di Supabase che le
+ * pagine usano (accesso con email e password, lettura e scrittura delle tabelle, funzioni).
+ * Ogni richiesta gira con il ruolo di chi l'ha fatta (`anon` o `authenticated` + utente), quindi
+ * le regole RLS della 0006 sono esercitate davvero.
+ *
+ * È un'imitazione: copre solo quello che serve alle pagine. La conferma definitiva si ha sul
+ * progetto Supabase vero. Gli utenti di prova sono in UTENTI qui sotto (valgono solo qui).
+ */
+import { PGlite } from "@electric-sql/pglite";
+import { createHmac, randomUUID } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { SUPABASE_FINTO } from "../test/supabase-finto.js";
+
+const PORTA = Number(process.env.PORT ?? 8770);
+const SITO = "sito";
+const SEGRETO = randomUUID(); // firma dei gettoni: cambia a ogni avvio
+const CHIAVE_PUBBLICA = "chiave-pubblica-di-prova";
+
+/** Utenti di prova: esistono solo in questo server. */
+const UTENTI = [
+  { id: "00000000-0000-0000-0000-0000000000a1", email: "daniele@prova.test", password: "prova-gestione", ruolo: "staff", nome: "Daniele" },
+  { id: "00000000-0000-0000-0000-0000000000a2", email: "alfonso@prova.test", password: "prova-gestione", ruolo: "staff", nome: "Alfonso" },
+  { id: "00000000-0000-0000-0000-0000000000c1", email: "cliente@prova.test", password: "prova-cliente", ruolo: "cliente", nome: "Mario Rossi" },
+  { id: "00000000-0000-0000-0000-0000000000e1", email: "nessuno@prova.test", password: "prova-nessuno", ruolo: null, nome: null },
+];
+
+// ───────────────────────── database ─────────────────────────
+const db = new PGlite();
+await db.exec(SUPABASE_FINTO);
+for (const f of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()) {
+  await db.exec(readFileSync(`supabase/migrations/${f}`, "utf8"));
+}
+await datiFinti();
+
+async function datiFinti() {
+  await db.exec(`
+    insert into regioni values (12, 'Lazio', 'lazio');
+    insert into province values ('RM', 'Roma', 'roma', 12), ('VT', 'Viterbo', 'viterbo', 12), ('LT', 'Latina', 'latina', 12),
+      ('FR', 'Frosinone', 'frosinone', 12), ('RI', 'Rieti', 'rieti', 12);
+    insert into comuni values (58091, 'Roma', 'roma', 'RM'), (58032, 'Fiumicino', 'fiumicino', 'RM'), (58104, 'Tivoli', 'tivoli', 'RM'),
+      (56059, 'Viterbo', 'viterbo', 'VT'), (56046, 'Tarquinia', 'tarquinia', 'VT'), (56036, 'Montefiascone', 'montefiascone', 'VT'),
+      (59011, 'Latina', 'latina', 'LT'), (60038, 'Frosinone', 'frosinone', 'FR'), (57059, 'Rieti', 'rieti', 'RI');
+  `);
+  for (const u of UTENTI) {
+    await db.query("insert into auth.users (id, email) values ($1, $2)", [u.id, u.email]);
+    if (u.ruolo) await db.query("insert into profili values ($1, $2, $3)", [u.id, u.ruolo, u.nome]);
+  }
+  type A = [id: number, cat: string, tip: string, prov: string, cod: number, comune: string, ind: string, lat: number, lon: number,
+    base: number, minima: number, giorni: number, perizia: Record<string, unknown> | null];
+  const aste: A[] = [
+    [4700001, "residenziale", "Appartamento", "VT", 56059, "Viterbo", "Via Garbini 12", 42.42, 12.105, 98000, 73500, 25,
+      { mq: 85, camere: 2, bagni: 1, piano: "2°", ascensore: true, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
+    [4700002, "residenziale", "Appartamento", "VT", 56059, "Viterbo", "Via Cattaneo 40", 42.43, 12.09, 132000, 99000, 32,
+      { mq: 110, camere: 3, bagni: 2, piano: "terra", ascensore: false, abusi: true, stato_occupazione: "occupato dal debitore", tipologia: "appartamento" }],
+    [4700003, "residenziale", "Villetta", "VT", 56046, "Tarquinia", "Strada Litoranea 5", 42.25, 11.75, 160000, 120000, 45,
+      { mq: 140, camere: 4, bagni: 2, piano: "S1-T-1", ascensore: null, abusi: null, stato_occupazione: "locato", tipologia: "villetta" }],
+    [4700004, "residenziale", "Appartamento", "VT", 56036, "Montefiascone", "Via Cassia 201", 42.54, 12.03, 61000, 45750, 18, null],
+    [4700005, "residenziale", "Appartamento", "VT", 56059, "Viterbo", "Piazza del Sacrario 3", 42.418, 12.107, 115000, 86250, 60,
+      { mq: 95, camere: 3, bagni: 1, piano: "1", ascensore: null, abusi: false, stato_occupazione: "locato", tipologia: "appartamento" }],
+    [4700006, "residenziale", "Appartamento", "RM", 58091, "Roma", "Via Tuscolana 900", 41.86, 12.56, 210000, 157500, 28,
+      { mq: 75, camere: 2, bagni: 1, piano: "4", ascensore: true, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
+    [4700007, "residenziale", "Appartamento", "RM", 58091, "Roma", "Via Cassia 1020", 41.97, 12.44, 340000, 255000, 50,
+      { mq: 120, camere: 3, bagni: 2, piano: "terzo", ascensore: true, abusi: true, stato_occupazione: "occupato dal debitore", tipologia: "appartamento" }],
+    [4700008, "commerciale", "Negozio", "RM", 58091, "Roma", "Via Flaminia 480", 41.94, 12.47, 180000, 135000, 22,
+      { mq: 60, camere: null, bagni: 1, piano: "terra", ascensore: null, abusi: false, stato_occupazione: "libero", tipologia: "negozio" }],
+    [4700009, "commerciale", "Ufficio", "RM", 58091, "Roma", "Viale Mazzini 55", 41.915, 12.46, 260000, 195000, 70, null],
+    [4700010, "box", "Box auto", "RM", 58104, "Tivoli", "Via Empolitana 14", 41.96, 12.8, 18000, 13500, 35, null],
+    [4700011, "residenziale", "Appartamento", "RM", 58032, "Fiumicino", "Via della Scafa 90", 41.77, 12.24, 145000, 108750, 40,
+      { mq: 70, camere: 2, bagni: 1, piano: "rialzato", ascensore: false, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
+    [4700012, "terreni", "Terreno agricolo", "LT", 59011, "Latina", "Strada Sabotino", 41.45, 12.85, 42000, 31500, 55, null],
+    [4700013, "residenziale", "Appartamento", "VT", 56059, "Viterbo", "Via Vicenza 8", 42.425, 12.11, 79000, 59250, 6,
+      { mq: 65, camere: 2, bagni: 1, piano: "3°", ascensore: false, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
+  ];
+  for (const [id, cat, tip, prov, cod, comune, ind, lat, lon, base, minima, giorni, per] of aste) {
+    await db.query(
+      `insert into aste (id_annuncio, categoria, tipologie_pvp, sigla_provincia, cod_comune, comune, indirizzo, lat, lon, prezzo_base,
+         offerta_minima, stato, data_ora_vendita, tribunale, procedura, anno_procedura, numero_lotto)
+       values ($1, $2, array[$3], $4, $5, $6, $7, $8, $9, $10, $11, 'in_corso',
+         (now() at time zone 'Europe/Rome')::date + $12::int + time '10:30', $13, $14, 2024, '1')`,
+      [id, cat, tip, prov, cod, comune, ind, lat, lon, base, minima, giorni, `Tribunale di ${prov === "VT" ? "Viterbo" : prov === "LT" ? "Latina" : "Roma"}`, String(id % 900)],
+    );
+    if (per) {
+      const k = Object.keys(per);
+      await db.query(
+        `insert into caratteristiche (id_annuncio, esito, dati, ${k.join(", ")}) values ($1, 'ok', '{}', ${k.map((_, i) => `$${i + 2}`).join(", ")})`,
+        [id, ...Object.values(per)],
+      );
+    }
+  }
+  await db.exec(`
+    insert into clienti (nome, cognome, email, telefono, tipo, seguito_da, consenso_privacy, note) values
+      ('Mario', 'Rossi', 'mario.rossi@example.com', '333 1112223', 'privato', '${UTENTI[0].id}', now() - interval '20 days', 'Cerca la prima casa a Viterbo, zona centro o Pilastro.'),
+      ('Giulia', 'Bianchi', 'giulia.bianchi@example.com', '347 4445556', 'investitore', '${UTENTI[1].id}', now() - interval '5 days', 'Investe in piccoli tagli a Roma, anche negozi.'),
+      ('Paolo', 'Verdi', null, '06 7778889', 'privato', null, null, 'Contatto telefonico: manca ancora il consenso privacy.');
+    insert into ricerche (cliente_id, nome, province, comuni, categorie, prezzo_max, mq_min, camere_min, escludi_locati, escludi_abusi) values
+      (1, 'Trilocale a Viterbo sotto 120.000 €', null, '{56059}', '{residenziale}', 120000, 70, 2, true, true),
+      (1, 'Casa in provincia di Viterbo', '{VT}', null, '{residenziale}', 130000, null, null, false, false);
+    insert into ricerche (cliente_id, nome, province, categorie, prezzo_min, prezzo_max, ascensore) values
+      (2, 'Roma: appartamenti con ascensore', '{RM}', '{residenziale}', 100000, 300000, true),
+      (2, 'Roma: negozi e uffici', '{RM}', '{commerciale}', null, 250000, null);
+    insert into esecuzioni (inizio, fine, stato) values (now() - interval '3 hours', now() - interval '2 hours 40 minutes', 'ok');
+    select trova_abbinamenti_tutte();
+    -- qualcosa di già valutato e qualcosa di più vecchio dell'ultima notte
+    update abbinamenti set trovato_il = now() - interval '4 days' where id_annuncio in (4700002, 4700006);
+    update abbinamenti set stato = 'proposta', proposta_il = now() - interval '2 days' where ricerca_id = 3 and id_annuncio = 4700006;
+  `);
+}
+
+// ───────────────────────── gettoni di accesso (JWT firmati HS256) ─────────────────────────
+const b64 = (x: string | Buffer) => Buffer.from(x).toString("base64url");
+function firma(dati: Record<string, unknown>): string {
+  const corpo = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify(dati))}`;
+  return `${corpo}.${createHmac("sha256", SEGRETO).update(corpo).digest("base64url")}`;
+}
+function leggi(gettone: string | undefined): { sub: string; role: string; exp: number } | null {
+  const p = (gettone ?? "").split(".");
+  if (p.length !== 3 || createHmac("sha256", SEGRETO).update(`${p[0]}.${p[1]}`).digest("base64url") !== p[2]) return null;
+  const d = JSON.parse(Buffer.from(p[1], "base64url").toString());
+  return d.exp > Date.now() / 1000 ? d : null;
+}
+const rinnovi = new Map<string, string>(); // gettone di rinnovo → id utente
+function sessione(u: (typeof UTENTI)[number]) {
+  const scade = Math.floor(Date.now() / 1000) + 3600;
+  const rinnovo = randomUUID();
+  rinnovi.set(rinnovo, u.id);
+  const user = { id: u.id, aud: "authenticated", role: "authenticated", email: u.email, app_metadata: {}, user_metadata: {},
+    created_at: new Date().toISOString() };
+  return { access_token: firma({ sub: u.id, role: "authenticated", aud: "authenticated", email: u.email, exp: scade }),
+    token_type: "bearer", expires_in: 3600, expires_at: scade, refresh_token: rinnovo, user };
+}
+
+// ───────────────────────── imitazione dell'API dei dati (PostgREST) ─────────────────────────
+class Errore extends Error {
+  constructor(public stato: number, public codice: string, messaggio: string) { super(messaggio); }
+}
+const nome = (x: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(x)) throw new Errore(400, "PGRST100", `nome non valido: ${x}`);
+  return `"${x}"`;
+};
+const OPERATORI: Record<string, string> = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" };
+const RISERVATI = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
+
+/** I filtri dell'indirizzo (`colonna=eq.5`, `colonna=in.(1,2)`, `colonna=is.null`) → condizione SQL. */
+function filtri(q: URLSearchParams, params: unknown[]): string {
+  const cond: string[] = [];
+  for (const [col, v] of q) {
+    if (RISERVATI.has(col)) continue;
+    const punto = v.indexOf(".");
+    const op = v.slice(0, punto), val = v.slice(punto + 1);
+    if (op in OPERATORI) {
+      params.push(val);
+      // uguale / diverso: confronto sul testo; maggiore / minore: sul tipo della colonna
+      cond.push(`${nome(col)}${op === "eq" || op === "neq" ? "::text" : ""} ${OPERATORI[op]} $${params.length}`);
+    } else if (op === "ilike") {
+      params.push(val.replaceAll("*", "%"));
+      cond.push(`${nome(col)} ilike $${params.length}`);
+    } else if (op === "in") {
+      params.push(val.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")));
+      cond.push(`${nome(col)}::text = any($${params.length}::text[])`);
+    } else if (op === "is" && ["null", "true", "false"].includes(val)) {
+      cond.push(`${nome(col)} is ${val}`);
+    } else throw new Errore(400, "PGRST100", `filtro non gestito dal server di prova: ${col}=${v}`);
+  }
+  return cond.length ? ` where ${cond.join(" and ")}` : "";
+}
+
+async function dati(metodo: string, risorsa: string, q: URLSearchParams, corpo: any, richiesta: IncomingMessage) {
+  const funzione = risorsa.startsWith("rpc/");
+  const params: unknown[] = [];
+  let sql: string;
+  const ritorna = String(richiesta.headers.prefer ?? "").includes("return=representation");
+  const colonne = (q.get("select") ?? "*").split(",").map((c) => (c === "*" ? "*" : nome(c.trim()))).join(", ");
+
+  if (funzione) {
+    const f = risorsa.slice(4);
+    const def = (await db.query<{ nomi: string[] | null; tipi: string[] }>(
+      `select proargnames nomi, array(select format_type(t, null) from unnest(proargtypes) t) tipi
+       from pg_proc where proname = $1 and pronamespace = 'public'::regnamespace`, [f])).rows[0];
+    if (!def) throw new Errore(404, "PGRST202", `funzione ${f} inesistente`);
+    const arg = Object.keys(corpo ?? {}).map((k) => {
+      const i = (def.nomi ?? []).indexOf(k);
+      if (i < 0) throw new Errore(404, "PGRST202", `la funzione ${f} non ha il parametro ${k}`);
+      params.push(corpo[k] === null ? null : Array.isArray(corpo[k]) ? `{${corpo[k].join(",")}}` : String(corpo[k]));
+      return `${nome(k)} => $${params.length}::${def.tipi[i]}`;
+    });
+    sql = `select to_json(${nome(f)}(${arg.join(", ")}))::text as j`;
+  } else if (metodo === "GET") {
+    let coda = filtri(q, params);
+    if (q.get("order")) {
+      coda += " order by " + q.get("order")!.split(",").map((o) => {
+        const [c, ...mod] = o.split(".");
+        return `${nome(c)} ${mod.includes("desc") ? "desc" : "asc"} nulls ${mod.includes("nullsfirst") ? "first" : "last"}`;
+      }).join(", ");
+    }
+    if (q.get("limit")) coda += ` limit ${Number(q.get("limit"))}`;
+    sql = `select coalesce(json_agg(t), '[]')::text as j from (select ${colonne} from ${nome(risorsa)}${coda}) t`;
+  } else {
+    let scrittura: string;
+    if (metodo === "POST") {
+      if (Array.isArray(corpo)) throw new Errore(400, "PGRST100", "il server di prova inserisce una riga alla volta");
+      const k = Object.keys(corpo).map(nome).join(", ");
+      params.push(JSON.stringify(corpo));
+      scrittura = `insert into ${nome(risorsa)} (${k}) select ${k} from jsonb_populate_record(null::${nome(risorsa)}, $1::jsonb)`;
+    } else if (metodo === "PATCH") {
+      params.push(JSON.stringify(corpo));
+      const set = Object.keys(corpo).map((k) => `${nome(k)} = (select ${nome(k)} from jsonb_populate_record(null::${nome(risorsa)}, $1::jsonb))`);
+      scrittura = `update ${nome(risorsa)} set ${set.join(", ")}${filtri(q, params)}`;
+    } else if (metodo === "DELETE") {
+      scrittura = `delete from ${nome(risorsa)}${filtri(q, params)}`;
+    } else throw new Errore(405, "PGRST117", "metodo non gestito");
+    sql = `with m as (${scrittura} returning *) select coalesce(json_agg(t), '[]')::text as j from (select ${colonne} from m) t`;
+  }
+
+  // chi sta chiamando: senza gettone valido è la chiave pubblica (anon)
+  const chi = leggi(String(richiesta.headers.authorization ?? "").replace(/^Bearer /, ""));
+  const claims = chi ? { role: "authenticated", sub: chi.sub } : { role: "anon" };
+  let json = "null";
+  await db.transaction(async (tx) => {
+    await tx.exec(`set local role ${claims.role}`);
+    await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    json = (await tx.query<{ j: string }>(sql, params as any[])).rows[0].j ?? "null";
+  });
+  if (!funzione && metodo !== "GET" && !ritorna) return { stato: metodo === "POST" ? 201 : 204, json: "" };
+  // .single() / .maybeSingle(): un oggetto invece di un elenco
+  if (String(richiesta.headers.accept ?? "").includes("vnd.pgrst.object")) {
+    const righe = JSON.parse(json) as unknown[];
+    if (righe.length !== 1) throw new Errore(406, "PGRST116", `attesa una riga, trovate ${righe.length}`);
+    json = JSON.stringify(righe[0]);
+  }
+  return { stato: metodo === "POST" && !funzione ? 201 : 200, json };
+}
+
+// ───────────────────────── server ─────────────────────────
+const TIPI: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg" };
+
+async function corpoJson(r: IncomingMessage): Promise<any> {
+  const pezzi: Buffer[] = [];
+  for await (const p of r) pezzi.push(p as Buffer);
+  const t = Buffer.concat(pezzi).toString("utf8");
+  return t ? JSON.parse(t) : null;
+}
+const rispondi = (res: ServerResponse, stato: number, corpo: unknown, tipo = "application/json") => {
+  res.writeHead(stato, { "content-type": tipo, "cache-control": "no-store" });
+  res.end(typeof corpo === "string" || Buffer.isBuffer(corpo) ? corpo : JSON.stringify(corpo));
+};
+
+createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", `http://localhost:${PORTA}`);
+  const p = url.pathname;
+  try {
+    // accesso
+    if (p === "/auth/v1/token") {
+      const c = await corpoJson(req);
+      const u = url.searchParams.get("grant_type") === "refresh_token"
+        ? UTENTI.find((x) => x.id === rinnovi.get(c?.refresh_token))
+        : UTENTI.find((x) => x.email === String(c?.email).toLowerCase() && x.password === c?.password);
+      if (!u) return rispondi(res, 400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      return rispondi(res, 200, sessione(u));
+    }
+    if (p === "/auth/v1/user") {
+      const chi = leggi(String(req.headers.authorization ?? "").replace(/^Bearer /, ""));
+      const u = UTENTI.find((x) => x.id === chi?.sub);
+      return u ? rispondi(res, 200, sessione(u).user) : rispondi(res, 401, { code: 401, msg: "invalid JWT" });
+    }
+    if (p === "/auth/v1/logout") return rispondi(res, 204, "");
+    // dati
+    if (p.startsWith("/rest/v1/")) {
+      const corpo = ["POST", "PATCH"].includes(req.method!) ? await corpoJson(req) : null;
+      const r = await dati(req.method!, p.slice("/rest/v1/".length), url.searchParams, corpo, req);
+      return rispondi(res, r.stato, r.json);
+    }
+    // impostazioni delle pagine: puntano a questo server
+    if (p === "/gestione/config.js") {
+      return rispondi(res, 200, `window.GESTIONE_CONFIG = { url: location.origin, chiave: ${JSON.stringify(CHIAVE_PUBBLICA)} };`, TIPI[".js"]);
+    }
+    // file del sito
+    let file = normalize(join(SITO, decodeURIComponent(p)));
+    if (!file.startsWith(SITO)) return rispondi(res, 403, "vietato", "text/plain");
+    if (existsSync(file) && statSync(file).isDirectory()) {
+      if (!p.endsWith("/")) { res.writeHead(302, { location: p + "/" }); return res.end(); }
+      file = join(file, "index.html");
+    }
+    if (!existsSync(file)) return rispondi(res, 404, "non trovato", "text/plain");
+    return rispondi(res, 200, readFileSync(file), TIPI[extname(file)] ?? "application/octet-stream");
+  } catch (e: any) {
+    if (e instanceof Errore) return rispondi(res, e.stato, { code: e.codice, message: e.message, details: null, hint: null });
+    // errore del database, nella forma di PostgREST (42501 = permesso negato o regola RLS)
+    const codice = e?.code ?? "XX000";
+    const stato = codice === "42501" ? 403 : codice?.startsWith?.("23") ? 409 : codice?.startsWith?.("P0") || codice?.startsWith?.("22") ? 400 : 500;
+    if (stato === 500) console.error(e);
+    return rispondi(res, stato, { code: codice, message: e?.message ?? String(e), details: e?.detail ?? null, hint: null });
+  }
+}).listen(PORTA, () => {
+  console.log(`Gestione di prova: http://localhost:${PORTA}/gestione/`);
+  console.log(`Utenti di prova (solo qui): vedi UTENTI in scripts/gestione-locale.ts`);
+});

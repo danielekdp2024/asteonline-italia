@@ -10,6 +10,7 @@
  *   npm run raccolta -- --leggi-aste 4632708,4632629 → legge a richiesta le perizie di queste aste
  *   npm run raccolta -- --solo-perizie --fonti-esterne --fonti 500 → prima cerca perizie/foto mancanti su Fallco Aste (500 aste)
  *   npm run raccolta -- --senza-fonti   → non cerca perizie e foto sui siti di pubblicità
+ *   npm run raccolta -- --senza-abbinamenti → non confronta le aste con le ricerche dei clienti
  *
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
@@ -106,6 +107,7 @@ async function main() {
 
   let stato: "ok" | "errore" | "interrotta" = "ok";
   let messaggio: string | undefined;
+  let abbinamenti: number | null = null;
 
   /**
    * Elabora un'asta isolando gli errori: un'asta problematica viene saltata e registrata.
@@ -227,6 +229,22 @@ async function main() {
       console.error(`\n❌ ${messaggio}`);
     }
   } finally {
+    // 5. abbinamenti: le ricerche attive dei clienti contro le aste in corso. Si confrontano TUTTE
+    //    le aste, non solo quelle cambiate stanotte: costa pochi millisecondi per ricerca e coglie
+    //    anche le perizie lette ora e le aste ormai troppo vicine. Si fa anche se il tempo è scaduto.
+    //    Un errore qui non ferma la raccolta né l'aggiornamento del sito: resta nel registro.
+    if (stato === "ok" && !LOCALE && !arg("--senza-abbinamenti")) {
+      try {
+        const a = await repo.trovaAbbinamenti();
+        abbinamenti = a.nuovi;
+        console.log(`\n🤝 Abbinamenti: ${a.ricerche} ricerche attive, ${a.nuovi} aste nuove da valutare`);
+      } catch (err) {
+        const m = `Abbinamenti non riusciti: ${err instanceof Error ? err.message : String(err)}`;
+        console.error(`\n⚠️  ${m}`);
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ⚠️ Abbinamenti\n\n${m}\n`);
+        messaggio = messaggio ? `${messaggio}\n${m}` : m;
+      }
+    }
     if (asteFallite.length) {
       const elenco = `Aste saltate (${asteFallite.length}): ${asteFallite.slice(0, 20).join(" | ")}`;
       messaggio = messaggio ? `${messaggio}\n${elenco}` : elenco;
@@ -249,7 +267,8 @@ async function main() {
   console.log(
     `\n${stato === "ok" ? "✅" : "❌"} Fine esecuzione #${idEsec} (${min} min): nuove ${ctx.conta.nuove}, ` +
       `ricontrollate ${ctx.conta.aggiornate}, variazioni ${ctx.conta.variazioni}, rimosse ${ctx.conta.rimosse}, ` +
-      `file ${ctx.conta.file}, richieste PVP ${statistiche.richieste}, errori ${statistiche.errori}`,
+      `file ${ctx.conta.file}, richieste PVP ${statistiche.richieste}, errori ${statistiche.errori}` +
+      (abbinamenti === null ? "" : `, abbinamenti nuovi ${abbinamenti}`),
   );
   console.table(await repo.contaPerProvincia());
   await conn.chiudi();

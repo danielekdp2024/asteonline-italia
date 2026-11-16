@@ -352,6 +352,18 @@ export class Repo {
     );
   }
 
+  // ───── abbinamenti aste ↔ ricerche dei clienti (migration 0005)
+  /**
+   * Confronta tutte le ricerche attive con le aste in corso. Restituisce quante ricerche ha
+   * guardato e quanti abbinamenti NUOVI ha trovato (quelli già presenti non si contano).
+   */
+  async trovaAbbinamenti(): Promise<{ ricerche: number; nuovi: number }> {
+    const r = await this.q<{ ricerche: number; nuovi: number }>(
+      "select count(*)::int ricerche, coalesce(sum(trova_abbinamenti(id)), 0)::int nuovi from ricerche where attiva",
+    );
+    return { ricerche: Number(r[0].ricerche), nuovi: Number(r[0].nuovi) };
+  }
+
   // ───── esecuzioni
   /** Un'altra esecuzione è in corso? (avviata da meno di `ore` ore e non chiusa) */
   async esecuzioneInCorso(ore = 16): Promise<{ id: number; inizio: Date } | null> {

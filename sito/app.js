@@ -75,7 +75,7 @@
         return pb - pa || a.data.localeCompare(b.data);
       }).slice(0, 3);
       $('occ-carte').innerHTML = scelte.length ? scelte.map(card).join('') :
-        '<div class="vuoto box"><h3>Nessuna occasione in questa provincia, per ora</h3><p class="muted">Salva la ricerca e ti scriviamo quando esce un\'asta adatta.</p><div class="btn-row"><a class="btn btn--secondary" href="#salva">Salva la ricerca</a></div></div>';
+        '<div class="vuoto box"><h3>Nessuna occasione in questa provincia, per ora</h3><p class="muted">Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p><div class="btn-row"><a class="btn btn--secondary" href="#consulenza">Richiedi consulenza</a></div></div>';
     }).catch(function(){ $('occ-carte').innerHTML = '<p class="muted">Le aste non sono disponibili in questo momento. Riprova tra poco.</p>'; });
   }
   fProv.addEventListener('change', occasioni);
@@ -294,7 +294,6 @@
     $('sc-giorni').textContent = giorniA(a.data);
     var agg = new Date(d.aggiornato);
     $('sc-agg').textContent = 'Dati aggiornati il ' + agg.toLocaleDateString('it-IT') + ' alle ' + agg.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + ' dal PVP';
-    segui.setAttribute('aria-pressed', 'false'); segui.textContent = 'Segui questa asta';
     applica();
   }
   function erroreDati(){
@@ -314,6 +313,8 @@
   function vista(){
     var h = decodeURIComponent(location.hash.replace(/^#/, ''));
     // vecchi link: #confronto e #asta/{id}/confronto diventano …/consulenza
+    // vecchio link #salva (modulo «salva la ricerca», tolto il 16/11/2026): porta alla consulenza
+    if (h === 'salva') { h = 'consulenza'; history.replaceState(null, '', '#consulenza'); }
     if (/(^|\/)confronto$/.test(h)) { h = h.replace(/confronto$/, 'consulenza'); history.replaceState(null, '', '#' + h); }
     var m = h.match(/^asta\/(\d+)(\/consulenza)?$/);
     if (m) return scheda(m[1], !!m[2]);
@@ -325,7 +326,6 @@
     }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';
     mostra('home');
-    if (h === 'salva') { $('salva').scrollIntoView(); return; }
     var el = h && h !== 'home' && h !== 'scheda' ? $(h) : null;
     if (el) el.scrollIntoView(); else window.scrollTo(0, 0);
   }
@@ -402,14 +402,7 @@
   window.addEventListener('hashchange', vista);
   vista();
 
-  var segui = $('segui');
-  segui.addEventListener('click', function(){
-    var on = segui.getAttribute('aria-pressed') !== 'true';
-    segui.setAttribute('aria-pressed', on ? 'true' : 'false');
-    segui.textContent = on ? 'Stai seguendo questa asta' : 'Segui questa asta';
-  });
-
-  // ───────────── moduli di contatto (la consulenza va a richiesta.php; «salva la ricerca» è ancora in prova) ─────────────
+  // ───────────── moduli di contatto (la consulenza va a richiesta.php) ─────────────
   function errore(campo, testo){
     var box = $(campo.getAttribute('aria-describedby'));
     if (testo) { campo.setAttribute('aria-invalid', 'true'); box.textContent = testo; box.hidden = false; }
@@ -418,18 +411,6 @@
   }
   function stato(form, testo){ form.querySelector('[data-form-status]').textContent = testo; }
   function primoErrore(lista){ var f = lista.filter(Boolean)[0]; if (f) f.focus(); }
-
-  var fs = $('form-salva');
-  fs.addEventListener('submit', function(e){
-    e.preventDefault();
-    var mail = $('s-mail'), gruppo = $('s-scelte');
-    var okMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.value.trim());
-    var okScelte = ['s-nuove','s-ribassi','s-scadenze'].some(function(id){ return $(id).checked; });
-    var e1 = errore(mail, okMail ? '' : 'Scrivi un indirizzo email completo, con la @.');
-    var e2 = errore(gruppo, okScelte ? '' : 'Scegli almeno un tipo di avviso.');
-    if (e1 || e2) { stato(fs, (e1 && e2 ? 'Due campi' : 'Un campo') + ' da correggere.'); primoErrore([e1 && mail, e2 && $('s-nuove')]); return; }
-    stato(fs, 'Versione di prova: la ricerca non viene ancora salvata e non ricevi email.');
-  });
 
   var fc = $('consulenza');
   fc.addEventListener('submit', function(e){

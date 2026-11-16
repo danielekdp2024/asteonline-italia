@@ -160,7 +160,7 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 3. Area **gestione**: clienti, ricerche, aste compatibili, proponi/scarta. → Utilizzabile da subito.
 4. Bozze email con pulsante "Copia" (invio dall'app più avanti, vedi decisione 3).
 5. Area **clienti** con accesso via email e RLS; prova con un cliente di test.
-6. Informativa privacy per i clienti (dati personali e preferenze di investimento: titolare Alfa Capital).
+6. Informativa privacy per i clienti (dati personali e preferenze di investimento: titolare **Casa Enza S.r.l.**, la società che detiene il marchio e l'attività di AsteOnlineItalia.it — corretto il 16/11/2026, prima era indicata Alfa Capital).
 
 ---
 
@@ -180,3 +180,22 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 5. **Documenti**: nella prima versione il cliente **non apre i PDF da Drive**: vede i dati
    oggettivi e il link al PVP, dove la perizia è pubblica. Il passaggio per servire i PDF privati
    solo agli utenti autorizzati si valuta quando l'area clienti sarà in uso.
+
+---
+
+## 7. Decisioni del 16/11/2026 (cambiano le sezioni 1, 4 e 5)
+
+1. **Niente "Salva la mia ricerca"**: il sito non promette di scrivere a nessuno. Chi vuole
+   saperne di più chiede una consulenza; **ogni punto di dubbio porta a "Richiedi consulenza"**.
+   Fatto sul sito il 16/11 (tolti il modulo, il pulsante "Segui questa asta" e le frasi sugli
+   avvisi via email).
+2. **Ribassi e aste in scadenza** non sono avvisi liberi: entrano in un servizio per **aste
+   seguite**, cioè la possibilità di chiedere il monitoraggio di una zona o di una singola asta.
+   Da progettare (database, gestione, poi front-end).
+3. **Registrazione automatica**: il cliente si registra da solo con dati anagrafici, email e
+   telefono, per accedere alla richiesta di consulenza o ai servizi per gli utenti registrati.
+   Sostituisce "il cliente lo crea lo staff" (sezioni 1 e 4) e anticipa parte del passo 5
+   (accesso e regole RLS per i clienti). Da progettare prima di pubblicare la gestione: le
+   registrazioni su Supabase **non** vanno più disattivate.
+4. **Privacy**: nome, contatti e preferenze di investimento sono dati personali; servono
+   l'informativa per i clienti e l'aggiornamento della privacy del sito. **Titolare: Casa Enza S.r.l.**

@@ -230,20 +230,28 @@ export class Repo {
    */
   async asteDaFonteEsterna(sito: string, dominio: string, limite: number) {
     const r = await this.q<{ id_annuncio: string; url: string; manca_perizia: boolean; mancano_foto: boolean; sigla_provincia: string | null }>(
-      `select a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia,
-              not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA}) manca_perizia,
-              not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) mancano_foto
-       from aste a
-       cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) s
-       left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = $1
-       where a.dettaglio_completo and a.stato <> 'rimossa'
-         and a.categoria not in ('beni_mobili', 'crediti_societa')
-         and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
-         and s->>'link' ilike '%' || $2 || '%' and coalesce(s->>'urlInserizione', '') <> ''
-         and (f.id_annuncio is null or (f.esito <> 'trovata' and f.controllato_il < now() - interval '7 days'))
-         and (not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA})
-              or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null))
-       order by 4 desc, a.data_ora_vendita  -- prima le aste senza perizia, poi quelle senza foto
+      `select id_annuncio, url, sigla_provincia, manca_perizia, mancano_foto from (
+         -- distinct on: se il PVP elenca lo stesso sito due volte, l'asta va visitata una volta sola (primo link)
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia,
+                not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA}) manca_perizia,
+                not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) mancano_foto,
+                a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = $1
+         where a.dettaglio_completo and a.stato <> 'rimossa'
+           and a.categoria not in ('beni_mobili', 'crediti_societa')
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+           and s->>'link' ilike '%' || $2 || '%' and coalesce(s->>'urlInserizione', '') <> ''
+           -- si riprova dopo 7 giorni se non si è trovato nulla o se manca ancora la perizia (le sole foto mancanti dopo 'trovata' non bastano)
+           and (f.id_annuncio is null or (f.controllato_il < now() - interval '7 days'
+                and (f.esito <> 'trovata'
+                     or not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA}))))
+           and (not exists (select 1 from allegati where id_annuncio = a.id_annuncio and drive_file_id is not null and ${E_PERIZIA})
+                or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null))
+         order by a.id_annuncio, e.n
+       ) x
+       order by manca_perizia desc, data_ora_vendita  -- prima le aste senza perizia, poi quelle senza foto
        limit $3`,
       [sito, dominio, limite],
     );

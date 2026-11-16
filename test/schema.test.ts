@@ -253,4 +253,47 @@ describe("perizie e foto dai siti di pubblicità", () => {
     await db.query("update fonti_esterne set controllato_il = now() - interval '8 days'");
     expect((await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).map((a) => a.id)).toEqual([4657704]);
   });
+
+  it("un'asta con il sito Fallco elencato due volte si visita una volta sola", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("delete from fonti_esterne where id_annuncio = 4657704");
+    await db.query("delete from allegati where id_annuncio = 4657704 and drive_file_id is not null");
+    await db.query("delete from immagini where id_annuncio = 4657704");
+    const siti = [
+      { link: "https://www.fallcoaste.it", urlInserizione: "https://www.fallcoaste.it/vendita/casa-1.html" },
+      { link: "https://www.astegiudiziarie.it", urlInserizione: "https://www.astegiudiziarie.it/x" },
+      { link: "https://www.fallcoaste.it", urlInserizione: "https://www.fallcoaste.it/vendita/casa-1-bis.html" },
+    ];
+    await db.query("update aste set raw_dettaglio = $1::jsonb, data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704", [JSON.stringify({ siti })]);
+    const da = await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10);
+    expect(da.map((a) => [a.id, a.url])).toEqual([[4657704, "https://www.fallcoaste.it/vendita/casa-1.html"]]);
+    // il limite vale dopo aver tolto i doppioni
+    expect((await repo.asteDaFonteEsterna("fallco", "fallcoaste", 1)).map((a) => a.id)).toEqual([4657704]);
+  });
+
+  it("dopo 'trovata' si riprova solo se manca ancora la perizia, non per le sole foto", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("delete from fonti_esterne where id_annuncio = 4657704");
+    await db.query("delete from allegati where id_annuncio = 4657704 and drive_file_id is not null");
+    await db.query("delete from immagini where id_annuncio = 4657704");
+    const siti = [{ link: "https://www.fallcoaste.it", urlInserizione: "https://www.fallcoaste.it/vendita/casa-1.html" }];
+    await db.query("update aste set raw_dettaglio = $1::jsonb, data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704", [JSON.stringify({ siti })]);
+
+    // trovate solo foto, perizia ancora assente: si riprova dopo 7 giorni
+    await repo.salvaImmagineEsterna(4657704, 1, "https://cdn/f.jpg", "df1", "l", "fallco");
+    await repo.segnaFonteEsterna({ id_annuncio: 4657704, sito: "fallco", url: "u", esito: "trovata", perizie: 0, foto: 1 });
+    expect(await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).toEqual([]);
+    await db.query("update fonti_esterne set controllato_il = now() - interval '8 days' where id_annuncio = 4657704");
+    expect((await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).map((a) => [a.id, a.manca_perizia, a.mancano_foto])).toEqual([[4657704, true, false]]);
+
+    // trovata la perizia ma non le foto: mai più, nemmeno dopo 7 giorni
+    await db.query("delete from immagini where id_annuncio = 4657704");
+    await repo.salvaAllegatoEsterno({ id_allegato: -1809929717705, id_annuncio: 4657704, tipo: "PERIZ", nome_file: "PERIZIA.pdf", url: "https://cdn/y.pdf", fonte: "fallco", drive_file_id: "d2", drive_link: "l", sha256: "s", dimensione: 10 });
+    await repo.segnaFonteEsterna({ id_annuncio: 4657704, sito: "fallco", url: "u", esito: "trovata", perizie: 1, foto: 0 });
+    await db.query("update fonti_esterne set controllato_il = now() - interval '8 days' where id_annuncio = 4657704");
+    expect(await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10)).toEqual([]);
+    await db.query("delete from allegati where id_allegato = -1809929717705");
+  });
 });

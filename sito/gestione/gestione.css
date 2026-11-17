@@ -1,0 +1,153 @@
+/* AsteOnline Italia — area gestione (staff). Stessa palette "Ardesia" e stessi font del sito. */
+:root{
+  --blu:#0C2A52; --graf:#20262E; --bianco:#FFFFFF; --perla:#ECEEF1; --rosso:#C73A22; --bordi:#D9DDE3; --muted:#44546B;
+  --ok-bg:#E3F2E8; --ok:#1D5B33; --ko-bg:#FBE5E0; --ko:#8A2A1C; --wa-bg:#FFF1D6; --wa:#6B4A0B;
+  --f-display:"Space Grotesk","Segoe UI",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:8px; --r-lg:12px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--perla);color:var(--blu);font:16px/1.5 var(--f-body);-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--f-display);font-weight:500;letter-spacing:-0.02em;margin:0;line-height:1.2}
+h1{font-size:28px} h2{font-size:21px} h3{font-size:17px;letter-spacing:-0.01em}
+p{margin:0}
+a{color:var(--rosso)}
+:focus-visible{outline:2px solid var(--rosso);outline-offset:2px}
+.muted{color:var(--muted)}
+.piccolo{font-size:14px}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* intestazione */
+.barra{background:var(--graf);color:#fff}
+.barra .dentro{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap;min-height:56px;padding-block:8px}
+.barra .marchio{font:500 17px var(--f-display);color:#fff;text-decoration:none;margin-right:auto}
+.barra .marchio span{color:#CDD3DC;font-weight:400}
+.barra nav{display:flex;gap:4px}
+.barra nav a{color:#fff;text-decoration:none;padding:8px 12px;border-radius:var(--r);font-weight:500;font-size:15px}
+.barra nav a[aria-current="page"]{background:rgba(255,255,255,.14)}
+.barra nav a:hover{background:rgba(255,255,255,.08)}
+.barra :focus-visible{outline-color:#fff}
+.barra .chi{font-size:14px;color:#CDD3DC}
+.dentro{width:min(100% - 32px, 1120px);margin-inline:auto}
+main{padding:32px 0 64px}
+.testata{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.testata p{margin-top:4px}
+.briciole{font-size:14px;margin-bottom:8px}
+
+/* pulsanti */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:var(--r);
+  font:500 15px/1.2 var(--f-body);text-decoration:none;cursor:pointer;border:1px solid var(--bordi);background:#fff;color:var(--blu)}
+.btn:hover{border-color:#B8BFCA}
+.btn--primario{background:var(--rosso);border-color:var(--rosso);color:#fff}
+.btn--primario:hover{background:#B0321D;border-color:#B0321D}
+.btn--piano{border-color:transparent;background:transparent;color:var(--blu);text-decoration:underline;text-underline-offset:3px;padding:0 8px}
+.btn--barra{background:transparent;color:#fff;border-color:rgba(255,255,255,.3);min-height:36px}
+.btn[disabled]{opacity:.55;cursor:default}
+.azioni{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* card e moduli */
+.card{background:#fff;border:1px solid var(--bordi);border-radius:var(--r-lg);padding:24px}
+.card + .card{margin-top:16px}
+.card > h2{margin-bottom:16px}
+.campi{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.campo{grid-column:span 6;display:flex;flex-direction:column;gap:6px;min-width:0}
+.campo.c3{grid-column:span 3} .campo.c4{grid-column:span 4} .campo.c12{grid-column:1 / -1}
+@media (max-width:719px){ .campo,.campo.c3,.campo.c4{grid-column:1 / -1} .campo.c3{grid-column:span 6} }
+label,.etichetta{font-weight:500;font-size:14px}
+.aiuto{font-size:13px;color:var(--muted)}
+input[type=text],input[type=email],input[type=tel],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{
+  width:100%;min-height:40px;padding:8px 12px;border:1px solid #B8BFCA;border-radius:var(--r);background:#fff;color:var(--blu);font:16px/1.4 var(--f-body)}
+textarea{min-height:96px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0;border-color:var(--rosso)}
+input[aria-invalid=true]{border-color:var(--ko)}
+.errore-campo{font-size:13px;color:var(--ko)}
+.spunta{display:flex;align-items:flex-start;gap:8px;font-weight:400;font-size:15px;cursor:pointer}
+.spunta input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--rosso);flex:0 0 auto}
+.spunte{display:flex;flex-wrap:wrap;gap:8px 20px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+fieldset + fieldset{margin-top:24px;padding-top:24px;border-top:1px solid var(--bordi)}
+legend{font:500 17px var(--f-display);padding:0;margin-bottom:12px}
+
+/* messaggi */
+.avviso{padding:12px 16px;border-radius:var(--r);font-size:15px;margin-bottom:16px}
+.avviso--ko{background:var(--ko-bg);color:var(--ko)}
+.avviso--ok{background:var(--ok-bg);color:var(--ok)}
+.avviso--wa{background:var(--wa-bg);color:var(--wa)}
+#messaggi{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;display:flex;flex-direction:column;gap:8px;width:min(100% - 32px, 480px)}
+#messaggi .avviso{margin:0;box-shadow:0 6px 24px rgba(12,42,82,.18)}
+.vuoto{padding:32px 24px;text-align:center;color:var(--muted)}
+.vuoto .btn{margin-top:16px}
+
+/* etichette di stato */
+.tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:13px;font-weight:500;background:var(--perla);color:var(--blu);white-space:nowrap}
+.tag--ok{background:var(--ok-bg);color:var(--ok)} .tag--wa{background:var(--wa-bg);color:var(--wa)} .tag--ko{background:var(--ko-bg);color:var(--ko)}
+.tag--pieno{background:var(--rosso);color:#fff}
+
+/* accesso */
+.accesso{max-width:420px;margin:48px auto 0}
+.accesso form{display:flex;flex-direction:column;gap:16px;margin-top:16px}
+
+/* tabella clienti */
+.tabella{width:100%;border-collapse:collapse}
+.tabella th{text-align:left;font-size:13px;font-weight:500;color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--bordi)}
+.tabella td{padding:12px;border-bottom:1px solid var(--bordi);vertical-align:top}
+.tabella tr:last-child td{border-bottom:0}
+.tabella td.n,.tabella th.n{text-align:right}
+.tabella a.nome{font-weight:500;color:var(--blu)}
+.scorri{overflow-x:auto}
+@media (max-width:719px){ .tabella .largo{display:none} }
+
+/* ricerche e aste */
+.ricerca{background:#fff;border:1px solid var(--bordi);border-radius:var(--r-lg);margin-top:16px}
+.ricerca > header{padding:20px 24px;display:flex;gap:12px 24px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.ricerca > header h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ricerca .criteri{margin-top:6px;font-size:14px;color:var(--muted);max-width:70ch}
+.ricerca.spenta > header h3{color:var(--muted)}
+.schede{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--bordi);overflow-x:auto}
+.schede button{appearance:none;border:0;background:none;padding:10px 12px;font:500 15px var(--f-body);color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+.schede button[aria-selected=true]{color:var(--blu);border-bottom-color:var(--rosso)}
+.elenco{padding:8px 24px 16px}
+.gruppo{font:500 14px var(--f-body);color:var(--muted);margin:16px 0 4px;display:flex;gap:8px;align-items:center}
+.asta{display:grid;grid-template-columns:minmax(0,1fr) 250px auto;gap:8px 24px;padding:14px 0;border-bottom:1px solid var(--bordi);align-items:start}
+.asta:last-child{border-bottom:0}
+.asta .titolo{font-weight:500}
+.asta .fatti{font-size:14px;color:var(--muted);margin-top:2px}
+.asta .verifiche{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.asta .prezzi{font-size:14px;display:grid;grid-template-columns:auto auto;gap:2px 12px;justify-content:start}
+.asta .prezzi dt{color:var(--muted);white-space:nowrap} .asta .prezzi dd{margin:0;text-align:right}
+.asta .prezzi .forte{font-weight:500;color:var(--blu)}
+.asta .azioni{justify-content:flex-end;min-width:176px}
+.asta .scarto{grid-column:1 / -1;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;background:var(--perla);padding:12px;border-radius:var(--r)}
+.asta .scarto .campo{flex:1 1 260px}
+.asta .nota{grid-column:1 / -1;font-size:14px;color:var(--muted)}
+@media (max-width:899px){ .asta{grid-template-columns:minmax(0,1fr)} .asta .azioni{justify-content:flex-start} }
+
+/* cruscotto */
+.numeri{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.numeri .card{flex:1 1 180px;margin:0;padding:16px 20px}
+.numeri b{display:block;font:500 28px var(--f-display)}
+.cliente-gruppo{margin-top:16px;background:#fff;border:1px solid var(--bordi);border-radius:var(--r-lg)}
+.cliente-gruppo > header{padding:16px 24px;border-bottom:1px solid var(--bordi);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.cliente-gruppo > header a{color:var(--blu)}
+
+/* finestra della ricerca */
+dialog{border:0;border-radius:var(--r-lg);padding:0;width:min(100% - 24px, 760px);max-height:calc(100dvh - 24px);color:var(--blu)}
+dialog::backdrop{background:rgba(32,38,46,.55)}
+dialog form{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}
+dialog header,dialog footer{padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex:0 0 auto}
+dialog header{border-bottom:1px solid var(--bordi)} dialog footer{border-top:1px solid var(--bordi);justify-content:flex-end}
+dialog .corpo{padding:24px;overflow:auto}
+
+/* scelta multipla (province, comuni) */
+.scelta{position:relative}
+.scelta .scelti{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.scelta .scelti:empty{display:none}
+.scelta .scelti button{appearance:none;border:1px solid var(--bordi);background:var(--perla);border-radius:999px;padding:4px 10px;font:500 14px var(--f-body);color:var(--blu);cursor:pointer}
+.scelta .proposte{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:#fff;border:1px solid var(--bordi);border-radius:var(--r);box-shadow:0 8px 24px rgba(12,42,82,.14);max-height:220px;overflow:auto}
+.scelta .proposte button{appearance:none;display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;font:15px var(--f-body);color:var(--blu);cursor:pointer}
+.scelta .proposte button:hover,.scelta .proposte button:focus-visible{background:var(--perla)}
+
+@media (prefers-reduced-motion:no-preference){ .btn,.schede button{transition:background-color .12s,border-color .12s,color .12s} }

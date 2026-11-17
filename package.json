@@ -17,7 +17,8 @@
     "typecheck": "tsc --noEmit",
     "drive:prova": "tsx scripts/prova-drive.ts",
     "db:migra": "tsx scripts/migra.ts",
-    "sito:esporta": "tsx src/sito/esporta.ts"
+    "sito:esporta": "tsx src/sito/esporta.ts",
+    "gestione:locale": "tsx scripts/gestione-locale.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

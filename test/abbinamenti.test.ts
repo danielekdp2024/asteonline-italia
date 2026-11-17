@@ -5,14 +5,14 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 let db: PGlite;
 const q = async <T = any>(sql: string, params?: unknown[]) => (await db.query<T>(sql, params as any[])).rows;
 
 beforeAll(async () => {
   db = new PGlite();
-  // ruoli e utenti di Supabase assenti in PGlite
-  await db.exec("create role anon; create role authenticated; create schema auth; create table auth.users (id uuid primary key);");
+  await db.exec(SUPABASE_FINTO); // ruoli e utenti di Supabase, assenti in PGlite
   for (const f of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()) {
     await db.exec(readFileSync(`supabase/migrations/${f}`, "utf8"));
   }
@@ -336,9 +336,13 @@ describe("pulizia e sicurezza", () => {
     expect(await q("select 1 from abbinamenti where ricerca_id = $1", [r])).toEqual([]);
   });
 
-  it("RLS accesa e nessuna regola: con la chiave pubblica non si legge nulla", async () => {
+  // Dalla 0006 lo staff ha le sue regole (test/gestione.test.ts): qui resta il controllo che
+  // nessuna regola valga per la chiave pubblica senza accesso.
+  it("RLS accesa e nessuna regola per la chiave pubblica: senza accesso non si legge nulla", async () => {
     const t = await q(
-      `select c.relname, c.relrowsecurity, (select count(*)::int from pg_policy p where p.polrelid = c.oid) regole
+      `select c.relname, c.relrowsecurity,
+              (select count(*)::int from pg_policy p where p.polrelid = c.oid
+                and (0 = any(p.polroles) or (select oid from pg_roles where rolname = 'anon') = any(p.polroles))) regole
        from pg_class c where c.relname in ('profili', 'clienti', 'ricerche', 'abbinamenti', 'email_clienti') order by 1`,
     );
     expect(t).toHaveLength(5);

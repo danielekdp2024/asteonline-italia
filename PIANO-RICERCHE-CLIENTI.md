@@ -157,7 +157,7 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 1. Migrazione `0005_clienti.sql` (le 0003 e 0004 esistono già) + normalizzazione del piano +
    funzione di abbinamento + test su Postgres in memoria (come gli altri test del progetto).
 2. Fase "Abbinamenti" nel motore notturno. *(Fatto il 16/11: confronta tutte le aste in corso, non solo quelle cambiate nella notte — stesso costo, e coglie anche le perizie appena lette.)*
-3. Area **gestione**: clienti, ricerche, aste compatibili, proponi/scarta. → Utilizzabile da subito.
+3. Area **gestione**: clienti, ricerche, aste compatibili, proponi/scarta. → Utilizzabile da subito. *(Costruita il 16/11 sul branch `fase2/gestione`: pagine in `sito/gestione/`, migrazione `0006_gestione_staff.sql` con le regole per lo staff, prova in locale con `npm run gestione:locale`. Per usarla davvero restano: applicare la 0006 a Supabase, creare gli utenti staff, compilare `sito/gestione/config.js`, aggiungere `gestione` ai file pubblicati — in quest'ordine: la 0006 prima di pubblicare.)*
 4. Bozze email con pulsante "Copia" (invio dall'app più avanti, vedi decisione 3).
 5. Area **clienti** con accesso via email e RLS; prova con un cliente di test.
 6. Informativa privacy per i clienti (dati personali e preferenze di investimento: titolare **Casa Enza S.r.l.**, la società che detiene il marchio e l'attività di AsteOnlineItalia.it — corretto il 16/11/2026, prima era indicata Alfa Capital).

@@ -32,7 +32,7 @@
   1. Tipo: servizio (page-type service, site-kind other). Si vende: ricerca di aste immobiliari giudiziarie e accompagnamento in asta. Azione principale: "Richiedi consulenza" (la prima consulenza è sempre gratuita).
   2. Palette Ardesia e font Space Grotesk + Inter tenuti per scelta del cliente (nessun deal.mjs); logo invariato.
      Hero: ricerca in primo piano, testo a sinistra (6 colonne) e strumento di ricerca a destra (6 colonne), linea di divisione 6/6.
-     Ritmo: fasce Giorno/Notte dell'HANDOFF. Pulsanti: solid (rosso pieno + contorno). Chiusura: salva la ricerca + richiedi consulenza, piè di pagina in una fascia propria perla (Giorno) / blu (Notte), come da HANDOFF.
+     Ritmo: fasce Giorno/Notte dell'HANDOFF. Pulsanti: solid (rosso pieno + contorno). Chiusura: richiedi consulenza (dal 16/11/2026 niente «salva la ricerca»: ogni dubbio porta alla consulenza), piè di pagina in una fascia propria perla (Giorno) / blu (Notte), come da HANDOFF.
      Moment (moments.mjs): pinned-chapters in "Come funziona" (i tre passi accanto allo strumento vero) e word-highlight nella frase del Metodo.
   Sezioni: hero 1 · occasioni 1 · come 2 (pinned-chapters) · metodo 1 · chi 1 · libro 1 · faq 1 · chiusura 1.
 -->
@@ -263,7 +263,7 @@
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
-        <li><h3>Cosa è gratuito?</h3><p>La ricerca, le schede delle aste e gli avvisi via email sono gratuiti. Anche la prima consulenza con noi su un'asta è sempre gratuita.</p></li>
+        <li><h3>Cosa è gratuito?</h3><p>La ricerca e le schede delle aste sono gratuite. Anche la prima consulenza con noi su un'asta è sempre gratuita.</p></li>
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali. L'accompagnamento si svolge a distanza.</p></li>
@@ -294,8 +294,8 @@
       <div class="ris-altre"><button class="btn btn--secondary" type="button" id="ris-altre" hidden>Mostra altre aste</button></div>
       <div class="vuoto box" id="ris-vuoto" hidden>
         <h2>Nessuna asta con questi criteri</h2>
-        <p class="muted">Prova ad allargare la zona o ad alzare l'offerta minima. Oppure lascia a noi la ricerca: ti scriviamo quando esce un'asta adatta.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="#salva">Salva la ricerca</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div>
+        <p class="muted">Prova ad allargare la zona o ad alzare l'offerta minima. Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div>
       </div>
     </div>
   </section>
@@ -355,8 +355,6 @@
             <div><span class="m">Offerta minima</span><br><strong id="sc-off">€ –</strong><br><span class="m" id="sc-base"></span><br><span class="m" id="sc-stima" hidden></span></div>
             <div class="data-box"><div><span class="m">Data vendita</span><br><b id="sc-data"></b></div><div class="giorni"><b id="sc-giorni"></b>giorni</div></div>
             <a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a>
-            <button class="btn btn--secondary segui" type="button" id="segui" aria-pressed="false">Segui questa asta</button>
-            <p class="m" style="text-align:center">Ti avvisiamo via email se l'asta viene ribassata, rinviata o aggiudicata.</p>
           </div>
           <form class="modulo" id="consulenza" data-day="graf" data-night="graf" novalidate aria-labelledby="h-modulo">
             <h2 id="h-modulo">Richiedi consulenza su questa asta</h2>
@@ -377,31 +375,13 @@
   </section>
 </main>
 
-<footer class="closing" id="salva" aria-labelledby="h-salva">
+<footer class="closing" id="chiusura" aria-labelledby="h-chiusura">
   <div class="fascia-chiusura" data-day="graf" data-night="graf">
   <div class="wrap">
     <div class="chiusura">
-      <div class="chiusura-salva">
-        <h2 id="h-salva">Non hai trovato quello che cerchi?</h2>
-        <p class="muted">Salva la tua ricerca: ti scriviamo quando esce un'asta adatta.</p>
-        <form class="salva-form" id="form-salva" novalidate>
-          <div class="riga">
-            <div class="campo"><label for="s-mail">La tua email</label><input id="s-mail" type="email" autocomplete="email" aria-describedby="s-mail-err"><p class="field__error" id="s-mail-err" hidden></p></div>
-            <button class="btn btn--secondary" type="submit">Salva la mia ricerca</button>
-          </div>
-          <fieldset class="scelte" id="s-scelte" aria-describedby="s-scelte-err">
-            <legend>Avvisami per</legend>
-            <label><input type="checkbox" id="s-nuove" checked> Nuove aste</label>
-            <label><input type="checkbox" id="s-ribassi" checked> Ribassi</label>
-            <label><input type="checkbox" id="s-scadenze"> Aste in scadenza</label>
-          </fieldset>
-          <p class="field__error" id="s-scelte-err" hidden></p>
-          <p class="form__status" role="status" data-form-status></p>
-        </form>
-      </div>
       <div class="chiusura-consulenza">
-        <h3>Preferisci parlarne?</h3>
-        <p class="muted measure">La prima consulenza è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
+        <h2 id="h-chiusura">Non hai trovato quello che cerchi?</h2>
+        <p class="muted measure">Hai un dubbio su un'asta o non sai da dove partire? Richiedi consulenza: la prima è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
         <a class="btn btn--primary" id="btn-consulenza-home" href="#consulenza">Richiedi consulenza<svg class="m-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
         <div id="consulenza-home"></div>
       </div>

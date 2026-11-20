@@ -1,5 +1,7 @@
 # Handoff: landing page AsteOnline Italia
 
+> **Aggiornamento 16/11/2026:** "Salva la ricerca" e "Segui questa asta" sono stati tolti dal sito (il sito non promette avvisi via email). Ogni punto di dubbio porta a "Richiedi consulenza". Ribassi e scadenze torneranno come servizio "aste seguite" per utenti registrati (vedi `PIANO-RICERCHE-CLIENTI.md`, sezione 7). Le parti qui sotto che citano "Salva" e "Segui" sono superate.
+
 Data: 14 novembre 2026
 Da: chat di progettazione (Claude) → a: Claude Code
 Committente: Daniele D'Aversa. Lingua di lavoro: **solo italiano**, in chat e nel sito.

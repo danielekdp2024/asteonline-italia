@@ -171,6 +171,30 @@ describe("ognuno vede solo le proprie cose", () => {
   });
 });
 
+describe("viste per lo staff", () => {
+  const GESTIONE = ["gestione_richieste", "gestione_analisi", "gestione_mandati"];
+  it("lo staff vede richieste, analisi e mandati con il cliente accanto", async () => {
+    expect(await come("staff", "select tipo, cliente_nome, cliente_telefono, nota_staff from gestione_richieste"))
+      .toEqual([{ tipo: "consulenza", cliente_nome: "Anna", cliente_telefono: "3332222222", nota_staff: "richiamare lunedì" }]);
+    expect(await come("staff", "select stato, cliente_nome, comune, perizia_letta from gestione_analisi"))
+      .toEqual([{ stato: "in_revisione", cliente_nome: "Anna", comune: "Viterbo", perizia_letta: false }]);
+    expect(await come("staff", "select stato, cliente_nome, acconto from gestione_mandati"))
+      .toEqual([{ stato: "firmato", cliente_nome: "Mario", acconto: "500.00" }]);
+  });
+
+  it("lo staff rende pronta un'analisi e il cliente la legge", async () => {
+    const r = await come("staff", "update analisi_perizie set stato = 'pronta', difformita = 'Veranda non autorizzata (pag. 12)', pronta_il = now() where id_annuncio = 5 returning stato");
+    expect(r).toEqual([{ stato: "pronta" }]);
+  });
+
+  it("clienti e chi non ha fatto l'accesso non vedono le viste dello staff", async () => {
+    for (const v of GESTIONE) {
+      expect(await come("anna", `select * from ${v}`)).toEqual([]);
+      await errore("anon", `select * from ${v}`);
+    }
+  });
+});
+
 describe("richieste di contatto e consulenza", () => {
   it("il cliente registrato la invia e la rivede", async () => {
     const r = await come("mario", "select invia_richiesta('consulenza', 4, '  Vorrei capire le difformità  ')",

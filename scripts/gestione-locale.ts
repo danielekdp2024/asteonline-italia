@@ -109,6 +109,10 @@ async function datiFinti() {
     -- il cliente di prova ha già l'accesso: è Mario Rossi
     update clienti set utente_id = '${UTENTI[2].id}', email = '${UTENTI[2].email}' where id = 1;
     insert into mandati (cliente_id, stato, firmato_il) values (2, 'firmato', current_date - 3);
+    insert into richieste (cliente_id, tipo, id_annuncio, messaggio, creato_il) values
+      (1, 'consulenza', 4700002, 'Vorrei capire quanto costa sanare le difformità.', now() - interval '5 hours'),
+      (2, 'contatto', null, null, now() - interval '2 days');
+    insert into analisi_perizie (cliente_id, id_annuncio, richiesta_il) values (1, 4700002, now() - interval '5 hours');
     insert into esecuzioni (inizio, fine, stato) values (now() - interval '3 hours', now() - interval '2 hours 40 minutes', 'ok');
     select trova_abbinamenti_tutte();
     -- qualcosa di già valutato e qualcosa di più vecchio dell'ultima notte

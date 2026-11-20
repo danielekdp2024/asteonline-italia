@@ -114,7 +114,7 @@ function intestazione(pagina, profilo, email) {
   const voce = (href, testo, id) => h("a", { href, "aria-current": pagina === id ? "page" : null }, testo);
   document.body.prepend(h("header", { class: "barra" }, h("div", { class: "dentro" },
     h("a", { class: "marchio", href: "index.html" }, "AsteOnline Italia ", h("span", {}, "· Gestione")),
-    h("nav", { "aria-label": "Sezioni" }, voce("index.html", "Cruscotto", "cruscotto"), voce("clienti.html", "Clienti", "clienti")),
+    h("nav", { "aria-label": "Sezioni" }, voce("index.html", "Cruscotto", "cruscotto"), voce("clienti.html", "Clienti", "clienti"), voce("richieste.html", "Richieste", "richieste")),
     h("span", { class: "chi" }, profilo.nome || email),
     h("button", { class: "btn btn--barra", type: "button", onclick: esci }, "Esci"))));
 }

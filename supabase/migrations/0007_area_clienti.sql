@@ -437,3 +437,29 @@ revoke all on mio_profilo, mie_richieste, mie_aste_seguite, mie_zone_seguite, mi
   from public, anon, authenticated;
 grant select on mio_profilo, mie_richieste, mie_aste_seguite, mie_zone_seguite, mie_analisi, mie_aste_proposte
   to authenticated;
+
+-- ───────────────────────── Viste per lo staff (area gestione) ─────────────────────────
+-- security_invoker: rispettano le regole di chi le legge (lo staff vede, gli altri no).
+create or replace view gestione_richieste with (security_invoker = true) as
+select r.*, cl.nome as cliente_nome, cl.cognome as cliente_cognome, cl.email as cliente_email,
+       cl.telefono as cliente_telefono, cl.consenso_marketing is not null as cliente_marketing,
+       a.tipologie_pvp, a.categoria, a.comune, a.sigla_provincia, a.link_pvp
+from richieste r
+join clienti cl on cl.id = r.cliente_id
+left join aste a on a.id_annuncio = r.id_annuncio;
+
+create or replace view gestione_analisi with (security_invoker = true) as
+select p.*, cl.nome as cliente_nome, cl.cognome as cliente_cognome, cl.email as cliente_email, cl.telefono as cliente_telefono,
+       a.tipologie_pvp, a.categoria, a.comune, a.sigla_provincia, a.tribunale, a.procedura, a.anno_procedura, a.link_pvp,
+       c.id_annuncio is not null as perizia_letta, c.stato_occupazione as occupazione_perizia, c.abusi as abusi_perizia
+from analisi_perizie p
+join clienti cl on cl.id = p.cliente_id
+join aste a on a.id_annuncio = p.id_annuncio
+left join caratteristiche c on c.id_annuncio = p.id_annuncio and c.esito = 'ok';
+
+create or replace view gestione_mandati with (security_invoker = true) as
+select m.*, cl.nome as cliente_nome, cl.cognome as cliente_cognome, cl.email as cliente_email, cl.telefono as cliente_telefono
+from mandati m join clienti cl on cl.id = m.cliente_id;
+
+revoke all on gestione_richieste, gestione_analisi, gestione_mandati from public, anon, authenticated;
+grant select on gestione_richieste, gestione_analisi, gestione_mandati to authenticated;

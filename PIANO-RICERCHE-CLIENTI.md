@@ -239,8 +239,12 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 > questa zona» portano tutti a `area/?azione=…` e l'azione si completa dopo l'accesso. La landing
 > non usa più `richiesta.php`. Prova in locale: `npm run gestione:locale`, poi `/area/` (le email
 > di prova si leggono da `/prova/email`).
-> Restano da costruire: richieste, analisi e mandati nell'area gestione; bozza automatica
-> dell'analisi nel motore.
+> **Parte dello staff costruita il 20/11/2026**: `sito/gestione/richieste.html` (voce «Richieste»
+> nel menu) con consulenze e contatti da richiamare, analisi della perizia da scrivere e rendere
+> pronte, mandati (proposto → firmato → acconto ricevuto → concluso). Viste `gestione_richieste`,
+> `gestione_analisi`, `gestione_mandati` nella 0007.
+> Resta da costruire: bozza automatica dell'analisi nel motore; avviso allo staff quando arriva
+> una richiesta (oggi si vede solo aprendo la pagina).
 >
 > **Per andare online, in quest'ordine** (ogni passo con l'OK di Daniele): 1) migrazioni 0006 e
 > 0007 su Supabase; 2) su Supabase: conferma dell'email accesa, indirizzo di ritorno

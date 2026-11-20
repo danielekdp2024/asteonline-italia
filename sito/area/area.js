@@ -87,7 +87,9 @@ async function avvia() {
     }
     await area(io);
   } catch (e) {
-    pagina.replaceChildren(h("p", { class: "avviso avviso--ko" }, e.message));
+    // può essere una sessione scaduta o non più valida: si offre di rientrare
+    pagina.replaceChildren(h("p", { class: "avviso avviso--ko" }, e.message),
+      h("button", { class: "btn", type: "button", onclick: async () => { await sb.auth.signOut(); location.reload(); } }, "Esci e accedi di nuovo"));
   }
 }
 

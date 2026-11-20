@@ -199,3 +199,39 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
    registrazioni su Supabase **non** vanno più disattivate.
 4. **Privacy**: nome, contatti e preferenze di investimento sono dati personali; servono
    l'informativa per i clienti e l'aggiornamento della privacy del sito. **Titolare: Casa Enza S.r.l.**
+
+---
+
+## 8. Decisioni del 17–20/11/2026: i tre livelli di servizio
+
+| Livello | Servizi |
+|---|---|
+| **Senza registrazione** | Ricerca delle aste, schede complete, link ai documenti sul PVP. Tutto libero, com'è oggi. |
+| **Con registrazione, gratis** | Richiesta di contatto e prima consulenza; **analisi della perizia** (fino a 3); «Segui questa asta» (fino a 10); «Informami su una zona» (fino a 3); area personale. |
+| **A pagamento** | **Mandato** di ricerca dell'immobile e accompagnamento in asta: 500 € alla firma, 3% di provvigione ad aggiudicazione. Bonifico dopo la firma, fuori dal sito. |
+
+1. **Registrazione**: nome, cognome, email, **telefono obbligatorio** (serve per la consulenza
+   telefonica), password; conferma dell'email con link. La consulenza si chiede **solo da registrati**.
+2. **Consensi**: informativa privacy obbligatoria; comunicazioni commerciali da Casa Enza S.r.l.
+   (AsteOnline Italia) con casella separata, ben in evidenza. Per il GDPR non può essere
+   obbligatoria né già spuntata: da confermare con il legale.
+3. **Aste e zone seguite**: quelle impostate dal cliente le vede il cliente; quelle impostate
+   dallo staff per uso interno le vede solo lo staff. Le novità si vedono nell'area personale,
+   nessun avviso via email.
+4. **Analisi della perizia**: su richiesta del registrato. Bozza automatica dalla perizia, rivista
+   da una persona prima di essere visibile. Quattro parti fisse: occupazione, difformità e abusi,
+   come il perito è arrivato alla stima, vincoli e spese a carico dell'aggiudicatario. Solo ciò
+   che dice la perizia, nessun giudizio sulla convenienza.
+5. **Documenti**: restano sul PVP (decisione 5 della sezione 6).
+6. **Ricerche** (tabella `ricerche`, abbinamenti notturni): le inserisce solo lo staff, per i
+   clienti con mandato; il cliente vede le aste proposte.
+7. **Ribassi e aste in scadenza**: sospese.
+
+> **Base dati costruita il 20/11/2026** (`supabase/migrations/0007_area_clienti.sql`, branch
+> `fase2/area-clienti`, non applicata a Supabase): tabelle `richieste`, `aste_seguite`,
+> `zone_seguite`, `analisi_perizie`, `mandati`; nuovi campi di `clienti` per i consensi. Il cliente
+> non accede mai alle tabelle: legge dalle viste `mio_profilo`, `mie_richieste`, `mie_aste_seguite`,
+> `mie_zone_seguite`, `mie_analisi`, `mie_aste_proposte` e scrive con le funzioni
+> `completa_registrazione`, `invia_richiesta`, `segui_asta`, `segui_zona`, `richiedi_analisi`.
+> Restano da costruire: pagine di registrazione, accesso e area personale; pulsanti sul sito;
+> richieste, analisi e mandati nell'area gestione; bozza automatica dell'analisi nel motore.

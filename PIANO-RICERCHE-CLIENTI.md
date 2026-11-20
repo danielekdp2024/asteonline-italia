@@ -233,5 +233,18 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 > non accede mai alle tabelle: legge dalle viste `mio_profilo`, `mie_richieste`, `mie_aste_seguite`,
 > `mie_zone_seguite`, `mie_analisi`, `mie_aste_proposte` e scrive con le funzioni
 > `completa_registrazione`, `invia_richiesta`, `segui_asta`, `segui_zona`, `richiedi_analisi`.
-> Restano da costruire: pagine di registrazione, accesso e area personale; pulsanti sul sito;
-> richieste, analisi e mandati nell'area gestione; bozza automatica dell'analisi nel motore.
+> **Pagine costruite il 20/11/2026** (stesso branch): `sito/area/` (accesso, registrazione con
+> conferma dell'email, password dimenticata, area personale) e pulsanti sulla landing —
+> «Richiedi consulenza», «Segui questa asta», «Chiedi l'analisi della perizia», «Informami su
+> questa zona» portano tutti a `area/?azione=…` e l'azione si completa dopo l'accesso. La landing
+> non usa più `richiesta.php`. Prova in locale: `npm run gestione:locale`, poi `/area/` (le email
+> di prova si leggono da `/prova/email`).
+> Restano da costruire: richieste, analisi e mandati nell'area gestione; bozza automatica
+> dell'analisi nel motore.
+>
+> **Per andare online, in quest'ordine** (ogni passo con l'OK di Daniele): 1) migrazioni 0006 e
+> 0007 su Supabase; 2) su Supabase: conferma dell'email accesa, indirizzo di ritorno
+> `https://www.asteonlineitalia.it/…/area/`, testi delle email in italiano; 3) `config.js` con
+> indirizzo e chiave pubblica; 4) `gestione` e `area` tra i file pubblicati (`src/sito/pubblica.ts`),
+> via `richiesta.php`; 5) testi legali approvati e `privacy.html` aggiornata. **Non unire questo
+> branch a `main` prima**: la landing rimanda a `area/`, che senza i passi 1–4 non funziona.

@@ -309,6 +309,22 @@ begin
   return v_id;
 end $$;
 
+-- Come segui_zona, ma con il nome del comune: è quello che il sito pubblico conosce.
+create or replace function segui_zona_per_nome(p_provincia text, p_comune text default null, p_categoria text default null)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_cod int; v_n int;
+begin
+  if nullif(btrim(p_comune), '') is null then
+    return segui_zona(p_provincia, null, p_categoria);
+  end if;
+  select min(cod_istat), count(*) into v_cod, v_n from comuni
+   where sigla_provincia = upper(btrim(p_provincia)) and lower(nome) = lower(btrim(p_comune));
+  if v_n <> 1 then
+    raise exception 'Comune non trovato in questa provincia.' using errcode = '22023';
+  end if;
+  return segui_zona(p_provincia, v_cod, p_categoria);
+end $$;
+
 create or replace function smetti_di_seguire_zona(p_id bigint)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_cliente bigint := mio_cliente_obbligatorio();
@@ -347,13 +363,13 @@ revoke execute on function mio_cliente_id(), mio_cliente_obbligatorio(), telefon
   completa_registrazione(text, text, text, boolean, boolean, text), aggiorna_miei_dati(text, text, text),
   imposta_consenso_marketing(boolean), invia_richiesta(text, bigint, text),
   segui_asta(bigint), smetti_di_seguire_asta(bigint),
-  segui_zona(text, int, text), smetti_di_seguire_zona(bigint), segna_zona_vista(bigint),
+  segui_zona(text, int, text), segui_zona_per_nome(text, text, text), smetti_di_seguire_zona(bigint), segna_zona_vista(bigint),
   richiedi_analisi(bigint) from public, anon;
 grant execute on function mio_cliente_id(), mio_cliente_obbligatorio(), telefono_valido(text),
   completa_registrazione(text, text, text, boolean, boolean, text), aggiorna_miei_dati(text, text, text),
   imposta_consenso_marketing(boolean), invia_richiesta(text, bigint, text),
   segui_asta(bigint), smetti_di_seguire_asta(bigint),
-  segui_zona(text, int, text), smetti_di_seguire_zona(bigint), segna_zona_vista(bigint),
+  segui_zona(text, int, text), segui_zona_per_nome(text, text, text), smetti_di_seguire_zona(bigint), segna_zona_vista(bigint),
   richiedi_analisi(bigint) to authenticated;
 
 -- ───────────────────────── Viste del cliente ─────────────────────────
@@ -384,9 +400,10 @@ where s.cliente_id = mio_cliente_id() and s.creata_da = 'cliente';
 
 -- Le zone che seguo, con quante aste in corso ci sono e quante sono arrivate dall'ultima visita.
 create or replace view mie_zone_seguite with (security_barrier = true) as
-select z.id, z.sigla_provincia, z.cod_comune, c.nome as comune, z.categoria, z.creato_il, z.vista_il,
+select z.id, z.sigla_provincia, pr.nome as provincia, z.cod_comune, c.nome as comune, z.categoria, z.creato_il, z.vista_il,
        n.in_corso, n.nuove
 from zone_seguite z
+join province pr on pr.sigla = z.sigla_provincia
 left join comuni c on c.cod_istat = z.cod_comune
 cross join lateral (
   select count(*)::int as in_corso, (count(*) filter (where a.creato_il > z.vista_il))::int as nuove

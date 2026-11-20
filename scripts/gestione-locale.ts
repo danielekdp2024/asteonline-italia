@@ -1,7 +1,7 @@
 /**
- * npm run gestione:locale → http://localhost:8770/gestione/
+ * npm run gestione:locale → http://localhost:8770/gestione/ (staff) · /area/ (clienti) · / (sito)
  *
- * Server di PROVA per l'area gestione, senza toccare Supabase: un Postgres in memoria (PGlite)
+ * Server di PROVA per l'area gestione e l'area clienti, senza toccare Supabase: un Postgres in memoria (PGlite)
  * con le migrazioni vere e dati finti, più un'imitazione della piccola parte di Supabase che le
  * pagine usano (accesso con email e password, lettura e scrittura delle tabelle, funzioni).
  * Ogni richiesta gira con il ruolo di chi l'ha fatta (`anon` o `authenticated` + utente), quindi
@@ -22,8 +22,10 @@ const SITO = "sito";
 const SEGRETO = randomUUID(); // firma dei gettoni: cambia a ogni avvio
 const CHIAVE_PUBBLICA = "chiave-pubblica-di-prova";
 
-/** Utenti di prova: esistono solo in questo server. */
-const UTENTI = [
+/** Utenti di prova: esistono solo in questo server. Chi si registra dall'area clienti si aggiunge qui. */
+type Utente = { id: string; email: string; password: string; ruolo: string | null; nome: string | null;
+  confermata?: boolean; metadati?: Record<string, unknown> };
+const UTENTI: Utente[] = [
   { id: "00000000-0000-0000-0000-0000000000a1", email: "daniele@prova.test", password: "prova-gestione", ruolo: "staff", nome: "Daniele" },
   { id: "00000000-0000-0000-0000-0000000000a2", email: "alfonso@prova.test", password: "prova-gestione", ruolo: "staff", nome: "Alfonso" },
   { id: "00000000-0000-0000-0000-0000000000c1", email: "cliente@prova.test", password: "prova-cliente", ruolo: "cliente", nome: "Mario Rossi" },
@@ -48,7 +50,7 @@ async function datiFinti() {
       (59011, 'Latina', 'latina', 'LT'), (60038, 'Frosinone', 'frosinone', 'FR'), (57059, 'Rieti', 'rieti', 'RI');
   `);
   for (const u of UTENTI) {
-    await db.query("insert into auth.users (id, email) values ($1, $2)", [u.id, u.email]);
+    await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())", [u.id, u.email]);
     if (u.ruolo) await db.query("insert into profili values ($1, $2, $3)", [u.id, u.ruolo, u.nome]);
   }
   type A = [id: number, cat: string, tip: string, prov: string, cod: number, comune: string, ind: string, lat: number, lon: number,
@@ -104,12 +106,52 @@ async function datiFinti() {
     insert into ricerche (cliente_id, nome, province, categorie, prezzo_min, prezzo_max, ascensore) values
       (2, 'Roma: appartamenti con ascensore', '{RM}', '{residenziale}', 100000, 300000, true),
       (2, 'Roma: negozi e uffici', '{RM}', '{commerciale}', null, 250000, null);
+    -- il cliente di prova ha già l'accesso: è Mario Rossi
+    update clienti set utente_id = '${UTENTI[2].id}', email = '${UTENTI[2].email}' where id = 1;
+    insert into mandati (cliente_id, stato, firmato_il) values (2, 'firmato', current_date - 3);
     insert into esecuzioni (inizio, fine, stato) values (now() - interval '3 hours', now() - interval '2 hours 40 minutes', 'ok');
     select trova_abbinamenti_tutte();
     -- qualcosa di già valutato e qualcosa di più vecchio dell'ultima notte
     update abbinamenti set trovato_il = now() - interval '4 days' where id_annuncio in (4700002, 4700006);
     update abbinamenti set stato = 'proposta', proposta_il = now() - interval '2 days' where ricerca_id = 3 and id_annuncio = 4700006;
+    update abbinamenti set stato = 'proposta', proposta_il = now() - interval '1 day' where ricerca_id = 1 and id_annuncio = 4700001;
   `);
+  await asteDelSito();
+}
+
+/**
+ * Se nella cartella del sito ci sono i dati esportati (sito/dati/indice.json), le stesse aste
+ * entrano anche nel database di prova: così dal sito di prova si può seguire un'asta vera.
+ * Codici dei comuni inventati: qui servono solo i nomi.
+ */
+async function asteDelSito() {
+  const file = join(SITO, "dati", "indice.json");
+  if (!existsSync(file)) return;
+  const aste = (JSON.parse(readFileSync(file, "utf8")).aste ?? []) as any[];
+  const comuni = new Map<string, number>();
+  for (const a of aste) {
+    if (!a.pr) continue;
+    await db.query("insert into province values ($1, $2, $3, 12) on conflict do nothing", [a.pr, a.prov ?? a.pr, `p-${a.pr.toLowerCase()}`]);
+    let cod: number | null = null;
+    if (a.com) {
+      const chiave = `${a.pr}|${a.com.toLowerCase()}`;
+      const noto = (await db.query<{ cod_istat: number }>("select cod_istat from comuni where sigla_provincia = $1 and lower(nome) = lower($2)", [a.pr, a.com])).rows[0];
+      cod = noto?.cod_istat ?? comuni.get(chiave) ?? null;
+      if (cod == null) {
+        cod = 900000 + comuni.size;
+        comuni.set(chiave, cod);
+        await db.query("insert into comuni values ($1, $2, $3, $4)", [cod, a.com, `c-${cod}`, a.pr]);
+      }
+    }
+    const cat = ["residenziale", "commerciale", "terreni", "box", "industriale"].includes(a.cat) ? a.cat : "altro";
+    await db.query(
+      `insert into aste (id_annuncio, categoria, tipologie_pvp, sigla_provincia, cod_comune, comune, prezzo_base, offerta_minima, stato,
+         data_ora_vendita, tribunale, numero_lotto, creato_il)
+       values ($1, $2, array[$3], $4, $5, $6, $7, $8, 'in_corso', $9::timestamp, $10, $11, now() - interval '10 days')
+       on conflict do nothing`,
+      [a.id, cat, a.tip ?? "Immobile", a.pr, cod, a.com ?? null, a.base ?? null, a.off ?? null, a.data ?? null, a.trib ? `Tribunale di ${a.trib}` : null, a.lotto ?? null]);
+  }
+  console.log(`Aste del sito caricate nel database di prova: ${aste.length}`);
 }
 
 // ───────────────────────── gettoni di accesso (JWT firmati HS256) ─────────────────────────
@@ -124,12 +166,20 @@ function leggi(gettone: string | undefined): { sub: string; role: string; exp: n
   const d = JSON.parse(Buffer.from(p[1], "base64url").toString());
   return d.exp > Date.now() / 1000 ? d : null;
 }
+/** Le "email" spedite dal server di prova: non parte nulla, il link si legge da /prova/email. */
+const EMAIL: { a: string; utente: string; tipo: "signup" | "recovery"; codice: string; ritorno: string | null }[] = [];
+function spedisci(u: Utente, tipo: "signup" | "recovery", ritorno: string | null) {
+  const codice = randomUUID();
+  EMAIL.push({ a: u.email, utente: u.id, tipo, codice, ritorno });
+  console.log(`Email di prova a ${u.email} (${tipo}): http://localhost:${PORTA}/auth/v1/verify?token=${codice}`);
+}
 const rinnovi = new Map<string, string>(); // gettone di rinnovo → id utente
-function sessione(u: (typeof UTENTI)[number]) {
+function sessione(u: Utente) {
   const scade = Math.floor(Date.now() / 1000) + 3600;
   const rinnovo = randomUUID();
   rinnovi.set(rinnovo, u.id);
-  const user = { id: u.id, aud: "authenticated", role: "authenticated", email: u.email, app_metadata: {}, user_metadata: {},
+  const user = { id: u.id, aud: "authenticated", role: "authenticated", email: u.email, app_metadata: {}, user_metadata: u.metadati ?? {},
+    email_confirmed_at: u.confermata === false ? null : new Date().toISOString(),
     created_at: new Date().toISOString() };
   return { access_token: firma({ sub: u.id, role: "authenticated", aud: "authenticated", email: u.email, exp: scade }),
     token_type: "bearer", expires_in: 3600, expires_at: scade, refresh_token: rinnovo, user };
@@ -179,8 +229,8 @@ async function dati(metodo: string, risorsa: string, q: URLSearchParams, corpo: 
 
   if (funzione) {
     const f = risorsa.slice(4);
-    const def = (await db.query<{ nomi: string[] | null; tipi: string[] }>(
-      `select proargnames nomi, array(select format_type(t, null) from unnest(proargtypes) t) tipi
+    const def = (await db.query<{ nomi: string[] | null; tipi: string[]; vuota: boolean }>(
+      `select proargnames nomi, array(select format_type(t, null) from unnest(proargtypes) t) tipi, prorettype = 'void'::regtype vuota
        from pg_proc where proname = $1 and pronamespace = 'public'::regnamespace`, [f])).rows[0];
     if (!def) throw new Errore(404, "PGRST202", `funzione ${f} inesistente`);
     const arg = Object.keys(corpo ?? {}).map((k) => {
@@ -189,7 +239,9 @@ async function dati(metodo: string, risorsa: string, q: URLSearchParams, corpo: 
       params.push(corpo[k] === null ? null : Array.isArray(corpo[k]) ? `{${corpo[k].join(",")}}` : String(corpo[k]));
       return `${nome(k)} => $${params.length}::${def.tipi[i]}`;
     });
-    sql = `select to_json(${nome(f)}(${arg.join(", ")}))::text as j`;
+    sql = def.vuota // le funzioni che non restituiscono nulla rispondono null, come su Supabase
+      ? `select 'null' as j from (select ${nome(f)}(${arg.join(", ")})) x`
+      : `select to_json(${nome(f)}(${arg.join(", ")}))::text as j`;
   } else if (metodo === "GET") {
     let coda = filtri(q, params);
     if (q.get("order")) {
@@ -255,6 +307,44 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://localhost:${PORTA}`);
   const p = url.pathname;
   try {
+    // registrazione: l'utente nasce non confermato; il "link nell'email" si legge da /prova/email
+    if (p === "/auth/v1/signup") {
+      const c = await corpoJson(req);
+      const email = String(c?.email ?? "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return rispondi(res, 422, { code: 422, error_code: "validation_failed", msg: "Unable to validate email address: invalid format" });
+      if (String(c?.password ?? "").length < 8) return rispondi(res, 422, { code: 422, error_code: "weak_password", msg: "Password should be at least 8 characters." });
+      let u = UTENTI.find((x) => x.email === email);
+      if (!u) {
+        u = { id: randomUUID(), email, password: c.password, ruolo: null, nome: null, confermata: false, metadati: c?.data ?? {} };
+        UTENTI.push(u);
+        await db.query("insert into auth.users (id, email) values ($1, $2)", [u.id, u.email]);
+      }
+      // come Supabase: se l'indirizzo esiste già non lo si rivela, la risposta è la stessa
+      if (u.confermata === false) spedisci(u, "signup", url.searchParams.get("redirect_to"));
+      return rispondi(res, 200, { ...sessione(u).user, id: u.confermata === false ? u.id : randomUUID(), email_confirmed_at: null });
+    }
+    if (p === "/auth/v1/recover") {
+      const c = await corpoJson(req);
+      const u = UTENTI.find((x) => x.email === String(c?.email ?? "").trim().toLowerCase());
+      if (u) spedisci(u, "recovery", url.searchParams.get("redirect_to"));
+      return rispondi(res, 200, {});
+    }
+    // il link dell'email: conferma l'indirizzo e riporta alla pagina con la sessione già aperta
+    if (p === "/auth/v1/verify") {
+      const m = EMAIL.find((x) => x.codice === url.searchParams.get("token"));
+      const u = UTENTI.find((x) => x.id === m?.utente);
+      if (!m || !u) return rispondi(res, 400, "link non valido o già usato", "text/plain");
+      EMAIL.splice(EMAIL.indexOf(m), 1);
+      if (u.confermata === false) {
+        u.confermata = true;
+        await db.query("update auth.users set email_confirmed_at = now() where id = $1", [u.id]);
+      }
+      const s = sessione(u);
+      const dove = m.ritorno && m.ritorno.startsWith(`http://localhost:${PORTA}/`) ? m.ritorno : `http://localhost:${PORTA}/area/`;
+      res.writeHead(303, { location: `${dove.split("#")[0]}#access_token=${s.access_token}&refresh_token=${s.refresh_token}&expires_in=3600&expires_at=${s.expires_at}&token_type=bearer&type=${m.tipo}` });
+      return res.end();
+    }
+    if (p === "/prova/email") return rispondi(res, 200, EMAIL.map((m) => ({ a: m.a, tipo: m.tipo, link: `http://localhost:${PORTA}/auth/v1/verify?token=${m.codice}` })));
     // accesso
     if (p === "/auth/v1/token") {
       const c = await corpoJson(req);
@@ -262,11 +352,19 @@ createServer(async (req, res) => {
         ? UTENTI.find((x) => x.id === rinnovi.get(c?.refresh_token))
         : UTENTI.find((x) => x.email === String(c?.email).toLowerCase() && x.password === c?.password);
       if (!u) return rispondi(res, 400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      if (u.confermata === false) return rispondi(res, 400, { code: 400, error_code: "email_not_confirmed", msg: "Email not confirmed" });
       return rispondi(res, 200, sessione(u));
     }
     if (p === "/auth/v1/user") {
       const chi = leggi(String(req.headers.authorization ?? "").replace(/^Bearer /, ""));
       const u = UTENTI.find((x) => x.id === chi?.sub);
+      if (u && req.method === "PUT") { // cambio password (dopo il link di recupero)
+        const c = await corpoJson(req);
+        if (c?.password) {
+          if (String(c.password).length < 8) return rispondi(res, 422, { code: 422, error_code: "weak_password", msg: "Password should be at least 8 characters." });
+          u.password = c.password;
+        }
+      }
       return u ? rispondi(res, 200, sessione(u).user) : rispondi(res, 401, { code: 401, msg: "invalid JWT" });
     }
     if (p === "/auth/v1/logout") return rispondi(res, 204, "");
@@ -298,6 +396,6 @@ createServer(async (req, res) => {
     return rispondi(res, stato, { code: codice, message: e?.message ?? String(e), details: e?.detail ?? null, hint: null });
   }
 }).listen(PORTA, () => {
-  console.log(`Gestione di prova: http://localhost:${PORTA}/gestione/`);
+  console.log(`Gestione di prova: http://localhost:${PORTA}/gestione/ · area clienti: http://localhost:${PORTA}/area/`);
   console.log(`Utenti di prova (solo qui): vedi UTENTI in scripts/gestione-locale.ts`);
 });

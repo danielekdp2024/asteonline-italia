@@ -1,0 +1,23 @@
+/* AsteOnline Italia — area personale del cliente. Si appoggia a ../gestione/gestione.css. */
+.ingresso{max-width:520px;margin:32px auto 0}
+.ingresso form{display:flex;flex-direction:column;gap:16px;margin-top:16px}
+.ingresso .campi{gap:16px}
+.scelta-ingresso{display:flex;gap:4px;border-bottom:1px solid var(--bordi);margin:16px 0 0}
+.scelta-ingresso button{appearance:none;border:0;background:none;padding:10px 12px;font:500 15px var(--f-body);color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.scelta-ingresso button[aria-selected=true]{color:var(--blu);border-bottom-color:var(--rosso)}
+.consensi{display:flex;flex-direction:column;gap:12px;background:var(--perla);padding:16px;border-radius:var(--r)}
+.card > h2 .conto{font:400 15px var(--f-body);color:var(--muted);margin-left:8px}
+.riga{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;padding:14px 0;border-bottom:1px solid var(--bordi);align-items:start}
+.riga:last-child{border-bottom:0;padding-bottom:0}
+.riga:first-child{padding-top:0}
+.riga .titolo{font-weight:500}
+.riga .fatti{font-size:14px;color:var(--muted);margin-top:2px}
+.riga .novita{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.riga .azioni{justify-content:flex-end}
+@media (max-width:719px){ .riga{grid-template-columns:minmax(0,1fr)} .riga .azioni{justify-content:flex-start} }
+.analisi-testo{grid-column:1 / -1;display:grid;gap:12px;background:var(--perla);padding:16px;border-radius:var(--r)}
+.analisi-testo h3{font-size:15px}
+.analisi-testo p{white-space:pre-line;font-size:15px}
+.nessuno{color:var(--muted);font-size:15px}
+.ben{margin-bottom:24px}
+.ben p{margin-top:4px}

@@ -232,6 +232,17 @@ describe("zone seguite", () => {
     ]);
   });
 
+  it("segue un comune dato per nome, come fa il sito pubblico", async () => {
+    const r = await come("mario", "select segui_zona_per_nome('vt', ' viterbo ', 'residenziale')", "select segui_zona_per_nome('RM')",
+      "select sigla_provincia, cod_comune, comune, categoria from mie_zone_seguite order by id");
+    expect(r).toEqual([
+      { sigla_provincia: "VT", cod_comune: 56059, comune: "Viterbo", categoria: "residenziale" },
+      { sigla_provincia: "RM", cod_comune: null, comune: null, categoria: null },
+    ]);
+    await errore("mario", "select segui_zona_per_nome('VT', 'Roma')");
+    await errore("anon", "select segui_zona_per_nome('VT')");
+  });
+
   it("al massimo 3; provincia, comune e categoria devono esistere", async () => {
     const tre = ["select segui_zona('VT')", "select segui_zona('RM')", "select segui_zona('RI')"];
     expect((await come("mario", ...tre, "select count(*)::int n from mie_zone_seguite"))[0].n).toBe(3);

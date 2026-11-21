@@ -12,8 +12,9 @@
  * l'accesso): se non la trova, o è vecchia, o l'avviso è già partito, non spedisce nulla.
  * Qui non serve e non va messa nessuna chiave segreta del database.
  *
- * L'email non contiene dati personali del cliente: dice che c'è una richiesta e porta alla
- * pagina «Richieste» dell'area gestione, dove i dati si leggono dopo l'accesso.
+ * L'email riporta nome e telefono del cliente, se presenti, letti dal database (`mio_profilo`),
+ * così lo staff può richiamare subito. Il messaggio del cliente e il resto si leggono nella
+ * pagina «Richieste» dell'area gestione, dopo l'accesso.
  *
  * Impostazioni: lo stesso `impostazioni-consulenza.php` di sempre (vedi il file di esempio),
  * con in più `supabase_url` e `supabase_chiave` (la chiave PUBBLICA, la stessa di config.js).
@@ -96,7 +97,20 @@ $f = @fopen($segno, 'x'); // fallisce se esiste già: due chiamate insieme non s
 if ($f === false) rispondi(200, ['ok' => true, 'inviato' => false]);
 fclose($f);
 
-// ── email (senza dati personali del cliente) ──
+// ── nome e telefono del cliente, se presenti (se la lettura fallisce l'avviso parte lo stesso) ──
+$nome = $telefono = '';
+$profilo = leggi(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/mio_profilo?select=nome,cognome,telefono',
+  ['apikey: ' . $imp['supabase_chiave'], 'Authorization: Bearer ' . $gettone, 'Accept: application/json']);
+if ($profilo !== null && $profilo[0] === 200) {
+  $p = json_decode($profilo[1], true);
+  if (is_array($p) && isset($p[0]) && is_array($p[0])) {
+    $pulito = fn($v) => mb_substr(una_riga(preg_replace('/[\x00-\x1F\x7F]/u', ' ', is_string($v) ? $v : '') ?? ''), 0, 120);
+    $nome = trim($pulito($p[0]['nome'] ?? '') . ' ' . $pulito($p[0]['cognome'] ?? ''));
+    $telefono = $pulito($p[0]['telefono'] ?? '');
+  }
+}
+
+// ── email ──
 date_default_timezone_set('Europe/Rome');
 $nomi = ['consulenza' => 'Richiesta di consulenza', 'contatto' => 'Richiesta di contatto',
   'cancellazione' => 'Richiesta di cancellazione dell\'account'];
@@ -116,7 +130,10 @@ $corpo = implode("\n", [
   '  Arrivata il ' . date('d/m/Y \a\l\l\e H:i', $creata),
   '  Asta: ' . ($asta !== '' ? "n. $asta · {$sito}#asta/$asta" : 'nessuna in particolare'),
   '',
-  'Nome, telefono e messaggio del cliente si leggono nell\'area gestione, pagina «Richieste»:',
+  '  Cliente: ' . ($nome !== '' ? $nome : '(nome non presente)'),
+  '  Telefono: ' . ($telefono !== '' ? $telefono : '(non presente)'),
+  '',
+  'Il messaggio del cliente e gli altri dati si leggono nell\'area gestione, pagina «Richieste»:',
   "  $gestione",
   '',
   $tipo === 'analisi'

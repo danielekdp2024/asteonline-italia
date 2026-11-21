@@ -18,7 +18,7 @@ const CHIAVE = "chiave-pubblica-di-prova";
 
 let cartella: string, filePosta: string, finto: Server, php: ChildProcess, base: string;
 /** Le righe che il finto Supabase restituisce a chi presenta il gettone giusto. */
-const righe: Record<string, any[]> = { mie_richieste: [], mie_analisi: [] };
+const righe: Record<string, any[]> = { mie_richieste: [], mie_analisi: [], mio_profilo: [] };
 let spento = false;
 
 const posta = () => (existsSync(filePosta) ? readFileSync(filePosta, "utf8") : "");
@@ -42,6 +42,7 @@ describe.skipIf(!HA_PHP)("avviso allo staff (avviso.php)", () => {
       res.setHeader("Content-Type", "application/json");
       if (spento) { res.statusCode = 503; return res.end("{}"); }
       if (req.headers.apikey !== CHIAVE || req.headers.authorization !== `Bearer ${GETTONE}`) { res.statusCode = 401; return res.end("{}"); }
+      if (vista === "mio_profilo") return res.end(JSON.stringify(righe.mio_profilo));
       const id = (u.searchParams.get("id") ?? "").replace("eq.", "");
       res.end(JSON.stringify((righe[vista] ?? []).filter((r) => String(r.id) === id)));
     });
@@ -94,16 +95,19 @@ describe.skipIf(!HA_PHP)("avviso allo staff (avviso.php)", () => {
     expect(quante()).toBe(0);
   });
 
-  it("spedisce l'avviso di una consulenza, una volta sola e senza dati personali", async () => {
-    righe.mie_richieste = [{ id: 1, tipo: "consulenza", id_annuncio: 4657704, messaggio: "Chiamatemi al 333 1234567, Mario Rossi",
+  it("spedisce l'avviso di una consulenza, una volta sola, con nome e telefono presi dal database", async () => {
+    righe.mio_profilo = [{ nome: "Mario", cognome: "Rossi", telefono: "333 1112223\nBcc: altri@example.test" }];
+    righe.mie_richieste = [{ id: 1, tipo: "consulenza", id_annuncio: 4657704, messaggio: "Messaggio riservato del cliente",
       creato_il: new Date().toISOString() }];
-    const r = await avvisa({ tipo: "richiesta", id: "1", gettone: GETTONE, nome: "Mario Rossi", messaggio: "testo dal browser" });
+    const r = await avvisa({ tipo: "richiesta", id: "1", gettone: GETTONE, nome: "Nome Falso", telefono: "000", messaggio: "testo dal browser" });
     expect(r).toMatchObject({ codice: 200, ok: true, inviato: true });
     const email = posta();
     expect(email).toContain("A: staff@example.test");
     expect(email).toContain("Oggetto: Richiesta di consulenza n. 1 (asta 4657704)");
     expect(email).toContain("/gestione/richieste.html");
-    expect(email).not.toMatch(/Mario|Rossi|333|testo dal browser/);
+    expect(email).toContain("Cliente: Mario Rossi");
+    expect(email).toContain("Telefono: 333 1112223 Bcc: altri@example.test\n"); // su una riga sola: niente righe aggiunte
+    expect(email).not.toMatch(/Nome Falso|testo dal browser|Messaggio riservato/);
     expect(email).not.toContain(GETTONE);
 
     expect(await avvisa({ tipo: "richiesta", id: "1", gettone: GETTONE })).toMatchObject({ ok: true, inviato: false });
@@ -111,12 +115,15 @@ describe.skipIf(!HA_PHP)("avviso allo staff (avviso.php)", () => {
   });
 
   it("avvisa anche per la cancellazione dell'account e per l'analisi della perizia", async () => {
+    righe.mio_profilo = [{ nome: "Giulia", cognome: null, telefono: null }]; // telefono non presente
     righe.mie_richieste = [{ id: 2, tipo: "cancellazione", id_annuncio: null, creato_il: new Date().toISOString() }];
     righe.mie_analisi = [{ id: 2, id_annuncio: 4567080, richiesta_il: new Date().toISOString() }];
     expect((await avvisa({ tipo: "richiesta", id: "2", gettone: GETTONE })).inviato).toBe(true);
     expect((await avvisa({ tipo: "analisi", id: "2", gettone: GETTONE })).inviato).toBe(true);
     const email = posta();
     expect(email).toContain("Oggetto: Richiesta di cancellazione dell'account n. 2");
+    expect(email).toContain("Cliente: Giulia\n");
+    expect(email).toContain("Telefono: (non presente)");
     expect(email).toContain("Oggetto: Richiesta di analisi della perizia n. 2 (asta 4567080)");
     expect(quante()).toBe(3);
   });

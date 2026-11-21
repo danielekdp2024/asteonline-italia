@@ -246,8 +246,8 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 > **Avviso allo staff costruito il 21/11/2026**: `sito/area/avviso.php` manda un'email allo staff
 > per ogni richiesta (consulenza, contatto, cancellazione) e per ogni analisi chiesta. La pagina
 > del cliente la chiama dopo aver salvato la richiesta; il PHP rilegge la richiesta dal database
-> con l'accesso del cliente, spedisce una volta sola e non mette dati personali nell'email (solo
-> numero, asta e collegamento alla pagina «Richieste»). Se l'avviso non parte, la richiesta resta
+> con l'accesso del cliente, spedisce una volta sola. Nell'email: numero, asta, nome e telefono
+> del cliente se presenti (letti dal database) e collegamento alla pagina «Richieste». Se l'avviso non parte, la richiesta resta
 > comunque nella pagina «Richieste». Test: `test/avviso.test.ts`.
 > Resta da costruire: bozza automatica dell'analisi nel motore.
 >

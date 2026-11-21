@@ -243,12 +243,18 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 > nel menu) con consulenze e contatti da richiamare, analisi della perizia da scrivere e rendere
 > pronte, mandati (proposto → firmato → acconto ricevuto → concluso). Viste `gestione_richieste`,
 > `gestione_analisi`, `gestione_mandati` nella 0007.
-> Resta da costruire: bozza automatica dell'analisi nel motore; avviso allo staff quando arriva
-> una richiesta (oggi si vede solo aprendo la pagina).
+> **Avviso allo staff costruito il 21/11/2026**: `sito/area/avviso.php` manda un'email allo staff
+> per ogni richiesta (consulenza, contatto, cancellazione) e per ogni analisi chiesta. La pagina
+> del cliente la chiama dopo aver salvato la richiesta; il PHP rilegge la richiesta dal database
+> con l'accesso del cliente, spedisce una volta sola e non mette dati personali nell'email (solo
+> numero, asta e collegamento alla pagina «Richieste»). Se l'avviso non parte, la richiesta resta
+> comunque nella pagina «Richieste». Test: `test/avviso.test.ts`.
+> Resta da costruire: bozza automatica dell'analisi nel motore.
 >
 > **Per andare online, in quest'ordine** (ogni passo con l'OK di Daniele): 1) migrazioni 0006 e
 > 0007 su Supabase; 2) su Supabase: conferma dell'email accesa, indirizzo di ritorno
 > `https://www.asteonlineitalia.it/…/area/`, testi delle email in italiano; 3) `config.js` con
-> indirizzo e chiave pubblica; 4) `gestione` e `area` tra i file pubblicati (`src/sito/pubblica.ts`),
+> indirizzo e chiave pubblica, e gli stessi due valori in `impostazioni-consulenza.php` su Aruba
+> (`supabase_url`, `supabase_chiave`: servono all'avviso allo staff); 4) `gestione` e `area` tra i file pubblicati (`src/sito/pubblica.ts`),
 > via `richiesta.php`; 5) testi legali approvati e `privacy.html` aggiornata. **Non unire questo
 > branch a `main` prima**: la landing rimanda a `area/`, che senza i passi 1–4 non funziona.

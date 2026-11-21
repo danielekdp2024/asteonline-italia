@@ -262,7 +262,7 @@ async function area(io) {
     h("section", { class: "card", id: "consulenza" }, h("h2", {}, "Richiedi consulenza"),
       h("p", { style: "margin-bottom:16px" }, `La prima consulenza è sempre gratuita. Ti richiamiamo al ${io.telefono} per una telefonata o per fissare una videochiamata.`),
       h("form", { novalidate: true, onsubmit: (e) => { e.preventDefault(); conPulsante(e.submitter, async () => {
-        esito(await sb.rpc("invia_richiesta", { p_tipo: "consulenza", p_id_annuncio: fatto?.astaConsulenza ?? null, p_messaggio: $("#messaggio").value }));
+        await avvisaStaff("richiesta", esito(await sb.rpc("invia_richiesta", { p_tipo: "consulenza", p_id_annuncio: fatto?.astaConsulenza ?? null, p_messaggio: $("#messaggio").value })));
         messaggio("Richiesta inviata: ti ricontatteremo nel più breve tempo possibile.");
         await ricarica();
       }); } },
@@ -353,7 +353,7 @@ async function area(io) {
           h("button", { class: "btn btn--piano", type: "button", onclick: (e) => {
             if (!confirm("Vuoi chiedere la cancellazione del tuo account e dei tuoi dati? Ti confermeremo la cancellazione via email.")) return;
             conPulsante(e.currentTarget, async () => {
-              esito(await sb.rpc("invia_richiesta", { p_tipo: "cancellazione" }));
+              await avvisaStaff("richiesta", esito(await sb.rpc("invia_richiesta", { p_tipo: "cancellazione" })));
               messaggio("Richiesta di cancellazione inviata.");
               await ricarica();
             });
@@ -364,6 +364,18 @@ async function area(io) {
 
   if (fatto?.vai) document.getElementById(fatto.vai)?.scrollIntoView();
   if (fatto?.astaConsulenza !== undefined && fatto.vai === "consulenza") $("#messaggio")?.focus({ preventScroll: true });
+}
+
+/**
+ * Avvisa lo staff per email che è arrivata una richiesta (avviso.php rilegge tutto dal database).
+ * È solo una comodità: la richiesta è già salvata, quindi un avviso fallito non è un errore per il cliente.
+ */
+async function avvisaStaff(tipo, id) {
+  try {
+    const gettone = (await sb.auth.getSession()).data.session?.access_token;
+    if (!id || !gettone) return;
+    await fetch("avviso.php", { method: "POST", keepalive: true, body: new URLSearchParams({ tipo, id: String(id), gettone }) });
+  } catch (e) { console.warn("Avviso allo staff non inviato", e); }
 }
 
 /** Esegue, una sola volta, l'azione chiesta dal sito prima dell'accesso. */
@@ -378,7 +390,7 @@ async function eseguiAzione() {
       return { vai: "aste", tipo: "ok", avviso: "Ora segui questa asta: qui sotto vedrai se cambiano prezzo, data o stato." };
     }
     if (a.tipo === "analisi" && a.asta) {
-      esito(await sb.rpc("richiedi_analisi", { p_id_annuncio: a.asta }));
+      await avvisaStaff("analisi", esito(await sb.rpc("richiedi_analisi", { p_id_annuncio: a.asta })));
       return { vai: "analisi", tipo: "ok", avviso: "Abbiamo ricevuto la richiesta di analisi della perizia: la trovi qui sotto appena è pronta." };
     }
     if (a.tipo === "zona" && a.prov) {

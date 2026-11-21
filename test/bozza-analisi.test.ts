@@ -68,7 +68,7 @@ beforeAll(async () => {
       (1, 101, 'PERIZ', 'perizia.pdf', 'https://example.test/1', 'drive-1'),
       (2, 101, 'ALTRO', 'integrazione_della_perizia.pdf', 'https://example.test/2', 'drive-2');
   `);
-});
+}, 60_000); // con tutta la suite in parallelo l'avvio del database può superare i 10 secondi
 
 beforeEach(async () => { await db.exec("delete from analisi_perizie"); });
 

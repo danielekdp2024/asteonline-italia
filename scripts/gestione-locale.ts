@@ -113,6 +113,17 @@ async function datiFinti() {
       (1, 'consulenza', 4700002, 'Vorrei capire quanto costa sanare le difformità.', now() - interval '5 hours'),
       (2, 'contatto', null, null, now() - interval '2 days');
     insert into analisi_perizie (cliente_id, id_annuncio, richiesta_il) values (1, 4700002, now() - interval '5 hours');
+    -- la scheda già letta dal motore per quell'asta: da qui la bozza immediata
+    update caratteristiche set dati = '{"stato_occupazione":"occupato dal debitore","stato_occupazione_nota":"Abitato dall''esecutato e dalla famiglia","abusi":true,"abusi_nota":"Veranda chiusa senza titolo, sanabile","costo_regolarizzazione_euro":4500,"valore_stima_euro":98000,"valore_mercato_euro":115000,"spese_condominiali_insolute_euro":1260}'
+      where id_annuncio = 4700002;
+    -- una seconda analisi con la bozza scritta dalla lettura dedicata (come la lascia il motore di notte)
+    insert into analisi_perizie (cliente_id, id_annuncio, richiesta_il, bozza) values (2, 4700006, now() - interval '1 day',
+      '{"versione":1,"modello":"prova","creata_il":"2026-11-21T03:40:00Z","accorciata":false,"documenti":["perizia.pdf (14 pagine)","integrazione.pdf (2 pagine)"],
+        "occupazione":"- L''immobile è abitato dall''esecutato e dai familiari (perizia, pagine 6 e 7).\\n- La perizia non cita contratti di affitto (perizia, pagina 7).",
+        "difformita":"- Il perito dichiara l''immobile abusivo e non sanabile (perizia, pagina 9).\\n- Costo di demolizione stimato: 60.000 € (perizia, pagina 10).",
+        "stima":"- Perizia: valore 0 €, terreno al netto della demolizione (perizia, pagina 10).\\n- Integrazione: valore 500.000 €, metodo comparativo e costo di costruzione (integrazione, pagina 2).",
+        "vincoli_spese":"- Unica formalità: pignoramento del 19/04/2017 (perizia, pagina 8).\\n- Nessun onere condominiale (perizia, pagina 9).",
+        "da_verificare":["L''annuncio riporta foglio 36, la perizia foglio 136.","Perizia e integrazione sono del 2019."]}');
     insert into esecuzioni (inizio, fine, stato) values (now() - interval '3 hours', now() - interval '2 hours 40 minutes', 'ok');
     select trova_abbinamenti_tutte();
     -- qualcosa di già valutato e qualcosa di più vecchio dell'ultima notte

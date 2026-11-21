@@ -249,7 +249,17 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
 > con l'accesso del cliente, spedisce una volta sola. Nell'email: numero, asta, nome e telefono
 > del cliente se presenti (letti dal database) e collegamento alla pagina «Richieste». Se l'avviso non parte, la richiesta resta
 > comunque nella pagina «Richieste». Test: `test/avviso.test.ts`.
-> Resta da costruire: bozza automatica dell'analisi nel motore.
+> **Bozza automatica dell'analisi costruita il 21/11/2026**, in due parti. 1) Subito: la pagina
+> «Richieste» compone una bozza dalla scheda che il motore ha già letto (`sito/gestione/bozza-analisi.js`),
+> con promemoria «da ricavare dalla perizia» dove il dato manca; finché restano nel testo l'analisi
+> non si può rendere pronta. 2) Di notte: nuova fase 4b del motore (`src/fasi/analisi.ts`,
+> `src/perizie/analisi.ts`), che per ogni analisi richiesta rilegge perizia e integrazioni e scrive
+> le quattro parti con i rimandi alle pagine più le note «da verificare» per lo staff, nella colonna
+> `bozza`. Modello Claude Opus 5.5 (variabile `MODELLO_ANALISI`). Una sola lettura per asta anche
+> con più clienti; tre tentativi se non riesce; si salta con `--senza-analisi`. Finché la 0007 non
+> è sul database la fase non fa nulla. Il cliente non vede mai la bozza. Prova a mano su PDF veri:
+> `scripts/prova-bozza-analisi.ts`. Provata il 21/11 sull'asta 4628045 (Aprilia): circa 15.000 token
+> in ingresso e 4.500 in uscita.
 >
 > **Per andare online, in quest'ordine** (ogni passo con l'OK di Daniele): 1) migrazioni 0006 e
 > 0007 su Supabase; 2) su Supabase: conferma dell'email accesa, indirizzo di ritorno

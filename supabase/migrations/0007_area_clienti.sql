@@ -451,7 +451,9 @@ left join aste a on a.id_annuncio = r.id_annuncio;
 create or replace view gestione_analisi with (security_invoker = true) as
 select p.*, cl.nome as cliente_nome, cl.cognome as cliente_cognome, cl.email as cliente_email, cl.telefono as cliente_telefono,
        a.tipologie_pvp, a.categoria, a.comune, a.sigla_provincia, a.tribunale, a.procedura, a.anno_procedura, a.link_pvp,
-       c.id_annuncio is not null as perizia_letta, c.stato_occupazione as occupazione_perizia, c.abusi as abusi_perizia
+       a.prezzo_base, a.offerta_minima,
+       c.id_annuncio is not null as perizia_letta, c.stato_occupazione as occupazione_perizia, c.abusi as abusi_perizia,
+       c.dati as scheda_perizia   -- la scheda già letta dal motore: da qui la bozza immediata per lo staff
 from analisi_perizie p
 join clienti cl on cl.id = p.cliente_id
 join aste a on a.id_annuncio = p.id_annuncio

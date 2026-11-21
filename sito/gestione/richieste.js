@@ -1,6 +1,7 @@
 // Quello che arriva dall'area personale dei clienti: richieste di consulenza e di contatto,
 // analisi della perizia da preparare, e i mandati. Solo lo staff (regole della migrazione 0007).
 import { $, avvia, conPulsante, dati, h, messaggio, nomeCliente, quando, sb } from "./gestione.js";
+import { bozzaPer, restaDaCompletare } from "./bozza-analisi.js";
 
 const sessione = await avvia("richieste");
 
@@ -42,6 +43,8 @@ async function carica() {
   /** Un pulsante che cambia qualcosa e ricarica l'elenco. */
   const fai = (testo, tabella, id, modifiche, opzioni = {}) => h("button", { class: `btn ${opzioni.classe ?? ""}`, type: "button",
     onclick: (e) => {
+      const blocco = opzioni.blocca?.();
+      if (blocco) return messaggio(blocco, "wa");
       if (opzioni.conferma && !confirm(opzioni.conferma)) return;
       conPulsante(e.currentTarget, async () => {
         dati(await sb.from(tabella).update(typeof modifiche === "function" ? modifiche() : modifiche).eq("id", id));
@@ -83,6 +86,26 @@ async function carica() {
           const campi = Object.fromEntries(PARTI.map(([k]) => [k, h("textarea", { id: `a-${p.id}-${k}`, rows: 4 }, p[k] ?? "")]));
           const nota = h("textarea", { id: `a-${p.id}-nota`, rows: 2 }, p.nota_staff ?? "");
           const testo = () => ({ ...Object.fromEntries(PARTI.map(([k]) => [k, campi[k].value.trim() || null])), nota_staff: nota.value.trim() || null, rivista_da: sessione.profilo.id });
+          const bozza = bozzaPer(p);
+          const usaBozza = () => {
+            const piene = PARTI.filter(([k]) => campi[k].value.trim());
+            if (piene.length && !confirm("Le caselle già scritte verranno sostituite con la bozza. Confermi?")) return;
+            for (const [k] of PARTI) campi[k].value = bozza.parti[k] ?? "";
+            messaggio("Bozza copiata nelle caselle: rivedila sulla perizia prima di salvarla.");
+          };
+          const riquadroBozza = !bozza ? h("p", { class: "avviso avviso--wa", style: "margin:0" }, "Nessuna bozza automatica: la perizia non è ancora stata letta dal motore.")
+            : h("div", { class: "avviso avviso--wa", style: "margin:0;display:grid;gap:8px" }, ...[
+              bozza.problema && h("div", {}, bozza.problema),
+              bozza.origine === "lettura" && h("div", {}, h("strong", {}, "Bozza automatica dalla lettura della perizia"),
+                bozza.info.creataIl ? ` del ${quando(bozza.info.creataIl)}` : "", ". ",
+                bozza.info.documenti.length ? `Documenti letti: ${bozza.info.documenti.join("; ")}. ` : "",
+                "È una bozza scritta dall'AI: va controllata sulla perizia."),
+              bozza.origine === "scheda" && h("div", {}, h("strong", {}, "Bozza automatica dai dati già letti dal motore"),
+                ". Copre poco il metodo di stima e i vincoli: la lettura dedicata della perizia arriva con l'aggiornamento notturno."),
+              bozza.daVerificare.length > 0 && h("div", {}, h("strong", {}, "Da verificare (non va al cliente):"),
+                h("ul", { style: "margin:4px 0 0 20px" }, bozza.daVerificare.map((x) => h("li", {}, x)))),
+              bozza.parti && h("div", {}, h("button", { class: "btn", type: "button", onclick: usaBozza }, "Usa la bozza")),
+            ].filter(Boolean));
           return h("article", { class: "asta" },
             h("div", {},
               h("div", { class: "titolo" }, cliente(p), " ", tag(STATI_ANALISI[p.stato])),
@@ -90,18 +113,22 @@ async function carica() {
               asta(p),
               h("div", { class: "fatti" }, p.perizia_letta
                 ? `Dalla perizia letta: occupazione ${p.occupazione_perizia ?? "non indicata"}; abusi ${p.abusi_perizia == null ? "non indicati" : p.abusi_perizia ? "segnalati" : "non segnalati"}.`
-                : "Perizia non ancora letta dal motore: va aperta dal PVP.")),
+                : "Perizia non ancora letta dal motore: va aperta dal PVP.",
+                p.stato === "richiesta" && bozzaPer(p)?.origine === "lettura" && " Bozza automatica pronta da rivedere.")),
             h("div", {}),
             h("div", { class: "azioni" }, h("button", { class: "btn", type: "button", "aria-expanded": String(aperta),
               onclick: () => { analisiAperta = aperta ? null : p.id; carica(); } }, aperta ? "Chiudi" : p.stato === "pronta" ? "Rivedi" : "Scrivi l'analisi")),
             aperta && h("div", { class: "scarto", style: "display:grid;gap:16px" },
+              riquadroBozza,
               PARTI.map(([k, etichetta]) => h("div", { class: "campo c12" }, h("label", { for: `a-${p.id}-${k}` }, etichetta), campi[k])),
               h("div", { class: "campo c12" }, h("label", { for: `a-${p.id}-nota` }, "Nota interna (il cliente non la vede)"), nota),
               h("div", { class: "azioni" },
                 fai("Salva bozza", "analisi_perizie", p.id, () => ({ ...testo(), stato: p.stato === "pronta" ? "pronta" : "in_revisione" }), { fatto: "Bozza salvata." }),
                 fai(p.stato === "pronta" ? "Aggiorna il testo pronto" : "Rendi pronta per il cliente", "analisi_perizie", p.id,
                   () => ({ ...testo(), stato: "pronta", pronta_il: p.pronta_il ?? new Date().toISOString() }),
-                  { classe: "btn--primario", conferma: "Il cliente vedrà subito questo testo nella sua area personale. Confermi?", fatto: "Analisi pronta: il cliente ora la vede." }),
+                  { classe: "btn--primario", conferma: "Il cliente vedrà subito questo testo nella sua area personale. Confermi?", fatto: "Analisi pronta: il cliente ora la vede.",
+                    blocca: () => restaDaCompletare(PARTI.map(([k]) => campi[k].value))
+                      && "Nel testo ci sono ancora i promemoria della bozza («da ricavare dalla perizia»): completali o toglili prima di renderla pronta." }),
                 p.stato !== "pronta" && fai("Perizia non disponibile", "analisi_perizie", p.id, () => ({ nota_staff: nota.value.trim() || null, stato: "non_disponibile" }),
                   { classe: "btn--piano", conferma: "Il cliente vedrà «perizia non disponibile» e questa richiesta non conterà nel suo tetto di 3. Confermi?" }))));
         })),

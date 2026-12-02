@@ -21,3 +21,8 @@
 .nessuno{color:var(--muted);font-size:15px}
 .ben{margin-bottom:24px}
 .ben p{margin-top:4px}
+/* ricerche automatiche del cliente */
+.ricerca-cliente.spenta .titolo{color:var(--muted)}
+.trovate{margin:8px 0 0;padding-left:18px;display:grid;gap:4px;font-size:15px}
+.modulo-ricerca{margin-top:24px;padding-top:24px;border-top:1px solid var(--bordi)}
+.modulo-ricerca h3{margin-bottom:12px}

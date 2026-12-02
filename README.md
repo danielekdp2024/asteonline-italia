@@ -4,7 +4,9 @@ Ogni notte alle 03:30 raccoglie le aste del **Portale delle Vendite Pubbliche** 
 le salva in un database **Supabase** e archivia tutti i documenti (avviso, ordinanza, perizia,
 planimetrie, foto) sul tuo **Google Drive**. Gira su **GitHub Actions**, quindi il Mac può restare spento.
 
-Zone attuali: tutto il **Lazio** — Roma, Viterbo, Rieti, Latina, Frosinone (circa 2.700 aste attive).
+Zone attuali:
+- tutto il **Lazio** — Roma, Viterbo, Rieti, Latina, Frosinone (circa 1.800 aste future a dicembre 2026);
+- tutta la **Lombardia** — tutte le 12 province (circa 2.150 aste future a dicembre 2026; aggiunta il 02/12/2026).
 
 ---
 

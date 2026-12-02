@@ -29,6 +29,11 @@ function azioneInSospeso() {
       prov: q.get("prov"), comune: q.get("comune"), cat: q.get("cat") };
     try { localStorage.setItem("aoi-azione", JSON.stringify(a)); } catch { /* senza memoria si perde solo la comodità */ }
   }
+  // scheda dettagliata: ?scheda=123 (dal sito o da questa pagina); resta da parte come le azioni
+  const scheda = q.get("scheda");
+  if (/^\d+$/.test(scheda ?? "")) {
+    try { localStorage.setItem("aoi-azione", JSON.stringify({ tipo: "scheda", asta: Number(scheda) })); } catch { /* idem */ }
+  }
   if (location.search) history.replaceState(null, "", location.pathname + location.hash);
 })();
 
@@ -242,13 +247,16 @@ function completa(m) {
 async function area(io) {
   $("#chi").textContent = [io.nome, io.cognome].filter(Boolean).join(" ");
   const fatto = await eseguiAzione();
-  const [seguite, zone, analisi, richieste, proposte] = await Promise.all([
+  if (fatto?.scheda) return schedaDettagliata(fatto.scheda, io);
+  const [seguite, zone, analisi, richieste, proposte, scouting] = await Promise.all([
     sb.from("mie_aste_seguite").select("*").order("data_ora_vendita"),
     sb.from("mie_zone_seguite").select("*").order("id"),
     sb.from("mie_analisi").select("*").order("richiesta_il", { ascending: false }),
     sb.from("mie_richieste").select("*").order("creato_il", { ascending: false }),
     sb.from("mie_aste_proposte").select("*").order("data_ora_vendita"),
+    sb.from("mio_scouting").select("*").maybeSingle(),
   ]).then((r) => r.map(esito));
+  const regioni = scouting?.deve_scegliere ? esito(await sb.from("regioni_scouting").select("*")) : [];
   const ricarica = async () => area(esito(await sb.from("mio_profilo").select("*").maybeSingle()));
   const azione = (testo, f, classe = "") => h("button", { class: `btn ${classe}`, type: "button",
     onclick: (e) => conPulsante(e.currentTarget, async () => { esito(await f()); await ricarica(); }) }, testo);
@@ -257,6 +265,9 @@ async function area(io) {
     h("div", { class: "ben" }, h("h1", {}, `Ciao ${io.nome}`),
       h("p", { class: "muted" }, "Qui trovi le aste e le zone che segui, le analisi che hai chiesto e le tue richieste.")),
     fatto?.avviso && h("p", { class: `avviso avviso--${fatto.tipo}` }, fatto.avviso),
+
+    // schede dettagliate (dopo la call conoscitiva)
+    sezioneScouting(scouting, regioni, ricarica),
 
     // consulenza
     h("section", { class: "card", id: "consulenza" }, h("h2", {}, "Richiedi consulenza"),
@@ -385,6 +396,7 @@ async function eseguiAzione() {
   try { localStorage.removeItem("aoi-azione"); } catch { /* pazienza */ }
   try {
     if (a.tipo === "consulenza") return { vai: "consulenza", astaConsulenza: a.asta };
+    if (a.tipo === "scheda" && a.asta) return { scheda: a.asta };
     if (a.tipo === "segui" && a.asta) {
       esito(await sb.rpc("segui_asta", { p_id_annuncio: a.asta }));
       return { vai: "aste", tipo: "ok", avviso: "Ora segui questa asta: qui sotto vedrai se cambiano prezzo, data o stato." };
@@ -401,4 +413,93 @@ async function eseguiAzione() {
     return { tipo: "ko", avviso: e.message };
   }
   return null;
+}
+
+// ───────────────────────── schede dettagliate (migrazione 0008) ─────────────────────────
+// Dopo la call conoscitiva lo staff apre l'accesso per un periodo; il cliente lavora su una regione.
+const giorno = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "");
+
+function sezioneScouting(sc, regioni, ricarica) {
+  if (!sc) {
+    return h("section", { class: "card", id: "schede" }, h("h2", {}, "Schede dettagliate"),
+      h("p", {}, "Valore di stima del perito, perizia, storico delle vendite e analisi della perizia sono nella scheda dettagliata. Si apre dopo una call conoscitiva gratuita di 20 minuti."),
+      h("div", { style: "margin-top:16px" }, h("a", { class: "btn btn--primario", href: "#consulenza" }, "Prenota la call gratuita")));
+  }
+  if (sc.deve_scegliere) {
+    return h("section", { class: "card", id: "schede" }, h("h2", {}, "Schede dettagliate"),
+      h("p", { class: "avviso avviso--ok" }, `Il tuo accesso è attivo fino al ${giorno(sc.al)}. Scegli la regione su cui vuoi lavorare: vedrai le schede dettagliate delle aste di quella regione.`),
+      h("form", { novalidate: true, onsubmit: (e) => { e.preventDefault(); conPulsante(e.submitter, async () => {
+        const v = $("#regione-scouting").value;
+        if (!v) { messaggio("Scegli una regione.", "ko"); return; }
+        const nome = regioni.find((r) => String(r.cod_regione) === v)?.nome ?? "";
+        if (!confirm(`Confermi ${nome}? Per cambiarla dopo dovrai scriverci.`)) return;
+        esito(await sb.rpc("scegli_regione_scouting", { p_cod_regione: Number(v) }));
+        messaggio(`Regione scelta: ${nome}.`);
+        await ricarica();
+      }); } },
+        h("div", { class: "campo c12", style: "max-width:360px;margin-top:16px" }, h("label", { for: "regione-scouting" }, "Regione"),
+          h("select", { id: "regione-scouting" }, h("option", { value: "" }, "Scegli…"), ...regioni.map((r) => h("option", { value: r.cod_regione }, r.nome)))),
+        h("div", { style: "margin-top:16px" }, h("button", { class: "btn btn--primario", type: "submit" }, "Conferma la regione"))));
+  }
+  return h("section", { class: "card", id: "schede" }, h("h2", {}, "Schede dettagliate"),
+    h("p", {}, `Regione: `, h("strong", {}, sc.regione), ` · accesso attivo fino al ${giorno(sc.al)}.`),
+    h("p", { class: "muted piccolo", style: "margin-top:6px" }, "Cerca le aste sulla mappa o in elenco: nella scheda di ogni asta della tua regione trovi «Apri la scheda dettagliata»."),
+    h("div", { style: "margin-top:16px" }, h("a", { class: "btn btn--primario", href: `../#cerca?zona=${encodeURIComponent(sc.regione)}&v=mappa` }, `Aste in ${sc.regione} sulla mappa`)));
+}
+
+async function schedaDettagliata(id, io) {
+  const torna = h("p", { style: "margin-bottom:16px" }, h("a", { href: "./" }, "← Torna alla tua area"), " · ", h("a", { href: `../#asta/${id}` }, "Scheda pubblica"));
+  let s;
+  try {
+    s = esito(await sb.rpc("scheda_dettagliata", { p_id_annuncio: id }));
+  } catch (e) {
+    pagina.replaceChildren(torna, h("div", { class: "card" }, h("h1", {}, "Scheda dettagliata"),
+      h("p", { class: "avviso avviso--wa", style: "margin:12px 0 16px" }, e.message),
+      h("a", { class: "btn btn--primario", href: `?azione=consulenza&asta=${id}` }, "Prenota la call gratuita")));
+    return;
+  }
+  const p = s.perizia ?? {};
+  const sconto = (v) => (p.valore_stima && v ? `${Math.round((1 - v / p.valore_stima) * 100)}% sotto la stima` : "");
+  const voce = (t, v, nota) => h("div", { class: "riga" }, h("div", {}, h("div", { class: "fatti" }, t), h("div", { class: "titolo" }, v)), nota ? h("span", { class: "muted piccolo" }, nota) : h("span"));
+  const occ = p.stato_occupazione ? p.stato_occupazione.charAt(0).toUpperCase() + p.stato_occupazione.slice(1) : "Da verificare";
+  const dif = p.abusi === true ? "Segnalate in perizia" : p.abusi === false ? "Nessuna in perizia" : "Da verificare";
+  const titolo = `${s.tipologia || CATEGORIE[s.categoria] || "Immobile"} · ${s.comune ?? ""}${s.sigla_provincia ? ` (${s.sigla_provincia})` : ""}`;
+  document.title = `${titolo} · Scheda dettagliata · AsteOnline Italia`;
+  pagina.replaceChildren(torna,
+    h("div", { class: "ben" }, h("h1", {}, titolo),
+      h("p", { class: "muted" }, [s.indirizzo, s.tribunale && (/^tribunale/i.test(s.tribunale) ? s.tribunale : `Tribunale di ${s.tribunale}`), s.procedura && `RGE ${s.procedura}${s.anno_procedura ? `/${s.anno_procedura}` : ""}`, s.numero_lotto && `lotto ${s.numero_lotto}`].filter(Boolean).join(" · "))),
+    h("section", { class: "card" }, h("h2", {}, "I tre numeri"),
+      voce("Valore di stima del perito", p.valore_stima ? euro(p.valore_stima) : "Non letto: da verificare nella perizia"),
+      voce("Prezzo base d'asta", euro(s.prezzo_base), sconto(s.prezzo_base)),
+      voce("Offerta minima", euro(s.offerta_minima), sconto(s.offerta_minima)),
+      voce("Prossimo esperimento di vendita", dataOra(s.data_ora_vendita), STATI_ASTA[s.stato] ?? s.stato)),
+    h("section", { class: "card" }, h("h2", {}, "Dalla perizia"),
+      voce("Stato di occupazione", occ), voce("Difformità e abusi", dif),
+      p.mq ? voce("Superficie", `${p.mq} m²${p.mq_tipo ? ` ${p.mq_tipo}` : ""}`) : null,
+      p.costo_regolarizzazione ? voce("Costo di regolarizzazione indicato", euro(p.costo_regolarizzazione)) : null,
+      p.spese_condominiali_insolute ? voce("Spese condominiali insolute", euro(p.spese_condominiali_insolute)) : null,
+      p.descrizione && h("p", { style: "margin-top:12px;line-height:1.6" }, p.descrizione),
+      !s.perizia && h("p", { class: "nessuno" }, "La perizia di questa asta non è ancora stata letta.")),
+    h("section", { class: "card" }, h("h2", {}, "Analisi della perizia"),
+      s.analisi
+        ? h("div", { class: "analisi-testo" }, [["Stato di occupazione", s.analisi.occupazione], ["Difformità e abusi", s.analisi.difformita], ["Come è stata fatta la stima", s.analisi.stima], ["Vincoli e spese a carico dell'aggiudicatario", s.analisi.vincoli_spese]]
+          .map(([t, v]) => h("div", {}, h("h3", {}, t), h("p", {}, v || "La perizia non riporta indicazioni su questo punto."))))
+        : h("div", {}, h("p", { class: "nessuno" }, "L'analisi di questa perizia non è ancora pronta."),
+          h("button", { class: "btn", type: "button", onclick: (e) => conPulsante(e.currentTarget, async () => {
+            await avvisaStaff("analisi", esito(await sb.rpc("richiedi_analisi", { p_id_annuncio: id })));
+            messaggio("Richiesta inviata: la trovi nella tua area appena è pronta.");
+          }) }, "Chiedi l'analisi"))),
+    h("section", { class: "card" }, h("h2", {}, "Storico delle vendite"),
+      s.storico.length === 0
+        ? h("p", { class: "nessuno" }, "Nessun esperimento precedente sul Portale delle Vendite Pubbliche.")
+        : s.storico.map((v) => voce(dataOra(v.data_vendita), `Base ${euro(v.prezzo_base)} · offerta minima ${euro(v.offerta_minima)}`, v.esito ?? ""))),
+    h("section", { class: "card" }, h("h2", {}, "Documenti"),
+      s.documenti.length === 0
+        ? h("p", { class: "nessuno" }, "Nessun documento pubblicato.")
+        : s.documenti.map((d) => h("div", { class: "riga" }, h("a", { href: d.link_pvp, target: "_blank", rel: "noopener" }, d.nome), h("span", { class: "muted piccolo" }, { PERIZ: "perizia", AVEND: "avviso di vendita", ORDIN: "ordinanza" }[d.tipo] ?? ""))),
+      h("p", { style: "margin-top:12px" }, h("a", { href: s.link_pvp, target: "_blank", rel: "noopener" }, "Apri l'asta sul PVP ↗"))),
+    h("section", { class: "card" }, h("h2", {}, "Valutazione OMI della zona"),
+      h("p", { class: "nessuno" }, "In preparazione: la aggiungiamo a ogni scheda nelle prossime settimane.")));
+  window.scrollTo(0, 0);
+  void io;
 }

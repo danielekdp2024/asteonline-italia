@@ -108,6 +108,10 @@ async function datiFinti() {
       (2, 'Roma: negozi e uffici', '{RM}', '{commerciale}', null, 250000, null);
     -- il cliente di prova ha già l'accesso: è Mario Rossi
     update clienti set utente_id = '${UTENTI[2].id}', email = '${UTENTI[2].email}' where id = 1;
+    -- scheda dettagliata (0008): aste nel Lazio, stima del perito, Mario abilitato dopo la call (la regione la sceglie lui)
+    update aste set cod_regione = 12, regione = 'Lazio';
+    update caratteristiche c set valore_stima = round(a.prezzo_base * 1.35, -3) from aste a where a.id_annuncio = c.id_annuncio;
+    insert into abilitazioni_scouting (cliente_id, dal, al, nota_staff) values (1, current_date, current_date + 90, 'call conoscitiva del 2/12');
     insert into mandati (cliente_id, stato, firmato_il) values (2, 'firmato', current_date - 3);
     insert into richieste (cliente_id, tipo, id_annuncio, messaggio, creato_il) values
       (1, 'consulenza', 4700002, 'Vorrei capire quanto costa sanare le difformità.', now() - interval '5 hours'),

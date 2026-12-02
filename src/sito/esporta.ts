@@ -19,7 +19,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { connettiPostgres } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, breveDescrizione, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
+import { bandiera, breveDescrizione, cittaTribunale, modalita, nomeTipologia, parole } from "./dati.js";
 import { Pubblicazione } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -124,7 +124,6 @@ async function main() {
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
     if (archivio && foto.length && !fotoOnline.has(id)) fotoNuove += await preparaFoto(archivio, id, foto);
-    const occ = occupazione(r.stato_occupazione);
     const rge = r.procedura ? `${r.procedura}${r.anno_procedura ? "/" + r.anno_procedura : ""}` : null;
     const comune = r.comune ?? null;
 
@@ -143,13 +142,11 @@ async function main() {
       base: num(r.prezzo_base),
       data: r.vendita,
       foto: foto.length,
-      occ,
-      ab: r.esito === "ok" ? r.abusi : null,
       mq: r.mq,
       cam: r.camere,
       bagni: r.bagni,
       kw: parole(r.descrizione, (r.pertinenze ?? []).join(" ")),
-      stima: num(r.valore_stima),
+      // occupazione, difformità e stima del perito NON si esportano: sono nella scheda dettagliata (migrazione 0008)
       fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
       pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
       // per la mappa (02/12/2026): posizione, indirizzo e descrizione breve della finestra del segnaposto

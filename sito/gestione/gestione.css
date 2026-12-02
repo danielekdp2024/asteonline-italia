@@ -151,3 +151,6 @@ dialog .corpo{padding:24px;overflow:auto}
 .scelta .proposte button:hover,.scelta .proposte button:focus-visible{background:var(--perla)}
 
 @media (prefers-reduced-motion:no-preference){ .btn,.schede button{transition:background-color .12s,border-color .12s,color .12s} }
+/* accesso alle schede dettagliate (scouting.js) */
+.asta.abilitazione{grid-template-columns:minmax(0,1fr) auto}
+@media (max-width:899px){ .asta.abilitazione{grid-template-columns:minmax(0,1fr)} }

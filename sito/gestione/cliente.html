@@ -76,6 +76,35 @@
       </div>
     </form>
 
+    <!-- accesso alle schede dettagliate (dopo la call conoscitiva) -->
+    <section class="card" id="sezione-scouting" hidden style="margin-top:16px" aria-labelledby="h-scouting">
+      <h2 id="h-scouting">Accesso alle schede dettagliate</h2>
+      <p class="muted piccolo" style="margin:-8px 0 16px">Dopo la call conoscitiva: il cliente vede le schede dettagliate (stima del perito, perizia, storico, analisi) delle aste di una regione, nel periodo indicato.</p>
+      <div id="scouting-elenco"></div>
+      <form id="form-scouting" novalidate style="margin-top:16px">
+        <div class="campi">
+          <div class="campo c4">
+            <label for="s-regione">Regione</label>
+            <select id="s-regione"><option value="">La sceglie il cliente</option></select>
+          </div>
+          <div class="campo c4">
+            <label for="s-dal">Dal</label>
+            <input type="date" id="s-dal" required>
+          </div>
+          <div class="campo c4">
+            <label for="s-al">Al</label>
+            <input type="date" id="s-al" required aria-describedby="e-s-al">
+            <span class="errore-campo" id="e-s-al" hidden>La fine dell'accesso viene prima dell'inizio: correggi una delle due date.</span>
+          </div>
+          <div class="campo c12">
+            <label for="s-nota">Nota per lo staff <span class="muted">(facoltativa)</span></label>
+            <input type="text" id="s-nota" autocomplete="off" placeholder="Per esempio: mandato firmato il 2/12">
+          </div>
+        </div>
+        <div class="azioni" style="margin-top:16px"><button class="btn btn--primario" type="submit">Attiva l'accesso</button></div>
+      </form>
+    </section>
+
     <!-- ricerche e aste compatibili -->
     <section id="sezione-ricerche" hidden>
       <div class="testata" style="margin:40px 0 0">

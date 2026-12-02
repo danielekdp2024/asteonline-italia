@@ -1,6 +1,7 @@
 // Scheda cliente: dati, ricerche (crea / modifica / disattiva) e aste compatibili per ricerca,
 // con "Proponi" e "Scarta". Al salvataggio di una ricerca parte trova_abbinamenti.
 import { $, avvia, conPulsante, dati, euro, h, messaggio, nomeCliente, quando, sb, schedaAsta } from "./gestione.js";
+import { apriScouting } from "./scouting.js";
 
 const MASSIMO = 200; // aste mostrate per elenco
 const parametri = new URLSearchParams(location.search);
@@ -43,6 +44,7 @@ async function apri() {
     form.nome.focus();
     return;
   }
+  apriScouting(idCliente);
   $("#sezione-ricerche").hidden = false;
   $("#nuova-ricerca").addEventListener("click", () => apriRicerca(null));
   preparaFinestra();

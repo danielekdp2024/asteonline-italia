@@ -155,6 +155,13 @@ describe("ricerche impostate dal cliente", () => {
       "select attiva_mia_ricerca(min(id), true) from mie_ricerche where not attiva")).rejects.toThrow(/3 ricerche attive/);
   });
 
+  it("sceglie i comuni solo nella sua regione e li rivede per nome", async () => {
+    expect(await come("anna", "select cod_istat, nome from comuni_scouting")).toEqual([{ cod_istat: 58091, nome: "Roma" }]);
+    expect(await come("sara", "select * from comuni_scouting")).toEqual([]);
+    expect(await come("anna", salva("p_comuni => '{58091}'"), "select comuni_nomi, aste from mie_ricerche"))
+      .toEqual([{ comuni_nomi: ["Roma (RM)"], aste: 3 }]); // senza budget: tutte e tre le aste di Roma
+  });
+
   it("il cliente vede se può impostare le ricerche; non lancia gli abbinamenti da sé né scrive la tabella", async () => {
     expect(await come("anna", "select puo_impostare_ricerche from mio_scouting")).toEqual([{ puo_impostare_ricerche: true }]);
     expect(await come("mario", "select puo_impostare_ricerche from mio_scouting")).toEqual([{ puo_impostare_ricerche: false }]);

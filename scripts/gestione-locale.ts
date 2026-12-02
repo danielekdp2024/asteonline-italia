@@ -78,6 +78,8 @@ async function datiFinti() {
     [4700012, "terreni", "Terreno agricolo", "LT", 59011, "Latina", "Strada Sabotino", 41.45, 12.85, 42000, 31500, 55, null],
     [4700013, "residenziale", "Appartamento", "VT", 56059, "Viterbo", "Via Vicenza 8", 42.425, 12.11, 79000, 59250, 6,
       { mq: 65, camere: 2, bagni: 1, piano: "3°", ascensore: false, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
+    [4700014, "residenziale", "Appartamento", "RM", 58091, "Roma", "Via di Torre Angela 120", 41.866, 12.627, 49000, 36750, 30,
+      { mq: 68, camere: 2, bagni: 1, piano: "1", ascensore: false, abusi: false, stato_occupazione: "libero", tipologia: "appartamento" }],
   ];
   for (const [id, cat, tip, prov, cod, comune, ind, lat, lon, base, minima, giorni, per] of aste) {
     await db.query(
@@ -111,7 +113,11 @@ async function datiFinti() {
     -- scheda dettagliata (0008): aste nel Lazio, stima del perito, Mario abilitato dopo la call (la regione la sceglie lui)
     update aste set cod_regione = 12, regione = 'Lazio';
     update caratteristiche c set valore_stima = round(a.prezzo_base * 1.35, -3) from aste a where a.id_annuncio = c.id_annuncio;
-    insert into abilitazioni_scouting (cliente_id, dal, al, nota_staff) values (1, current_date, current_date + 90, 'call conoscitiva del 2/12');
+    insert into abilitazioni_scouting (cliente_id, dal, al, nota_staff, puo_impostare_ricerche) values
+      (1, current_date, current_date + 90, 'call conoscitiva del 2/12', true);
+    -- ricerche dei mandati (0009): CAP delle aste di Roma
+    update aste set cap = case id_annuncio when 4700014 then '00133' when 4700006 then '00174' when 4700007 then '00189'
+      when 4700008 then '00191' when 4700009 then '00195' else null end;
     insert into mandati (cliente_id, stato, firmato_il) values (2, 'firmato', current_date - 3);
     insert into richieste (cliente_id, tipo, id_annuncio, messaggio, creato_il) values
       (1, 'consulenza', 4700002, 'Vorrei capire quanto costa sanare le difformità.', now() - interval '5 hours'),
@@ -255,7 +261,8 @@ async function dati(metodo: string, risorsa: string, q: URLSearchParams, corpo: 
     const arg = Object.keys(corpo ?? {}).map((k) => {
       const i = (def.nomi ?? []).indexOf(k);
       if (i < 0) throw new Errore(404, "PGRST202", `la funzione ${f} non ha il parametro ${k}`);
-      params.push(corpo[k] === null ? null : Array.isArray(corpo[k]) ? `{${corpo[k].join(",")}}` : String(corpo[k]));
+      const v = corpo[k];
+      params.push(v === null ? null : Array.isArray(v) ? `{${v.join(",")}}` : typeof v === "object" ? JSON.stringify(v) : String(v));
       return `${nome(k)} => $${params.length}::${def.tipi[i]}`;
     });
     sql = def.vuota // le funzioni che non restituiscono nulla rispondono null, come su Supabase

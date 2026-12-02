@@ -154,3 +154,10 @@ dialog .corpo{padding:24px;overflow:auto}
 /* accesso alle schede dettagliate (scouting.js) */
 .asta.abilitazione{grid-template-columns:minmax(0,1fr) auto}
 @media (max-width:899px){ .asta.abilitazione{grid-template-columns:minmax(0,1fr)} }
+/* area disegnata sulla mappa (ricerche) */
+.area-comandi{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.area-stato{margin:8px 0}
+.area-mappa{height:320px;border:1px solid var(--bordi);border-radius:var(--r);background:var(--perla)}
+.area-mappa.in-disegno{cursor:crosshair}
+.area-mappa.in-disegno .leaflet-container,.area-mappa.in-disegno.leaflet-container{cursor:crosshair}
+@media (max-width:719px){ .area-mappa{height:260px} }

@@ -2,6 +2,7 @@
 // con "Proponi" e "Scarta". Al salvataggio di una ricerca parte trova_abbinamenti.
 import { $, avvia, conPulsante, dati, euro, h, messaggio, nomeCliente, quando, sb, schedaAsta } from "./gestione.js";
 import { apriScouting } from "./scouting.js";
+import { areaInParole, disegnatore, leggiCap } from "./area-mappa.js";
 
 const MASSIMO = 200; // aste mostrate per elenco
 const parametri = new URLSearchParams(location.search);
@@ -123,11 +124,14 @@ function inParole(r) {
   const zona = [
     r.province?.length && `province: ${r.province.join(", ")}`,
     r.comuni?.length && `comuni: ${r.comuni.map((c) => comuniNoti.get(c) ?? c).join(", ")}`,
+    r.cap?.length && `CAP ${r.cap.join(", ")}`,
     r.raggio_km && `entro ${r.raggio_km} km dal punto ${Number(r.centro_lat).toFixed(3)}, ${Number(r.centro_lon).toFixed(3)}`,
+    areaInParole(r.area),
   ].filter(Boolean);
+  if (r.creata_da === "cliente") p.push("impostata dal cliente");
   p.push(zona.length ? zona.join(" oppure ") : "ovunque");
   p.push(r.categorie?.length ? r.categorie.map((c) => CATEGORIE[c] ?? c).join(", ") : "tutte le categorie");
-  const campo = r.campo_prezzo === "prezzo_base" ? "prezzo base" : "offerta minima";
+  const campo = r.campo_prezzo === "prezzo_base" ? "base d'asta" : "offerta minima";
   if (r.prezzo_min != null && r.prezzo_max != null) p.push(`${campo} tra ${euro(r.prezzo_min)} e ${euro(r.prezzo_max)}`);
   else if (r.prezzo_max != null) p.push(`${campo} fino a ${euro(r.prezzo_max)}`);
   else if (r.prezzo_min != null) p.push(`${campo} da ${euro(r.prezzo_min)}`);
@@ -291,7 +295,7 @@ function chiediMotivo(a, nodo, pulsante, cambia) {
 
 // ───────────────────────── finestra della ricerca ─────────────────────────
 let inModifica = null; // la ricerca aperta nella finestra (null = nuova)
-let sProvince, sComuni, sCentro;
+let sProvince, sComuni, sCentro, dArea;
 
 /**
  * Campo "scrivi e scegli" (province, comuni). cerca(testo) → [{ valore, etichetta }].
@@ -356,6 +360,8 @@ function preparaFinestra() {
   $("#r-province").addEventListener("focus", () => $("#r-province").dispatchEvent(new Event("input")));
   sComuni = scelta($("#s-comuni"), { cerca: cercaComuni });
   sCentro = scelta($("#s-centro"), { cerca: cercaComuni, multipla: false, alCambio: centroScelto });
+  dArea = disegnatore($("#r-area"));
+  $("#r-cap").addEventListener("input", () => segnala($("#r-cap"), "#e-r-cap", false));
   $("#fr-chiudi").addEventListener("click", () => finestra.close());
   $("#fr-annulla").addEventListener("click", () => finestra.close());
   $("#form-ricerca").addEventListener("submit", salvaRicerca);
@@ -401,8 +407,10 @@ function apriRicerca(r) {
   $("#r-centro-nota").textContent = r?.raggio_km ? "Centro già impostato (coordinate qui sotto). Per cambiarlo scegli un comune."
     : "Il centro si ricava dalle aste di quel comune già in archivio.";
   v("#r-raggio", r?.raggio_km); v("#r-lat", r?.centro_lat); v("#r-lon", r?.centro_lon);
+  v("#r-cap", r?.cap?.join(", "));
+  dArea.imposta(r?.area);
   for (const c of document.querySelectorAll("#r-categorie input")) c.checked = r?.categorie?.includes(c.value) ?? false;
-  for (const c of document.querySelectorAll("input[name=campo_prezzo]")) c.checked = c.value === (r?.campo_prezzo ?? "offerta_minima");
+  for (const c of document.querySelectorAll("input[name=campo_prezzo]")) c.checked = c.value === (r?.campo_prezzo ?? "prezzo_base");
   v("#r-prezzo-min", r?.prezzo_min); v("#r-prezzo-max", r?.prezzo_max);
   v("#r-mq-min", r?.mq_min); v("#r-mq-max", r?.mq_max); v("#r-camere", r?.camere_min); v("#r-bagni", r?.bagni_min);
   v("#r-piano-min", r?.piano_min); v("#r-piano-max", r?.piano_max);
@@ -414,6 +422,7 @@ function apriRicerca(r) {
   $("#finestra-ricerca").showModal();
   $("#finestra-ricerca .corpo").scrollTop = 0;
   $("#r-nome").focus();
+  dArea.mostra();
 }
 
 async function salvaRicerca(ev) {
@@ -426,6 +435,8 @@ async function salvaRicerca(ev) {
     province: lista(sProvince.valori().map((x) => x.valore)),
     comuni: lista(sComuni.valori().map((x) => x.valore)),
     raggio_km: n("#r-raggio"), centro_lat: n("#r-lat"), centro_lon: n("#r-lon"),
+    cap: lista(leggiCap($("#r-cap").value)),
+    area: dArea.valore(),
     categorie: lista([...document.querySelectorAll("#r-categorie input:checked")].map((c) => c.value)),
     campo_prezzo: $("input[name=campo_prezzo]:checked").value,
     prezzo_min: n("#r-prezzo-min"), prezzo_max: n("#r-prezzo-max"),
@@ -442,6 +453,7 @@ async function salvaRicerca(ev) {
   const errori = [
     [!r.nome, "#r-nome", "#e-r-nome"],
     [r.raggio_km != null && (r.centro_lat == null || r.centro_lon == null || r.raggio_km <= 0), "#r-raggio", "#e-r-raggio"],
+    [r.cap?.some((c) => !/^\d{5}$/.test(c)), "#r-cap", "#e-r-cap"],
     [r.prezzo_min != null && r.prezzo_max != null && r.prezzo_max < r.prezzo_min, "#r-prezzo-max", "#e-r-prezzo"],
     [r.mq_min != null && r.mq_max != null && r.mq_max < r.mq_min, "#r-mq-max", "#e-r-mq"],
     [r.piano_min != null && r.piano_max != null && r.piano_max < r.piano_min, "#r-piano-max", "#e-r-piano"],

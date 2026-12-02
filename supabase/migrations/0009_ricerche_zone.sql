@@ -258,6 +258,7 @@ grant execute on function area_valida(jsonb), punto_in_area(double precision, do
 -- Le ricerche che il cliente ha impostato e le aste trovate (le vede tutte: è lui che fa lo scouting).
 create or replace view mie_ricerche with (security_barrier = true) as
   select r.id, r.nome, r.attiva, r.comuni, r.cap, r.area, r.categorie, r.prezzo_max, r.mq_min, r.camere_min, r.creato_il,
+    (select array_agg(k.nome || ' (' || k.sigla_provincia || ')' order by k.nome) from comuni k where k.cod_istat = any(r.comuni)) comuni_nomi,
     (select count(*)::int from abbinamenti b join aste a on a.id_annuncio = b.id_annuncio
       where b.ricerca_id = r.id and a.stato = 'in_corso') aste
   from ricerche r
@@ -271,5 +272,13 @@ create or replace view mie_ricerche_aste with (security_barrier = true) as
   join aste a on a.id_annuncio = b.id_annuncio
   where r.cliente_id = mio_cliente_id() and r.creata_da = 'cliente' and a.stato = 'in_corso';
 
-revoke all on mie_ricerche, mie_ricerche_aste from public, anon;
-grant select on mie_ricerche, mie_ricerche_aste to authenticated;
+-- I comuni fra cui il cliente sceglie la zona: solo quelli della regione del suo accesso.
+create or replace view comuni_scouting with (security_barrier = true) as
+  select k.cod_istat, k.nome, k.sigla_provincia
+  from mia_abilitazione() a
+  join province p on p.cod_regione = a.cod_regione
+  join comuni k on k.sigla_provincia = p.sigla
+  where a.id is not null;
+
+revoke all on mie_ricerche, mie_ricerche_aste, comuni_scouting from public, anon;
+grant select on mie_ricerche, mie_ricerche_aste, comuni_scouting to authenticated;

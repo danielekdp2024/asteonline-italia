@@ -18,7 +18,8 @@
     "drive:prova": "tsx scripts/prova-drive.ts",
     "db:migra": "tsx scripts/migra.ts",
     "sito:esporta": "tsx src/sito/esporta.ts",
-    "gestione:locale": "tsx scripts/gestione-locale.ts"
+    "gestione:locale": "tsx scripts/gestione-locale.ts",
+    "omi:carica": "tsx scripts/carica-omi.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

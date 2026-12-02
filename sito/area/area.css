@@ -26,3 +26,9 @@
 .trovate{margin:8px 0 0;padding-left:18px;display:grid;gap:4px;font-size:15px}
 .modulo-ricerca{margin-top:24px;padding-top:24px;border-top:1px solid var(--bordi)}
 .modulo-ricerca h3{margin-bottom:12px}
+/* quotazioni OMI nella scheda dettagliata */
+.tabella-omi{margin-top:12px;font-size:15px}
+.tabella-omi [role=row]{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px solid var(--bordi)}
+.tabella-omi .intestazione{font-weight:500;color:var(--muted);font-size:14px}
+.tabella-omi .num{text-align:right;font-variant-numeric:tabular-nums}
+.tabella-omi .intestazione span:nth-child(n+3){text-align:right}

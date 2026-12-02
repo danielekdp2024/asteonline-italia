@@ -135,6 +135,21 @@ const CATEGORIE = { residenziale: "Residenziale", commerciale: "Commerciale", bo
 const STATI_ASTA = { rinviata: "rinviata", sospesa: "sospesa", revocata: "revocata", deserta: "deserta", aggiudicata: "aggiudicata",
   in_attesa_esito: "in attesa di esito", rimossa: "rimossa dal PVP", sconosciuto: "stato non noto" };
 
+const NUMERI = { stima: "Stima", base: "Prezzo base", minima: "Offerta minima" };
+/**
+ * Esito del controllo dei tre numeri (migrazione 0011, regole di RADAR D198): «da controllare» se uno
+ * manca o non torna; le attenzioni (spiegate) si mostrano senza bloccare.
+ */
+export function controlloTreNumeri(t) {
+  if (!t) return null;
+  const note = Object.entries(NUMERI).filter(([k]) => t[k]?.esito && t[k].esito !== "OK")
+    .map(([k, nome]) => h("span", { class: `tag ${["MANCANTE", "DUBBIO"].includes(t[k].esito) ? "tag--ko" : "tag--wa"}`, title: t[k].nota ?? "" },
+      t[k].nota ?? `${nome}: ${t[k].esito.toLowerCase()}`));
+  return h("div", { class: "verifiche tre-numeri" },
+    t.da_controllare ? h("span", { class: "tag tag--ko" }, "Tre numeri da controllare") : h("span", { class: "tag tag--ok" }, "Tre numeri controllati"),
+    note);
+}
+
 /**
  * Una riga di `gestione_abbinamenti` → scheda dell'asta. Solo dati oggettivi: mai valutazioni.
  * `azioni`: elementi da mettere a destra (pulsanti).
@@ -162,10 +177,12 @@ export function schedaAsta(a, azioni = []) {
         " · ", h("a", { href: a.link_pvp, target: "_blank", rel: "noopener" }, "Apri sul PVP")),
       !a.perizia_letta && h("div", { class: "fatti" }, "Perizia non letta: i dati dell'immobile vanno verificati sul PVP."),
       a.da_verificare?.length > 0 && h("div", { class: "verifiche" },
-        a.da_verificare.map((m) => h("span", { class: "tag tag--wa" }, MOTIVI[m] ?? m)))),
+        a.da_verificare.map((m) => h("span", { class: "tag tag--wa" }, MOTIVI[m] ?? m))),
+      controlloTreNumeri(a.tre_numeri)),
     h("dl", { class: "prezzi" },
-      h("dt", {}, "Offerta minima"), h("dd", { class: `num ${a.campo_prezzo !== "prezzo_base" ? "forte" : ""}` }, euro(a.offerta_minima)),
+      h("dt", {}, "Stima del perito"), h("dd", { class: "num" }, a.valore_stima != null ? euro(a.valore_stima) : "non letta"),
       h("dt", {}, "Prezzo base"), h("dd", { class: `num ${a.campo_prezzo === "prezzo_base" ? "forte" : ""}` }, euro(a.prezzo_base)),
+      h("dt", {}, "Offerta minima"), h("dd", { class: `num ${a.campo_prezzo !== "prezzo_base" ? "forte" : ""}` }, euro(a.offerta_minima)),
       h("dt", {}, "Asta"), h("dd", { class: "num" }, dataOra(a.data_ora_vendita))),
     h("div", { class: "azioni" }, azioni));
 }

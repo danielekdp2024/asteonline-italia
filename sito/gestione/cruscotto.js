@@ -1,7 +1,9 @@
-// Accesso dello staff e cruscotto: le aste abbinate nell'ultima notte, per cliente.
+// Accesso dello staff e cruscotto: le aste abbinate nell'ultima notte (o negli ultimi 7 giorni: la
+// revisione della settimana), per cliente, con i tre numeri di ogni pratica.
 import { $, avvia, dati, h, nomeCliente, quando, sb, schedaAsta } from "./gestione.js";
 
 const MASSIMO = 500;
+let settimana = location.hash === "#settimana"; // revisione della settimana (ultimi 7 giorni)
 
 const chi = await avvia("cruscotto");
 if (chi) await cruscotto();
@@ -36,14 +38,26 @@ function accesso() {
 
 async function cruscotto() {
   $("#cruscotto").hidden = false;
+  if (!cruscotto.pronto) {
+    cruscotto.pronto = true;
+    for (const [id, si] of [["#periodo-notte", false], ["#periodo-settimana", true]]) {
+      $(id).addEventListener("click", () => { settimana = si; history.replaceState(null, "", si ? "#settimana" : location.pathname); cruscotto(); });
+    }
+  }
+  $("#periodo-notte").setAttribute("aria-selected", String(!settimana));
+  $("#periodo-settimana").setAttribute("aria-selected", String(settimana));
+  $("#titolo-cruscotto").textContent = settimana ? "Aste abbinate negli ultimi 7 giorni" : "Aste abbinate nell'ultima notte";
   try {
     // "ultima notte" = dall'inizio dell'ultima raccolta riuscita (gli abbinamenti si fanno alla fine della raccolta)
     const raccolte = dati(await sb.from("esecuzioni").select("inizio,fine").eq("stato", "ok").order("inizio", { ascending: false }).limit(1));
-    const da = raccolte[0]?.inizio ?? new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const da = settimana ? new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()
+      : raccolte[0]?.inizio ?? new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const righe = dati(await sb.from("gestione_abbinamenti").select("*").gte("trovato_il", da)
       .order("cliente_cognome").order("cliente_nome").order("data_ora_vendita").limit(MASSIMO));
 
-    $("#sottotitolo").textContent = raccolte[0]
+    $("#sottotitolo").textContent = settimana
+      ? "La revisione della settimana: per ogni pratica stima del perito, prezzo base e offerta minima, con il loro controllo."
+      : raccolte[0]
       ? `Ultima raccolta: ${quando(raccolte[0].inizio, true)}. Qui trovi le aste abbinate da allora, comprese quelle trovate salvando una ricerca.`
       : "Nessuna raccolta registrata: mostro le aste abbinate nelle ultime 24 ore.";
 
@@ -58,12 +72,13 @@ async function cruscotto() {
       numero(righe.length + (righe.length === MASSIMO ? "+" : ""), "aste abbinate"),
       numero(perCliente.size, perCliente.size === 1 ? "cliente interessato" : "clienti interessati"),
       numero(daValutare.filter((r) => r.completo).length, "complete, da valutare"),
-      numero(daValutare.filter((r) => !r.completo).length, "da verificare"));
+      numero(daValutare.filter((r) => !r.completo).length, "da verificare"),
+      numero(righe.filter((r) => r.tre_numeri?.da_controllare).length, "con i tre numeri da controllare"));
 
     const gruppi = $("#gruppi");
     if (!righe.length) {
       gruppi.replaceChildren(h("div", { class: "card vuoto" },
-        h("p", {}, "Nessuna asta nuova per le ricerche dei clienti dall'ultima raccolta."),
+        h("p", {}, settimana ? "Nessuna asta nuova per le ricerche dei clienti negli ultimi 7 giorni." : "Nessuna asta nuova per le ricerche dei clienti dall'ultima raccolta."),
         h("a", { class: "btn", href: "clienti.html" }, "Vai ai clienti")));
       return;
     }

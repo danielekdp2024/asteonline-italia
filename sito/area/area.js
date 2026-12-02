@@ -458,9 +458,12 @@ function sezioneScouting(sc, regioni, ricarica) {
 }
 
 // ───────────────────────── ricerche automatiche del cliente (0009) ─────────────────────────
+/** " (−25% sulla stima)" se la stima c'è. */
+const percentuale = (v, stima) => (v != null && stima ? ` (${Math.round((v / stima - 1) * 100)}% sulla stima)` : "");
 const MAX_RICERCHE = 3;
 function sezioneRicerche(sc, ricerche, trovate, comuniRegione, zoneRegione, ricarica) {
   const attive = ricerche.filter((r) => r.attiva).length;
+  const nuove = new Set(trovate.filter((a) => a.nuova).map((a) => a.id_annuncio)).size;
   const modulo = h("div", { id: "modulo-ricerca", hidden: true });
   const apri = (r) => { moduloRicerca(modulo, sc, r, comuniRegione, zoneRegione, ricarica); modulo.hidden = false; modulo.scrollIntoView({ block: "start" }); };
   const cambia = (r, si) => (e) => conPulsante(e.currentTarget, async () => {
@@ -471,6 +474,9 @@ function sezioneRicerche(sc, ricerche, trovate, comuniRegione, zoneRegione, rica
   return h("section", { class: "card", id: "ricerche" },
     h("h2", {}, "Le tue ricerche automatiche", h("span", { class: "conto" }, `${attive} attive di ${MAX_RICERCHE}`)),
     h("p", { class: "muted piccolo" }, `Ogni notte confrontiamo le nuove aste di ${sc.regione} con le tue ricerche. Il budget si confronta con la base d'asta, così resta margine per le spese.`),
+    ricerche.length > 0 && h("p", { class: `avviso ${nuove ? "avviso--ok" : ""}`, style: "margin-top:12px" },
+      nuove ? `Questa settimana: ${nuove} ${nuove === 1 ? "asta nuova" : "aste nuove"} per le tue ricerche. Per ognuna trovi stima del perito, base d'asta e offerta minima.`
+        : "Questa settimana nessuna asta nuova per le tue ricerche."),
     ricerche.length === 0
       ? h("p", { class: "nessuno", style: "margin-top:16px" }, "Non hai ancora ricerche. Imposta la zona (comuni, CAP o un'area disegnata sulla mappa) e il budget.")
       : ricerche.map((r) => {
@@ -481,9 +487,15 @@ function sezioneRicerche(sc, ricerche, trovate, comuniRegione, zoneRegione, rica
             h("div", { class: "fatti" }, criteriInParole(r)),
             h("div", { class: "fatti" }, sue.length === 0 ? "Nessuna asta trovata per ora." : `${sue.length} ${sue.length === 1 ? "asta trovata" : "aste trovate"}:`),
             sue.length > 0 && h("ul", { class: "trovate" }, sue.map((a) => h("li", {},
+              a.nuova && h("span", { class: "tag tag--pieno", style: "margin-right:6px" }, "Nuova"),
               h("a", { href: `?scheda=${a.id_annuncio}` }, titoloAsta(a)),
-              h("span", { class: "fatti" }, ` · base d'asta ${euro(a.prezzo_base)} · offerta minima ${euro(a.offerta_minima)} · asta ${dataOra(a.data_ora_vendita)}`,
-                !a.completo && a.da_verificare?.length ? ` · da verificare: ${a.da_verificare.join(", ")}` : ""))))),
+              h("span", { class: "fatti" }, ` · asta ${dataOra(a.data_ora_vendita)}`,
+                !a.completo && a.da_verificare?.length ? ` · da verificare: ${a.da_verificare.join(", ")}` : ""),
+              h("div", { class: "fatti tre" },
+                `Stima del perito ${a.valore_stima != null ? euro(a.valore_stima) : "da leggere"}`,
+                ` · base d'asta ${euro(a.prezzo_base)}${percentuale(a.prezzo_base, a.valore_stima)}`,
+                ` · offerta minima ${euro(a.offerta_minima)}${percentuale(a.offerta_minima, a.valore_stima)}`,
+                a.tre_numeri?.da_controllare && h("span", { class: "tag tag--wa", style: "margin-left:6px" }, "numeri in verifica")))))),
           h("div", { class: "azioni" },
             h("button", { class: "btn", type: "button", onclick: () => apri(r) }, "Modifica"),
             h("button", { class: "btn btn--piano", type: "button", onclick: cambia(r, !r.attiva) }, r.attiva ? "Metti in pausa" : "Riattiva")));
@@ -629,6 +641,7 @@ async function schedaDettagliata(id, io) {
     return;
   }
   const p = s.perizia ?? {};
+  const nota3 = (x) => (x && x.esito !== "OK" ? x.nota ?? x.esito.toLowerCase() : "");
   const sconto = (v) => (p.valore_stima && v ? `${Math.round((1 - v / p.valore_stima) * 100)}% sotto la stima` : "");
   const voce = (t, v, nota) => h("div", { class: "riga" }, h("div", {}, h("div", { class: "fatti" }, t), h("div", { class: "titolo" }, v)), nota ? h("span", { class: "muted piccolo" }, nota) : h("span"));
   const occ = p.stato_occupazione ? p.stato_occupazione.charAt(0).toUpperCase() + p.stato_occupazione.slice(1) : "Da verificare";
@@ -639,9 +652,11 @@ async function schedaDettagliata(id, io) {
     h("div", { class: "ben" }, h("h1", {}, titolo),
       h("p", { class: "muted" }, [s.indirizzo, s.tribunale && (/^tribunale/i.test(s.tribunale) ? s.tribunale : `Tribunale di ${s.tribunale}`), s.procedura && `RGE ${s.procedura}${s.anno_procedura ? `/${s.anno_procedura}` : ""}`, s.numero_lotto && `lotto ${s.numero_lotto}`].filter(Boolean).join(" · "))),
     h("section", { class: "card" }, h("h2", {}, "I tre numeri"),
-      voce("Valore di stima del perito", p.valore_stima ? euro(p.valore_stima) : "Non letto: da verificare nella perizia"),
-      voce("Prezzo base d'asta", euro(s.prezzo_base), sconto(s.prezzo_base)),
-      voce("Offerta minima", euro(s.offerta_minima), sconto(s.offerta_minima)),
+      voce("Valore di stima del perito", p.valore_stima ? euro(p.valore_stima) : "Non letto: da verificare nella perizia", nota3(s.tre_numeri?.stima)),
+      voce("Prezzo base d'asta", euro(s.prezzo_base), [sconto(s.prezzo_base), nota3(s.tre_numeri?.base)].filter(Boolean).join(" · ")),
+      voce("Offerta minima", euro(s.offerta_minima), [sconto(s.offerta_minima), nota3(s.tre_numeri?.minima)].filter(Boolean).join(" · ")),
+      s.tre_numeri?.da_controllare && h("p", { class: "avviso avviso--wa", style: "margin-top:12px" },
+        "Uno dei tre numeri manca o non torna: lo stiamo verificando sui documenti del tribunale. Non basarti su questa cifra prima della nostra conferma."),
       voce("Prossimo esperimento di vendita", dataOra(s.data_ora_vendita), STATI_ASTA[s.stato] ?? s.stato)),
     h("section", { class: "card" }, h("h2", {}, "Dalla perizia"),
       voce("Stato di occupazione", occ), voce("Difformità e abusi", dif),

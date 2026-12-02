@@ -402,6 +402,8 @@ export class Repo {
    * guardato e quanti abbinamenti NUOVI ha trovato (quelli già presenti non si contano).
    */
   async trovaAbbinamenti(): Promise<{ ricerche: number; nuovi: number }> {
+    // prima la zona OMI delle aste nuove (o ferme a un semestre vecchio): serve alle ricerche per zona OMI
+    await this.q("select assegna_zone_omi()");
     const r = await this.q<{ ricerche: number; nuovi: number }>(
       "select count(*)::int ricerche, coalesce(sum(trova_abbinamenti(id)), 0)::int nuovi from ricerche where attiva",
     );

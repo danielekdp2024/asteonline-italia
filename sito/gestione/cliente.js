@@ -124,6 +124,7 @@ function inParole(r) {
   const zona = [
     r.province?.length && `province: ${r.province.join(", ")}`,
     r.comuni?.length && `comuni: ${r.comuni.map((c) => comuniNoti.get(c) ?? c).join(", ")}`,
+    r.zone_omi?.length && `zone OMI: ${r.zone_omi.map((z) => zoneNote.get(z) ?? z).join(", ")}`,
     r.cap?.length && `CAP ${r.cap.join(", ")}`,
     r.raggio_km && `entro ${r.raggio_km} km dal punto ${Number(r.centro_lat).toFixed(3)}, ${Number(r.centro_lon).toFixed(3)}`,
     areaInParole(r.area),
@@ -156,6 +157,10 @@ async function caricaRicerche() {
   let ricerche;
   try {
     ricerche = dati(await sb.from("gestione_ricerche").select("*").eq("cliente_id", idCliente).order("attiva", { ascending: false }).order("creato_il"));
+    const chiavi = [...new Set(ricerche.flatMap((r) => r.zone_omi ?? []))].filter((z) => !zoneNote.has(z));
+    if (chiavi.length) {
+      for (const z of dati(await sb.from("zone_omi").select("chiave,comune,zona,descrizione").in("chiave", chiavi))) zoneNote.set(z.chiave, nomeZona(z));
+    }
     const codici = [...new Set(ricerche.flatMap((r) => r.comuni ?? []))].filter((c) => !comuniNoti.has(c));
     if (codici.length) {
       for (const c of dati(await sb.from("comuni").select("cod_istat,nome,sigla_provincia").in("cod_istat", codici))) {
@@ -295,7 +300,23 @@ function chiediMotivo(a, nodo, pulsante, cambia) {
 
 // ───────────────────────── finestra della ricerca ─────────────────────────
 let inModifica = null; // la ricerca aperta nella finestra (null = nuova)
-let sProvince, sComuni, sCentro, dArea;
+let sProvince, sComuni, sZone, sCentro, dArea;
+const zoneNote = new Map(); // 'M082:B6' → "Viterbo B6 · centro storico"
+const nomeZona = (z) => `${z.comune.charAt(0)}${z.comune.slice(1).toLowerCase()} ${z.zona}${z.descrizione ? ` · ${z.descrizione.toLowerCase()}` : ""}`;
+
+async function cercaZoneOmi(testo) {
+  if (testo.length < 2) return [];
+  try {
+    const t = testo.replace(/[%*,()]/g, "");
+    const trovate = dati(await sb.from("zone_omi").select("chiave,comune,zona,descrizione,semestre")
+      .or(`comune.ilike.${t}*,descrizione.ilike.*${t}*,chiave.ilike.*${t}*`).order("semestre", { ascending: false }).limit(40));
+    const viste = new Set();
+    return trovate.filter((z) => !viste.has(z.chiave) && viste.add(z.chiave)).slice(0, 12)
+      .map((z) => ({ valore: z.chiave, etichetta: nomeZona(z) }));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Campo "scrivi e scegli" (province, comuni). cerca(testo) → [{ valore, etichetta }].
@@ -359,6 +380,7 @@ function preparaFinestra() {
   });
   $("#r-province").addEventListener("focus", () => $("#r-province").dispatchEvent(new Event("input")));
   sComuni = scelta($("#s-comuni"), { cerca: cercaComuni });
+  sZone = scelta($("#s-zone-omi"), { cerca: cercaZoneOmi });
   sCentro = scelta($("#s-centro"), { cerca: cercaComuni, multipla: false, alCambio: centroScelto });
   dArea = disegnatore($("#r-area"));
   $("#r-cap").addEventListener("input", () => segnala($("#r-cap"), "#e-r-cap", false));
@@ -403,6 +425,7 @@ function apriRicerca(r) {
   $("#r-attiva").checked = r?.attiva ?? true;
   sProvince.imposta((r?.province ?? []).map((s) => ({ valore: s, etichetta: s })));
   sComuni.imposta((r?.comuni ?? []).map((c) => ({ valore: c, etichetta: comuniNoti.get(c) ?? String(c) })));
+  sZone.imposta((r?.zone_omi ?? []).map((z) => ({ valore: z, etichetta: zoneNote.get(z) ?? z })));
   sCentro.imposta([]);
   $("#r-centro-nota").textContent = r?.raggio_km ? "Centro già impostato (coordinate qui sotto). Per cambiarlo scegli un comune."
     : "Il centro si ricava dalle aste di quel comune già in archivio.";
@@ -434,6 +457,7 @@ async function salvaRicerca(ev) {
     attiva: $("#r-attiva").checked,
     province: lista(sProvince.valori().map((x) => x.valore)),
     comuni: lista(sComuni.valori().map((x) => x.valore)),
+    zone_omi: lista(sZone.valori().map((x) => x.valore)),
     raggio_km: n("#r-raggio"), centro_lat: n("#r-lat"), centro_lon: n("#r-lon"),
     cap: lista(leggiCap($("#r-cap").value)),
     area: dArea.valore(),
@@ -479,6 +503,7 @@ async function salvaRicerca(ev) {
       messaggio(`Ricerca salvata, ma il confronto con le aste non è partito: verrà rifatto nella raccolta di stanotte. (${e.message})`, "wa");
     }
     for (const x of sComuni.valori()) comuniNoti.set(x.valore, x.etichetta);
+    for (const x of sZone.valori()) zoneNote.set(x.valore, x.etichetta);
     $("#finestra-ricerca").close();
     if (esito) messaggio(esito);
     schedaAperta.set(Number(salvata.id), "nuova");

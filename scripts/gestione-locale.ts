@@ -16,6 +16,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { SUPABASE_FINTO } from "../test/supabase-finto.js";
+import { gunzipSync } from "node:zlib";
+import { caricaOmi, leggiOmi } from "../src/fonti/omi.js";
 
 const PORTA = Number(process.env.PORT ?? 8770);
 const SITO = "sito";
@@ -141,6 +143,10 @@ async function datiFinti() {
     update abbinamenti set stato = 'proposta', proposta_il = now() - interval '2 days' where ricerca_id = 3 and id_annuncio = 4700006;
     update abbinamenti set stato = 'proposta', proposta_il = now() - interval '1 day' where ricerca_id = 1 and id_annuncio = 4700001;
   `);
+  // zone OMI vere di Viterbo (Agenzia delle Entrate – OMI, 2° semestre 2025), le stesse dei test
+  await caricaOmi(async (t, p = []) => (await db.query(t, p as any[])).rows as any,
+    leggiOmi(JSON.parse(gunzipSync(readFileSync("test/fixtures/omi/viterbo-20252.json.gz")).toString("utf8"))));
+  await db.query("select assegna_zone_omi(true)");
   await asteDelSito();
 }
 
@@ -226,6 +232,16 @@ function filtri(q: URLSearchParams, params: unknown[]): string {
   const cond: string[] = [];
   for (const [col, v] of q) {
     if (RISERVATI.has(col)) continue;
+    if (col === "or") { // solo `or=(a.ilike.x*,b.ilike.*y*)`, quello che usano le pagine
+      const parti = v.replace(/^\(|\)$/g, "").split(",").map((x) => {
+        const [c, o, ...resto] = x.split(".");
+        if (o !== "ilike") throw new Errore(400, "PGRST100", `filtro or non gestito dal server di prova: ${x}`);
+        params.push(resto.join(".").replaceAll("*", "%"));
+        return `${nome(c)} ilike $${params.length}`;
+      });
+      cond.push(`(${parti.join(" or ")})`);
+      continue;
+    }
     const punto = v.indexOf(".");
     const op = v.slice(0, punto), val = v.slice(punto + 1);
     if (op in OPERATORI) {

@@ -260,11 +260,12 @@ async function area(io) {
   const regioni = scouting?.deve_scegliere ? esito(await sb.from("regioni_scouting").select("*")) : [];
   // ricerche automatiche: solo se lo staff le ha lasciate al cliente (dopo la firma del mandato)
   const conRicerche = scouting?.puo_impostare_ricerche && scouting.cod_regione;
-  const [ricerche, trovate, comuniRegione] = conRicerche ? await Promise.all([
+  const [ricerche, trovate, comuniRegione, zoneRegione] = conRicerche ? await Promise.all([
     sb.from("mie_ricerche").select("*").order("attiva", { ascending: false }).order("creato_il"),
     sb.from("mie_ricerche_aste").select("*").order("data_ora_vendita"),
     sb.from("comuni_scouting").select("*").order("nome"),
-  ]).then((r) => r.map(esito)) : [[], [], []];
+    sb.from("zone_omi_scouting").select("*").order("comune").order("zona"),
+  ]).then((r) => r.map(esito)) : [[], [], [], []];
   const ricarica = async () => area(esito(await sb.from("mio_profilo").select("*").maybeSingle()));
   const azione = (testo, f, classe = "") => h("button", { class: `btn ${classe}`, type: "button",
     onclick: (e) => conPulsante(e.currentTarget, async () => { esito(await f()); await ricarica(); }) }, testo);
@@ -276,7 +277,7 @@ async function area(io) {
 
     // schede dettagliate (dopo la call conoscitiva)
     sezioneScouting(scouting, regioni, ricarica),
-    conRicerche && sezioneRicerche(scouting, ricerche, trovate, comuniRegione, ricarica),
+    conRicerche && sezioneRicerche(scouting, ricerche, trovate, comuniRegione, zoneRegione, ricarica),
 
     // consulenza
     h("section", { class: "card", id: "consulenza" }, h("h2", {}, "Richiedi consulenza"),
@@ -458,10 +459,10 @@ function sezioneScouting(sc, regioni, ricarica) {
 
 // ───────────────────────── ricerche automatiche del cliente (0009) ─────────────────────────
 const MAX_RICERCHE = 3;
-function sezioneRicerche(sc, ricerche, trovate, comuniRegione, ricarica) {
+function sezioneRicerche(sc, ricerche, trovate, comuniRegione, zoneRegione, ricarica) {
   const attive = ricerche.filter((r) => r.attiva).length;
   const modulo = h("div", { id: "modulo-ricerca", hidden: true });
-  const apri = (r) => { moduloRicerca(modulo, sc, r, comuniRegione, ricarica); modulo.hidden = false; modulo.scrollIntoView({ block: "start" }); };
+  const apri = (r) => { moduloRicerca(modulo, sc, r, comuniRegione, zoneRegione, ricarica); modulo.hidden = false; modulo.scrollIntoView({ block: "start" }); };
   const cambia = (r, si) => (e) => conPulsante(e.currentTarget, async () => {
     esito(await sb.rpc("attiva_mia_ricerca", { p_id: r.id, p_attiva: si }));
     messaggio(si ? "Ricerca riattivata." : "Ricerca messa in pausa: le aste trovate restano qui sotto.");
@@ -494,7 +495,7 @@ function sezioneRicerche(sc, ricerche, trovate, comuniRegione, ricarica) {
 }
 
 function criteriInParole(r) {
-  const zona = [r.comuni_nomi?.length && r.comuni_nomi.join(", "), r.cap?.length && `CAP ${r.cap.join(", ")}`, areaInParole(r.area)].filter(Boolean);
+  const zona = [r.comuni_nomi?.length && r.comuni_nomi.join(", "), r.zone_omi_nomi?.length && `zone OMI ${r.zone_omi_nomi.join(", ")}`, r.cap?.length && `CAP ${r.cap.join(", ")}`, areaInParole(r.area)].filter(Boolean);
   return [zona.join(" oppure "),
     r.categorie?.length ? r.categorie.map((c) => CATEGORIE[c] ?? c).join(", ") : "tutte le categorie",
     r.prezzo_max != null && `base d'asta fino a ${euro(r.prezzo_max)}`,
@@ -502,7 +503,9 @@ function criteriInParole(r) {
     r.camere_min != null && `almeno ${r.camere_min} ${r.camere_min === 1 ? "camera" : "camere"}`].filter(Boolean).join(" · ");
 }
 
-function moduloRicerca(box, sc, r, comuniRegione, ricarica) {
+const nomeZona = (z) => `${z.comune.charAt(0)}${z.comune.slice(1).toLowerCase()} · ${z.zona}${z.descrizione ? ` · ${z.descrizione.toLowerCase()}` : ""}`;
+
+function moduloRicerca(box, sc, r, comuniRegione, zoneRegione, ricarica) {
   const perNome = new Map(comuniRegione.map((c) => [`${c.nome} (${c.sigla_provincia})`.toLowerCase(), c]));
   let scelti = comuniRegione.filter((c) => r?.comuni?.includes(c.cod_istat));
   const chips = h("div", { class: "scelti" });
@@ -519,6 +522,22 @@ function moduloRicerca(box, sc, r, comuniRegione, ricarica) {
   };
   campoComune.addEventListener("change", aggiungiComune);
   campoComune.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); aggiungiComune(); } });
+  // zone OMI: stesso meccanismo dei comuni (scrivi e scegli dall'elenco)
+  const zonePerNome = new Map(zoneRegione.map((z) => [nomeZona(z).toLowerCase(), z]));
+  let zoneScelte = zoneRegione.filter((z) => r?.zone_omi?.includes(z.chiave));
+  const chipsZone = h("div", { class: "scelti" });
+  const disegnaZone = () => chipsZone.replaceChildren(...zoneScelte.map((z) => h("button", { type: "button", "aria-label": `Togli ${nomeZona(z)}`,
+    onclick: () => { zoneScelte = zoneScelte.filter((x) => x !== z); disegnaZone(); } }, `${nomeZona(z)} ×`)));
+  const campoZona = h("input", { type: "text", id: "rc-zona", list: "rc-zone", autocomplete: "off", "aria-describedby": "rc-zona-aiuto" });
+  const aggiungiZona = () => {
+    const z = zonePerNome.get(campoZona.value.trim().toLowerCase());
+    if (!z) { if (campoZona.value.trim()) messaggio("Zona non trovata: sceglila dall'elenco.", "ko"); return; }
+    if (!zoneScelte.includes(z)) zoneScelte = [...zoneScelte, z];
+    campoZona.value = "";
+    disegnaZone();
+  };
+  campoZona.addEventListener("change", aggiungiZona);
+  campoZona.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); aggiungiZona(); } });
   const mappa = h("div", {});
   const area = disegnatore(mappa);
   const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
@@ -529,6 +548,7 @@ function moduloRicerca(box, sc, r, comuniRegione, ricarica) {
     esito(await sb.rpc("salva_mia_ricerca", {
       p_id: r?.id ?? null, p_nome: $("#rc-nome").value, p_comuni: scelti.map((c) => c.cod_istat), p_cap: cap, p_area: area.valore(),
       p_categorie: categoria ? [categoria] : null, p_prezzo_max: num("#rc-budget"), p_mq_min: num("#rc-mq"), p_camere_min: num("#rc-camere"),
+      p_zone_omi: zoneScelte.map((z) => z.chiave),
     }));
     messaggio("Ricerca salvata: le aste trovate sono qui sotto, e ogni notte cerchiamo le nuove.");
     await ricarica();
@@ -542,6 +562,9 @@ function moduloRicerca(box, sc, r, comuniRegione, ricarica) {
       h("div", { class: "campo c12 scelta" }, h("label", { for: "rc-comune" }, "Comuni"),
         campoComune, h("datalist", { id: "rc-comuni" }, comuniRegione.map((c) => h("option", { value: `${c.nome} (${c.sigla_provincia})` }))),
         h("span", { class: "aiuto", id: "rc-comune-aiuto" }, `Scrivi e scegli dall'elenco: solo comuni di ${sc.regione}.`), chips),
+      zoneRegione.length > 0 && h("div", { class: "campo c12 scelta" }, h("label", { for: "rc-zona" }, "Zone OMI"),
+        campoZona, h("datalist", { id: "rc-zone" }, zoneRegione.map((z) => h("option", { value: nomeZona(z) }))),
+        h("span", { class: "aiuto", id: "rc-zona-aiuto" }, "Le zone dell'Osservatorio del Mercato Immobiliare: scrivi il comune e scegli la zona."), chipsZone),
       h("div", { class: "campo c12" }, h("label", { for: "rc-cap" }, "CAP"),
         h("input", { type: "text", id: "rc-cap", inputmode: "numeric", autocomplete: "off", value: r?.cap?.join(", ") ?? "", "aria-describedby": "rc-cap-aiuto" }),
         h("span", { class: "aiuto", id: "rc-cap-aiuto" }, "Uno o più, separati da una virgola. Esempio: 00133, 00169")),
@@ -560,8 +583,38 @@ function moduloRicerca(box, sc, r, comuniRegione, ricarica) {
       h("button", { class: "btn btn--primario", type: "submit" }, r ? "Salva le modifiche" : "Salva e cerca"),
       h("button", { class: "btn btn--piano", type: "button", onclick: () => { box.hidden = true; } }, "Annulla"))));
   disegnaChips();
+  disegnaZone();
   area.imposta(r?.area);
   requestAnimationFrame(() => area.mostra());
+}
+
+// Valutazione OMI della zona (migrazione 0010): quotazioni €/m² dell'Agenzia delle Entrate per la zona
+// in cui cade l'asta; con i m² della perizia, l'intervallo di valore per lo stato «Normale».
+const semestreIt = (s) => (s ? `${s.slice(4) === "1" ? "1°" : "2°"} semestre ${s.slice(0, 4)}` : "");
+const DESTINAZIONE = { residenziale: "Residenziale", box: "Residenziale", commerciale: "Commerciale", industriale: "Produttiva" };
+const TIPOLOGIA = { residenziale: "Abitazioni civili", box: "Box", commerciale: "Negozi", industriale: "Capannoni tipici" };
+function sezioneOmi(omi, mq, categoria) {
+  const titolo = h("h2", {}, "Valutazione OMI della zona");
+  if (!omi) {
+    return h("section", { class: "card" }, titolo,
+      h("p", { class: "nessuno" }, "Per questa asta la zona OMI non è ancora disponibile: o mancano le coordinate, o non abbiamo ancora caricato le zone di questo comune."));
+  }
+  const eurM2 = (v) => (v == null ? "—" : `${euro(v)}/m²`);
+  const rif = omi.quotazioni.find((x) => x.destinazione === DESTINAZIONE[categoria] && x.tipologia === TIPOLOGIA[categoria] && x.stato === "Normale");
+  const stima = rif && mq && rif.min != null && rif.max != null ? `${euro(rif.min * mq)} – ${euro(rif.max * mq)}` : null;
+  return h("section", { class: "card" }, titolo,
+    h("p", {}, `Zona ${omi.zona}`, omi.descrizione && ` · ${omi.descrizione.toLowerCase()}`, omi.fascia && ` (fascia ${omi.fascia.toLowerCase()})`, ` · ${omi.comune ? omi.comune.charAt(0) + omi.comune.slice(1).toLowerCase() : ""}`),
+    stima && h("p", { class: "avviso avviso--ok", style: "margin-top:12px" },
+      `Con ${mq} m² e i valori OMI per ${rif.tipologia.toLowerCase()} in stato normale: ${stima}. È un riferimento di zona, non una perizia.`),
+    omi.quotazioni.length === 0
+      ? h("p", { class: "nessuno" }, "Nessuna quotazione pubblicata per questa zona.")
+      : h("div", { class: "tabella-omi", role: "table", "aria-label": "Quotazioni OMI della zona" },
+        h("div", { role: "row", class: "intestazione" }, ["Tipologia", "Stato", "Min", "Max"].map((t) => h("span", { role: "columnheader" }, t))),
+        omi.quotazioni.map((x) => h("div", { role: "row" },
+          h("span", { role: "cell" }, x.tipologia), h("span", { role: "cell" }, x.stato || "—"),
+          h("span", { role: "cell", class: "num" }, eurM2(x.min)), h("span", { role: "cell", class: "num" }, eurM2(x.max))))),
+    h("p", { class: "muted piccolo", style: "margin-top:12px" },
+      `Fonte: Agenzia delle Entrate – Osservatorio del Mercato Immobiliare, ${semestreIt(omi.semestre)}. Valori di compravendita in €/m² di superficie ${omi.quotazioni[0]?.superficie === "N" ? "netta" : "lorda"}.`));
 }
 
 async function schedaDettagliata(id, io) {
@@ -615,8 +668,7 @@ async function schedaDettagliata(id, io) {
         ? h("p", { class: "nessuno" }, "Nessun documento pubblicato.")
         : s.documenti.map((d) => h("div", { class: "riga" }, h("a", { href: d.link_pvp, target: "_blank", rel: "noopener" }, d.nome), h("span", { class: "muted piccolo" }, { PERIZ: "perizia", AVEND: "avviso di vendita", ORDIN: "ordinanza" }[d.tipo] ?? ""))),
       h("p", { style: "margin-top:12px" }, h("a", { href: s.link_pvp, target: "_blank", rel: "noopener" }, "Apri l'asta sul PVP ↗"))),
-    h("section", { class: "card" }, h("h2", {}, "Valutazione OMI della zona"),
-      h("p", { class: "nessuno" }, "In preparazione: la aggiungiamo a ogni scheda nelle prossime settimane.")));
+    sezioneOmi(s.omi, p.mq, s.categoria));
   window.scrollTo(0, 0);
   void io;
 }

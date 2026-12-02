@@ -74,7 +74,7 @@
         <p class="avviso-dati">Dati dal Portale Vendite Pubbliche, aggiornati ogni notte</p>
         <h1 id="h-hero" tabindex="-1">Cerca la tua casa all'asta. Ti diciamo subito cosa sapere.</h1>
         <p class="hero__lead">Occupazione, difformità, prezzo, data di vendita: l'essenziale di ogni asta in tutta Italia, in una scheda chiara. Per l'approfondimento, una consulenza con chi le aste le segue da anni: la prima è sempre gratuita.</p>
-        <div class="btn-row"><a class="btn btn--secondary" href="#come">Scopri come funziona</a></div>
+        <div class="btn-row"><a class="btn btn--secondary" href="#come">Scopri come funziona</a><a class="btn btn--secondary" href="#cerca?v=mappa">Vedi le aste sulla mappa</a></div>
         <dl class="numeri">
           <div><dt>aste attive</dt><dd id="n-attive">–</dd></div>
           <div><dt>nuove oggi</dt><dd id="n-nuove">–</dd></div>
@@ -292,8 +292,18 @@
         <div class="campo"><label for="r-ord">Ordina per</label><select id="r-ord"><option value="data">Data di vendita</option><option value="prezzo">Offerta minima più bassa</option><option value="recenti">Pubblicate di recente</option></select></div>
       </form>
       <p class="ris-parole" id="ris-parole" hidden></p>
-      <div class="carte carte--lista" id="ris-carte"></div>
-      <div class="ris-altre"><button class="btn btn--secondary" type="button" id="ris-altre" hidden>Mostra altre aste</button></div>
+      <div class="ris-vista" role="group" aria-label="Come vedere le aste">
+        <button type="button" class="btn btn--secondary" id="vista-lista" aria-pressed="true">Elenco</button>
+        <button type="button" class="btn btn--secondary" id="vista-mappa" aria-pressed="false">Mappa</button>
+      </div>
+      <div id="ris-mappa-box" hidden>
+        <div id="ris-mappa" class="ris-mappa" role="region" aria-label="Mappa delle aste trovate"></div>
+        <p class="muted ris-mappa-nota" id="ris-mappa-nota"></p>
+      </div>
+      <div id="ris-lista-box">
+        <div class="carte carte--lista" id="ris-carte"></div>
+        <div class="ris-altre"><button class="btn btn--secondary" type="button" id="ris-altre" hidden>Mostra altre aste</button></div>
+      </div>
       <div class="vuoto box" id="ris-vuoto" hidden>
         <h2>Nessuna asta con questi criteri</h2>
         <p class="muted">Prova ad allargare la zona o ad alzare l'offerta minima. Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>

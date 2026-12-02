@@ -19,7 +19,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { connettiPostgres } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
+import { bandiera, breveDescrizione, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
 import { Pubblicazione } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -152,6 +152,10 @@ async function main() {
       stima: num(r.valore_stima),
       fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
       pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
+      // per la mappa (02/12/2026): posizione, indirizzo e descrizione breve della finestra del segnaposto
+      g: r.lat != null && r.lon != null ? [arrotonda(r.lat), arrotonda(r.lon)] : null,
+      ind: r.indirizzo,
+      dsc: breveDescrizione(r.descrizione),
     };
     indice.push(breve);
 
@@ -225,6 +229,9 @@ async function preparaFoto(archivio: ArchivioDrive, id: number, fileIds: string[
   }
   return nuove;
 }
+
+/** Cinque decimali bastano (circa un metro) e alleggeriscono l'indice. */
+const arrotonda = (n: number) => Math.round(n * 1e5) / 1e5;
 
 const maiuscola = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isoData = (d: Date) => d.toISOString().slice(0, 10);

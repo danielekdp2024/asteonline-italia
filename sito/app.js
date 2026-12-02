@@ -1,7 +1,7 @@
 /* AsteOnline Italia: comportamento del sito.
    15/11/2026: collegato ai dati veri. Il motore notturno scrive dati/indice.json (tutte le aste)
    e dati/aste/{id}.json (una scheda per asta); il sito non tocca mai il database.
-   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=… · #asta/{id}[/consulenza] · consulenza, «segui», analisi e zone portano all'area personale (area/) · i vecchi link #confronto e #asta/{id}/confronto funzionano ancora */
+   Viste con l'hash: #home · #cerca?zona=…&tipo=…&max=…&camere=…&q=…[&v=mappa] · #asta/{id}[/consulenza] · consulenza, «segui», analisi e zone portano all'area personale (area/) · i vecchi link #confronto e #asta/{id}/confronto funzionano ancora */
 (function(){
   'use strict';
   // logo inline dal <template> (prende il colore della fascia)
@@ -187,7 +187,7 @@
   function risultati(p){
     mostra('risultati');
     carica().then(function(d){
-      if (p.q) { var c = capisci(p.q, d.aste); p = { q: p.q, ord: p.ord }; Object.keys(c).forEach(function(k){ p[k] = c[k]; }); }
+      if (p.q) { var c = capisci(p.q, d.aste); p = { q: p.q, ord: p.ord, v: p.v }; Object.keys(c).forEach(function(k){ p[k] = c[k]; }); }
       $('r-zona').value = p.zona || ''; $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
       $('r-camere').value = p.camere || ''; $('r-ord').value = p.ord || 'data';
       var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); }) : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
@@ -203,6 +203,7 @@
         : function(a, b){ return a.data.localeCompare(b.data); });
       mostrate = PAGINA;
       disegnaRisultati();
+      impostaVista(p.v === 'mappa' ? 'mappa' : 'lista');
       $('ris-sintesi').textContent = ultimi.length ? ultimi.length.toLocaleString('it-IT') + (ultimi.length === 1 ? ' asta in programma' : ' aste in programma') + (capito.length && !p.q ? ': ' + capito.join(' · ') : '') : '';
       $('ris-vuoto').hidden = ultimi.length > 0;
       zonaDaSeguire(p);
@@ -226,6 +227,85 @@
     $('ris-altre').hidden = ultimi.length <= mostrate;
   }
   $('ris-altre').addEventListener('click', function(){ mostrate += PAGINA; disegnaRisultati(); });
+
+  // ───────────── mappa delle aste (02/12/2026) ─────────────
+  // Elenco o mappa con i segnaposto (#cerca?…&v=mappa). Leaflet e i raggruppamenti si caricano solo alla prima
+  // apertura della mappa. Clic sul segnaposto: descrizione breve, indirizzo, data della vendita, prezzo base e
+  // offerta minima; la scheda dettagliata si apre dopo la call conoscitiva.
+  // Leaflet 1.9.4 (BSD-2) e Leaflet.markercluster 1.5.3 (MIT) stanno tra i file del sito: nessun servizio esterno
+  var V = 'assets/vendor/leaflet/';
+  var LIB = { css: [V + 'leaflet.css', V + 'MarkerCluster.css', V + 'MarkerCluster.Default.css'], js: [V + 'leaflet.js', V + 'leaflet.markercluster.js'] };
+  var libreria = null, mappa = null, gruppo = null;
+  function caricaLibreria(){
+    if (libreria) return libreria;
+    LIB.css.forEach(function(u){ var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = u; document.head.appendChild(l); });
+    libreria = LIB.js.reduce(function(prima, u){
+      return prima.then(function(){ return new Promise(function(ok, ko){
+        var s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = function(){ ko(new Error(u)); }; document.head.appendChild(s);
+      }); });
+    }, Promise.resolve());
+    libreria.catch(function(){ libreria = null; });
+    return libreria;
+  }
+  function impostaVista(v){
+    var m = v === 'mappa';
+    $('vista-lista').setAttribute('aria-pressed', m ? 'false' : 'true');
+    $('vista-mappa').setAttribute('aria-pressed', m ? 'true' : 'false');
+    $('ris-lista-box').hidden = m;
+    $('ris-mappa-box').hidden = !m;
+    if (m) disegnaMappa();
+  }
+  function cambiaVista(v){
+    var p = parametri(location.hash);
+    if (v === 'mappa') p.v = 'mappa'; else delete p.v;
+    location.hash = hashCerca(p);
+  }
+  $('vista-lista').addEventListener('click', function(){ cambiaVista('lista'); });
+  $('vista-mappa').addEventListener('click', function(){ cambiaVista('mappa'); });
+  function finestra(a){
+    var titolo = esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (a.pr ? ' (' + esc(a.pr) + ')' : '');
+    return '<div class="pop-asta">' +
+      '<h3>' + titolo + '</h3>' +
+      (a.dsc ? '<p>' + esc(a.dsc) + '</p>' : '') +
+      (a.ind ? '<p class="muted">' + esc(a.ind) + '</p>' : '') +
+      '<dl>' +
+        '<dt>Vendita</dt><dd>' + data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '') + '</dd>' +
+        '<dt>Prezzo base</dt><dd>' + euro(a.base) + '</dd>' +
+        '<dt>Offerta minima</dt><dd>' + euro(a.off) + '</dd>' +
+      '</dl>' +
+      '<a class="btn btn--primary pop-asta-call" href="area/?azione=consulenza&amp;asta=' + a.id + '">Prenota la call gratuita</a><p class="pop-asta-nota">20 minuti per conoscerci; dopo la call si apre la scheda dettagliata.</p>' +
+      '</div>';
+  }
+  function disegnaMappa(){
+    var nota = $('ris-mappa-nota');
+    caricaLibreria().then(function(){
+      var L = window.L;
+      if (!mappa) {
+        mappa = L.map('ris-mappa', { zoomControl: false, scrollWheelZoom: true }).setView([41.9, 12.5], 6);
+        L.control.zoom({ position: 'topright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Rimpicciolisci' }).addTo(mappa);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(mappa);
+        gruppo = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 50, chunkedLoading: true });
+        mappa.addLayer(gruppo);
+      }
+      mappa.invalidateSize();
+      gruppo.clearLayers();
+      var segnaposti = [], senza = 0;
+      ultimi.forEach(function(a){
+        if (!a.g) { senza++; return; }
+        var m = L.marker(a.g, { title: a.tip + ' · ' + (a.com || '') + ' · ' + euro(a.off), alt: a.tip + ' a ' + (a.com || '') });
+        m.bindPopup(function(){ return finestra(a); }, { maxWidth: 300 });
+        segnaposti.push(m);
+      });
+      gruppo.addLayers(segnaposti);
+      if (segnaposti.length) mappa.fitBounds(gruppo.getBounds(), { padding: [30, 30], maxZoom: 15 });
+      else mappa.setView([41.9, 12.5], 6);
+      nota.textContent = senza ? senza.toLocaleString('it-IT') + (senza === 1 ? ' asta non ha' : ' aste non hanno') + ' la posizione sulla mappa: ' + (senza === 1 ? 'la trovi' : 'le trovi') + ' nell\'elenco.' : '';
+    }).catch(function(){
+      nota.textContent = 'La mappa non si è caricata. Controlla la connessione e riprova, oppure guarda le aste nell\'elenco.';
+    });
+  }
   $('ris-filtri').addEventListener('change', function(){
     var p = parametri(location.hash);
     p.zona = $('r-zona').value.trim(); p.tipo = $('r-tipo').value; p.max = $('r-max').value; p.camere = $('r-camere').value; p.ord = $('r-ord').value;

@@ -158,6 +158,7 @@ export function schedaAsta(a, azioni = []) {
   const tipo = a.tipologia || a.tipologie_pvp?.[0] || CATEGORIE[a.categoria] || a.categoria;
   const fatti = [
     a.indirizzo,
+    a.quartiere && `quartiere ${a.quartiere}`,
     a.mq != null && `${a.mq} mq`,
     a.camere != null && `${a.camere} ${a.camere === 1 ? "camera" : "camere"}`,
     a.bagni != null && `${a.bagni} ${a.bagni === 1 ? "bagno" : "bagni"}`,

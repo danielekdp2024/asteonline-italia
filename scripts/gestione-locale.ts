@@ -18,6 +18,7 @@ import { extname, join, normalize } from "node:path";
 import { SUPABASE_FINTO } from "../test/supabase-finto.js";
 import { gunzipSync } from "node:zlib";
 import { caricaOmi, leggiOmi } from "../src/fonti/omi.js";
+import { caricaQuartieri, leggiQuartieri } from "../src/fonti/quartieri.js";
 
 const PORTA = Number(process.env.PORT ?? 8770);
 const SITO = "sito";
@@ -150,6 +151,12 @@ async function datiFinti() {
   await caricaOmi(async (t, p = []) => (await db.query(t, p as any[])).rows as any,
     leggiOmi(JSON.parse(gunzipSync(readFileSync("test/fixtures/omi/viterbo-20252.json.gz")).toString("utf8"))));
   await db.query("select assegna_zone_omi(true)");
+  // quartieri (0012): due confini di prova a Roma, semplificati (i veri si caricano con npm run quartieri:carica)
+  const rett = (a: number, b: number, c: number, d: number) => [[[a, b], [c, b], [c, d], [a, d], [a, b]]];
+  await caricaQuartieri(async (t, p = []) => (await db.query(t, p as any[])).rows as any, leggiQuartieri({ type: "FeatureCollection", features: [
+    { type: "Feature", properties: { name: "Torre Angela" }, geometry: { type: "Polygon", coordinates: rett(12.6, 41.85, 12.64, 41.88) } },
+    { type: "Feature", properties: { name: "Tuscolano" }, geometry: { type: "Polygon", coordinates: rett(12.53, 41.85, 12.58, 41.88) } },
+  ] }, { codComune: 58091, fonte: "confini di prova (non reali)" }));
   await asteDelSito();
 }
 

@@ -19,7 +19,8 @@
     "db:migra": "tsx scripts/migra.ts",
     "sito:esporta": "tsx src/sito/esporta.ts",
     "gestione:locale": "tsx scripts/gestione-locale.ts",
-    "omi:carica": "tsx scripts/carica-omi.ts"
+    "omi:carica": "tsx scripts/carica-omi.ts",
+    "quartieri:carica": "tsx scripts/carica-quartieri.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

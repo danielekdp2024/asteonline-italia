@@ -115,6 +115,9 @@ async function datiFinti() {
     -- scheda dettagliata (0008): aste nel Lazio, stima del perito, Mario abilitato dopo la call (la regione la sceglie lui)
     update aste set cod_regione = 12, regione = 'Lazio';
     update caratteristiche c set valore_stima = round(a.prezzo_base * 1.35, -3) from aste a where a.id_annuncio = c.id_annuncio;
+    -- tre numeri (0011): una pratica che torna, una con la stima da leggere; le altre hanno la stima diversa dalla base (attenzione)
+    update caratteristiche set valore_stima = 49000 where id_annuncio = 4700014;
+    update caratteristiche set valore_stima = null where id_annuncio = 4700011;
     insert into abilitazioni_scouting (cliente_id, dal, al, nota_staff, puo_impostare_ricerche) values
       (1, current_date, current_date + 90, 'call conoscitiva del 2/12', true);
     -- ricerche dei mandati (0009): CAP delle aste di Roma

@@ -37,8 +37,12 @@
   <div class="dentro" id="cruscotto" hidden>
     <div class="testata">
       <div>
-        <h1>Aste abbinate nell'ultima notte</h1>
+        <h1 id="titolo-cruscotto">Aste abbinate nell'ultima notte</h1>
         <p class="muted" id="sottotitolo">Carico i dati…</p>
+        <div class="schede" role="tablist" aria-label="Periodo" style="margin-top:12px;padding:0">
+          <button type="button" role="tab" id="periodo-notte" aria-selected="true">Ultima notte</button>
+          <button type="button" role="tab" id="periodo-settimana" aria-selected="false">Ultimi 7 giorni</button>
+        </div>
       </div>
       <a class="btn" href="clienti.html">Vedi tutti i clienti</a>
     </div>

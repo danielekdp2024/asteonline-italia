@@ -15,7 +15,7 @@
   function euro(n){ return n == null ? '–' : '€ ' + Math.round(n).toLocaleString('it-IT'); }
   function data(s){ return s ? s.slice(8,10) + '/' + s.slice(5,7) + '/' + s.slice(0,4) : ''; }
   function ora(s){ return s && s.length > 10 ? s.slice(11,16) : ''; }
-  function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/\s+/g, ' ').replace(' e della ', ' e ').trim(); } // il PVP scrive «Monza e della Brianza»
   function giorniA(s){ return Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / 86400000)); }
   var CAT = { residenziale: 'Residenziale', commerciale: 'Commerciale', terreni: 'Terreno', box: 'Box auto', industriale: 'Industriale', altro: 'Altro' };
 

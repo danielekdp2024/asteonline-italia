@@ -150,19 +150,19 @@ describe("criteri che scartano (zona, categoria, data, prezzo)", () => {
     await expect(ricerca({ raggio_km: 10 })).rejects.toThrow(); // raggio senza centro
   });
 
-  it("prezzo: di default l'offerta minima, a scelta il prezzo base", async () => {
+  it("prezzo: di default la base d'asta (decisione del 2/12/2026), a scelta l'offerta minima", async () => {
     await asta({ id: 1, base: 100000, minima: 75000 });
     await asta({ id: 2, base: 160000, minima: 120000 });
     await asta({ id: 3, base: 200000, minima: 150000 });
     await asta({ id: 4, base: 110000, minima: null }); // offerta minima non pubblicata
-    const minima = await ricerca({ prezzo_max: 120000 });
-    const base = await ricerca({ prezzo_max: 120000, campo_prezzo: "prezzo_base" });
-    const fascia = await ricerca({ prezzo_min: 100000, prezzo_max: 150000 });
+    const minima = await ricerca({ prezzo_max: 120000, campo_prezzo: "offerta_minima" });
+    const base = await ricerca({ prezzo_max: 120000 });
+    const fascia = await ricerca({ prezzo_min: 100000, prezzo_max: 150000, campo_prezzo: "offerta_minima" });
     for (const r of [minima, base, fascia]) await trova(r);
     expect(await esito(minima)).toEqual({ 1: "ok", 2: "ok", 4: "prezzo" });
     expect(await esito(base)).toEqual({ 1: "ok", 4: "ok" });
     expect(await esito(fascia)).toEqual({ 2: "ok", 3: "ok", 4: "prezzo" });
-    expect((await q("select campo_prezzo from ricerche where id = $1", [minima]))[0].campo_prezzo).toBe("offerta_minima");
+    expect((await q("select campo_prezzo from ricerche where id = $1", [base]))[0].campo_prezzo).toBe("prezzo_base");
   });
 });
 
@@ -248,7 +248,7 @@ describe("criteri da perizia: scartano solo se il dato c'è", () => {
 describe("riesecuzione", () => {
   it("non duplica, conta solo i nuovi, mantiene proposte e scarti, toglie le 'nuova' non più valide", async () => {
     for (const id of [1, 2, 3]) await asta({ id, minima: 80000 });
-    const r = await ricerca({ prezzo_max: 100000, mq_min: 70 });
+    const r = await ricerca({ prezzo_max: 100000, mq_min: 70, campo_prezzo: "offerta_minima" });
     expect(await trova(r)).toBe(3);
     expect(await trova(r)).toBe(0);
     expect(await esito(r)).toEqual({ 1: "mq", 2: "mq", 3: "mq" });
@@ -277,7 +277,7 @@ describe("riesecuzione", () => {
 
   it("solo le aste indicate (giro notturno): le altre non si toccano", async () => {
     for (const id of [1, 2, 3]) await asta({ id });
-    const r = await ricerca({ prezzo_max: 100000 });
+    const r = await ricerca({ prezzo_max: 100000, campo_prezzo: "offerta_minima" });
     expect(await trova(r, [1, 2])).toBe(2);
     expect(Object.keys(await esito(r))).toEqual(["1", "2"]);
     await q("update aste set offerta_minima = 500000 where id_annuncio in (1, 2)");

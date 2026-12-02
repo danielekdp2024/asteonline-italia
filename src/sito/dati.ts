@@ -92,3 +92,13 @@ export function modalita(m: string | null | undefined): string | null {
   }
   return m.charAt(0).toUpperCase() + m.slice(1).toLowerCase();
 }
+
+/** Descrizione breve per la finestra del segnaposto: le prime parole dell'avviso, al massimo 160 caratteri. */
+export function breveDescrizione(testo: string | null | undefined, max = 160): string | null {
+  const t = (testo ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (t.length <= max) return t;
+  const taglio = t.slice(0, max);
+  const spazio = taglio.lastIndexOf(" ");
+  return (spazio > max * 0.6 ? taglio.slice(0, spazio) : taglio).replace(/[\s,;:.\-–]+$/, "") + "…";
+}

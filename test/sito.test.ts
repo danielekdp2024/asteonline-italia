@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "../src/sito/dati.js";
+import { bandiera, breveDescrizione, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "../src/sito/dati.js";
 
 describe("dati pubblici del sito", () => {
   it("tipologia leggibile: l'abitazione vince sulle pertinenze", () => {
@@ -22,5 +22,23 @@ describe("dati pubblici del sito", () => {
     expect(bandiera({ dataVendita: new Date("2026-11-20"), pubblicata: null, oggi })).toBe("scadenza");
     expect(bandiera({ dataVendita: new Date("2027-01-20"), pubblicata: new Date("2026-11-12"), oggi })).toBe("nuova");
     expect(bandiera({ dataVendita: new Date("2027-01-20"), pubblicata: new Date("2026-10-01"), oggi })).toBeNull();
+  });
+});
+
+describe("breveDescrizione (finestra del segnaposto sulla mappa)", () => {
+  it("lascia com'è un testo corto e toglie gli spazi doppi", () => {
+    expect(breveDescrizione("  Appartamento   al piano terra ")).toBe("Appartamento al piano terra");
+  });
+  it("niente testo, niente descrizione", () => {
+    expect(breveDescrizione(null)).toBeNull();
+    expect(breveDescrizione("   ")).toBeNull();
+  });
+  it("taglia a fine parola entro il limite e aggiunge i puntini", () => {
+    const lungo = "Piena proprietà di appartamento ad uso abitativo sito in Roma, via di Torre Angela, composto da ingresso, soggiorno, cucina, due camere, bagno e balcone, oltre cantina al piano seminterrato";
+    const b = breveDescrizione(lungo)!;
+    expect(b.length).toBeLessThanOrEqual(161);
+    expect(b.endsWith("…")).toBe(true);
+    expect(lungo.startsWith(b.slice(0, -1))).toBe(true);
+    expect(b).not.toMatch(/[ ,]…$/);
   });
 });

@@ -1,0 +1,29 @@
+name: Applica migrazioni al database
+
+# Avvio una tantum: parte solo con un push su questo branch (non su main).
+on:
+  push:
+    branches: [db/applica-migrazioni]
+
+concurrency:
+  group: raccolta-pvp   # mai in contemporanea con la raccolta notturna
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Migrazioni
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migra

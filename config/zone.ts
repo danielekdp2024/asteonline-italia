@@ -15,11 +15,17 @@ export interface Zona {
   regione: string;
   /** Nomi delle province come compaiono nel campo indirizzo.provincia del PVP, oppure "*". */
   province: string[] | "*";
+  /**
+   * Se le aste della regione vanno sul sito. Default: sì.
+   * Una regione nuova si raccoglie con `sulSito: false` finché il primo caricamento non è completo;
+   * poi si toglie e la regione compare sul sito alla raccolta successiva.
+   */
+  sulSito?: boolean;
 }
 
 export const ZONE: Zona[] = [
   { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina", "Frosinone"] },
-  { regione: "Lombardia", province: "*" },
+  { regione: "Lombardia", province: "*", sulSito: false }, // in caricamento dal 02/12/2026
 ];
 
 /** Tipi di lotto da raccogliere (IMMOBILI, MOBILI, CREDITI, AZIENDE, ALTRO). Vuoto = tutti. */

@@ -209,16 +209,18 @@ export class Repo {
    *    aggiunti, sospensioni… che l'elenco non mostra).
    * Le aste cambiate secondo l'elenco si aggiungono a parte. Ordine: prima le più vicine alla vendita.
    */
-  async daRicontrollare(opz: { visti?: Set<number>; giorni: number; limite: number; forza?: boolean }): Promise<number[]> {
+  async daRicontrollare(opz: { visti?: Set<number>; giorni: number; limite: number; forza?: boolean; tipi?: string[] }): Promise<number[]> {
+    // tipi: solo i tipi di lotto raccolti (gli altri non sono nell'elenco e sembrerebbero "spariti")
     const r = await this.q<{ id_annuncio: string }>(
       `select id_annuncio from aste
        where dettaglio_completo and stato <> 'rimossa'
          and data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and ($5::text[] is null or tipo_lotto = any($5::text[]))
          and ($1 or ($2::bigint[] is not null and not (id_annuncio = any($2::bigint[])))
                  or coalesce(ultimo_controllo, 'epoch') < now() - make_interval(days => $3))
        order by data_ora_vendita
        limit $4`,
-      [!!opz.forza, opz.visti ? [...opz.visti] : null, opz.giorni, opz.limite],
+      [!!opz.forza, opz.visti ? [...opz.visti] : null, opz.giorni, opz.limite, opz.tipi?.length ? opz.tipi : null],
     );
     return r.map((x) => Number(x.id_annuncio));
   }

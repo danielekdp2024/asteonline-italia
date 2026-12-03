@@ -103,6 +103,14 @@ export class Pubblicazione {
       await this.ftp.uploadFrom(locale, `${this.cartella}/${remoto}`);
       caricati++;
       if (caricati % 200 === 0) console.log(`   caricati ${caricati} file…`);
+      // ogni 1000 file un manifest parziale: se il caricamento si interrompe, si riparte da qui
+      if (caricati % 1000 === 0) {
+        const parziale: Manifest = { file: { ...this.manifest.file }, foto: this.manifest.foto };
+        for (const [r] of locali) if (r in nuovo.file) parziale.file[r] = nuovo.file[r];
+        await this.ftp.ensureDir(`${this.cartella}/dati`);
+        await this.ftp.uploadFrom(Readable.from([JSON.stringify(parziale)]), `${this.cartella}/dati/manifest.json`);
+        dirCorrente = "";
+      }
     }
     // via le schede e le foto delle aste uscite dall'orizzonte
     let tolti = 0;

@@ -16,6 +16,7 @@
 import { paginaRicerca, provinciaElemento } from "../pvp/ricerca.js";
 import type { ElementoRicerca } from "../pvp/schemi.js";
 import { isoLocaleRoma } from "../normalizza/stato.js";
+import { TIPI_LOTTO } from "../../config/zone.js";
 import { controllaTempo, firmaZone, provinciaAmmessa, tipoAmmesso, zoneAttive, type Contesto } from "./contesto.js";
 
 const MAX_PAGINE = 2000;
@@ -60,7 +61,12 @@ export async function leggiElenco(ctx: Contesto): Promise<EsitoElenco> {
     let finita = false;
     for (let pagina = 0; pagina < MAX_PAGINE; pagina++) {
       controllaTempo(ctx);
-      const p = await paginaRicerca(ctx.ep, { regione: zona.regione || undefined }, "dataVendita,desc", pagina);
+      const p = await paginaRicerca(
+        ctx.ep,
+        { regione: zona.regione || undefined, tipoLotto: TIPI_LOTTO.length === 1 ? TIPI_LOTTO[0] : undefined },
+        "dataVendita,desc",
+        pagina,
+      );
       const future = p.elementi.filter((e) => minuto(e.dataOraVendita) >= adesso);
       const inZona = future.filter(
         (e) => tipoAmmesso(e.tipoLotto) && (provinciaAmmessa(zona, provinciaElemento(e)) || !provinciaElemento(e)),

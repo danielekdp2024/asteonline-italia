@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 /**
  * Zone da raccogliere.
  *
@@ -23,13 +25,33 @@ export interface Zona {
   sulSito?: boolean;
 }
 
-export const ZONE: Zona[] = [
-  { regione: "Lazio", province: ["Viterbo", "Roma", "Rieti", "Latina", "Frosinone"] },
-  { regione: "Lombardia", province: "*", sulSito: false }, // in caricamento dal 02/12/2026
-];
+/**
+ * Avanzamento regione per regione (config/regioni.json, aggiornato dal ciclo automatico):
+ * le regioni pubblicate vanno sul sito, quella in caricamento si raccoglie ma resta fuori dal sito.
+ */
+export interface Avanzamento {
+  pubblicate: string[];
+  inCaricamento: string | null;
+  coda: string[];
+  completata: string | null; // data in cui l'ultima regione è stata pubblicata
+  ultimoControllo: string;
+  nota?: string;
+}
+export const FILE_AVANZAMENTO = new URL("./regioni.json", import.meta.url);
+export function leggiAvanzamento(): Avanzamento {
+  return JSON.parse(readFileSync(FILE_AVANZAMENTO, "utf8"));
+}
+export function zoneDaAvanzamento(a: Avanzamento): Zona[] {
+  return [
+    ...a.pubblicate.map((regione) => ({ regione, province: "*" as const })),
+    ...(a.inCaricamento ? [{ regione: a.inCaricamento, province: "*" as const, sulSito: false }] : []),
+  ];
+}
+
+export const ZONE: Zona[] = zoneDaAvanzamento(leggiAvanzamento());
 
 /** Tipi di lotto da raccogliere (IMMOBILI, MOBILI, CREDITI, AZIENDE, ALTRO). Vuoto = tutti. */
-export const TIPI_LOTTO: string[] = [];
+export const TIPI_LOTTO: string[] = ["IMMOBILI"]; // dal 03/12/2026: solo immobili (il sito mostra solo quelli)
 
 /**
  * Orizzonte: si seguono solo le aste con la data di vendita ancora da venire.

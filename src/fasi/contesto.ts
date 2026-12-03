@@ -29,6 +29,13 @@ export function zoneAttive(): (Zona & { chiave: string })[] {
   return ZONE.map((z) => ({ ...z, chiave: z.regione }));
 }
 
+/** La regione va sul sito? Senza regione nota (null) sì, salvo diversa stima dal tribunale. */
+export function regioneSulSito(regione: string | null | undefined): boolean {
+  if (TUTTA_ITALIA || !regione) return true;
+  const s = slug(regione);
+  return !ZONE.some((z) => slug(z.regione) === s && z.sulSito === false);
+}
+
 export function tipoAmmesso(tipoLotto: string | null | undefined): boolean {
   return TIPI_LOTTO.length === 0 || (!!tipoLotto && TIPI_LOTTO.includes(tipoLotto));
 }

@@ -18,6 +18,7 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { connettiPostgres } from "../db/repo.js";
+import { regioneSulSito } from "../fasi/contesto.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
 import { Pubblicazione } from "./pubblica.js";
@@ -33,6 +34,7 @@ interface Riga {
   sigla_provincia: string | null;
   provincia: string | null;
   regione: string | null;
+  regione_stimata: string | null;
   tribunale: string | null;
   procedura: string | null;
   anno_procedura: number | null;
@@ -97,6 +99,9 @@ async function main() {
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
             c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
             c.valore_stima, c.riscaldamento, c.piani_edificio, c.descrizione descrizione_ai,
+            -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
+            coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
+                                  group by b.regione order by count(*) desc limit 1)) regione_stimata,
             (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
             exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null
                       and (l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)')) ha_perizia,
@@ -119,7 +124,8 @@ async function main() {
   const archivio = senzaFoto ? null : new ArchivioDrive();
   let fotoNuove = 0;
 
-  for (const r of righe) {
+  // regioni ancora in caricamento (config/zone.ts, sulSito: false) restano fuori dal sito
+  for (const r of righe.filter((r) => regioneSulSito(r.regione_stimata))) {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);

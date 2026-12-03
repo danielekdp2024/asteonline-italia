@@ -24,3 +24,13 @@ describe("dati pubblici del sito", () => {
     expect(bandiera({ dataVendita: new Date("2027-01-20"), pubblicata: new Date("2026-10-01"), oggi })).toBeNull();
   });
 });
+
+describe("regioni sul sito", () => {
+  it("le regioni in caricamento (sulSito: false) restano fuori, le altre e quelle ignote entrano", async () => {
+    const { regioneSulSito } = await import("../src/fasi/contesto.js");
+    const { ZONE } = await import("../config/zone.js");
+    for (const z of ZONE) expect(regioneSulSito(z.regione)).toBe(z.sulSito !== false);
+    expect(regioneSulSito(null)).toBe(true);
+    expect(regioneSulSito("LAZIO")).toBe(regioneSulSito("Lazio"));
+  });
+});

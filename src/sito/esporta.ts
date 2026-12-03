@@ -124,8 +124,10 @@ async function main() {
   const archivio = senzaFoto ? null : new ArchivioDrive();
   let fotoNuove = 0;
 
-  // regioni ancora in caricamento (config/zone.ts, sulSito: false) restano fuori dal sito
-  for (const r of righe.filter((r) => regioneSulSito(r.regione_stimata))) {
+  // Regione in caricamento (sulSito: false): schede e foto si preparano e si caricano un po' alla volta,
+  // ma l'asta entra nell'indice (elenco, ricerca, occasioni) solo quando la regione viene pubblicata.
+  const tutte: number[] = [];
+  for (const r of righe) {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
@@ -159,7 +161,8 @@ async function main() {
       fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
       pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
     };
-    indice.push(breve);
+    tutte.push(id);
+    if (regioneSulSito(r.regione_stimata)) indice.push(breve);
 
     const scheda = {
       ...breve,
@@ -193,7 +196,7 @@ async function main() {
   }
 
   // schede delle aste uscite dall'orizzonte: si tolgono
-  const vive = new Set(indice.map((a) => `${a.id}.json`));
+  const vive = new Set(tutte.map((id) => `${id}.json`));
   for (const f of await readdir(join(USCITA, "aste"))) if (!vive.has(f)) await rm(join(USCITA, "aste", f));
 
   const unGiorno = 86_400_000;
@@ -206,9 +209,12 @@ async function main() {
     join(USCITA, "indice.json"),
     JSON.stringify({ aggiornato: (ultima?.fine ?? oggi).toISOString(), numeri, aste: indice }),
   );
-  console.log(`🌐 Sito: ${indice.length} aste esportate in ${USCITA}${archivio ? `, foto nuove ${fotoNuove}` : ""}`);
+  console.log(
+    `🌐 Sito: ${indice.length} aste nell'elenco (${tutte.length - indice.length} in preparazione, regione non ancora pubblicata) ` +
+      `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove}` : ""}`,
+  );
   await conn.chiudi();
-  if (pub) await pub.carica(USCITA, indice.map((a) => a.id));
+  if (pub) await pub.carica(USCITA, tutte);
 }
 
 /** Foto ridotte in webp: solo quelle che mancano (le foto di un annuncio non cambiano). */

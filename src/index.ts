@@ -15,7 +15,7 @@
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
 import "dotenv/config";
-import { GIORNI_TRA_CONTROLLI } from "../config/zone.js";
+import { GIORNI_TRA_CONTROLLI, leggiAvanzamento, TIPI_LOTTO } from "../config/zone.js";
 import { connettiPglite, connettiPostgres, Repo } from "./db/repo.js";
 import { anagraficaDaFiltri, Geografia } from "./normalizza/geografia.js";
 import { ErroreFatale, getJson, statistiche } from "./pvp/client.js";
@@ -47,6 +47,8 @@ const SOLO_PERIZIE = arg("--solo-perizie") || !!LEGGI_ASTE;
 const MAX_PERIZIE = Number(valore("--perizie") ?? process.env.MAX_PERIZIE ?? 1500);
 const PERIZIE_PARALLELE = Number(process.env.PERIZIE_PARALLELE ?? 4);
 const MINUTI_MAX = Number(process.env.MINUTI_MAX ?? valore("--minuti") ?? 330); // GitHub: max 6 ore per job
+/** Minuti dedicati al download delle aste nuove: il resto resta alla manutenzione delle aste già note. */
+const MINUTI_NUOVE = Number(process.env.MINUTI_NUOVE ?? valore("--minuti-nuove") ?? Math.max(MINUTI_MAX - 120, MINUTI_MAX / 2));
 
 /** Avviso di limite di spesa: a schermo, nel riepilogo di GitHub e nel file letto dal workflow. */
 function avvisoLimiteSpesa(testo: string) {
@@ -69,7 +71,9 @@ async function main() {
     : await connettiPostgres(process.env.DATABASE_URL ?? errore("Manca DATABASE_URL (vedi README)."));
   const repo = new Repo(conn.q);
   const archivio: Archivio = arg("--senza-file") || LOCALE ? new ArchivioLocale() : new ArchivioDrive();
-  if (arg("--notturna")) {
+  // Raccolta pianificata: una volta al giorno dopo le 03:00. Mentre una regione è in caricamento invece
+  // ogni avvio lavora (le raccolte si susseguono senza pause: vedi scripts/avanzamento.ts).
+  if (arg("--notturna") && !leggiAvanzamento().inCaricamento) {
     const ora = Number(new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
     if (ora < 3) {
       console.log(`⏸️  Sono le ${ora} a Roma: la raccolta notturna parte dalle 03:00.`);
@@ -106,6 +110,10 @@ async function main() {
   };
 
   let stato: "ok" | "errore" | "interrotta" = "ok";
+  /** Per il ciclo regione per regione (npm run avanza): aste nuove rimaste da scaricare. */
+  let arretrato = 0;
+  let tempoScaduto = false;
+  let elencoCompleto = false;
   let messaggio: string | undefined;
   let abbinamenti: number | null = null;
 
@@ -154,12 +162,21 @@ async function main() {
       ? { candidati: new Map(), cambiate: [] as number[], visti: new Set<number>(), completo: false }
       : await leggiElenco(ctx);
     const lista = arg("--solo-ricontrollo") || SOLO_PERIZIE ? [] : [...elenco.candidati.values()].slice(0, LIMITE ?? Infinity);
+    elencoCompleto = elenco.completo;
+    arretrato = lista.length; // scende man mano che si scaricano
     console.log(`\n📥 Annunci nuovi da scaricare: ${lista.length}`);
     let i = 0;
     const esiti: Record<string, number> = {};
     const nuoviFuoriZona: number[] = [];
     try {
       for (const el of lista) {
+        // tempo riservato alla manutenzione (ricontrollo, siti di pubblicità, perizie): le nuove si fermano
+        // a MINUTI_NUOVE e riprendono alla prossima esecuzione (arretrato)
+        if (Date.now() > inizio + MINUTI_NUOVE * 60_000) {
+          arretrato = lista.length - i;
+          console.log(`\n⏳ Tempo per le aste nuove finito: ne restano ${arretrato}, riprendo alla prossima esecuzione.`);
+          break;
+        }
         i++;
         const esito = await sicura(el.id, { elenco: el, conStorico: true });
         esiti[esito] = (esiti[esito] ?? 0) + 1;
@@ -167,6 +184,7 @@ async function main() {
           nuoviFuoriZona.push(el.id);
           console.log(`   · ${el.id}: fuori zona (provincia mancante nell'elenco, verificata dal dettaglio)`);
         }
+        arretrato = lista.length - i;
         if (i % 10 === 0 || i === lista.length) {
           const min = ((Date.now() - inizio) / 60000).toFixed(0);
           console.log(`   ${i}/${lista.length} (${esito}) — file: ${ctx.conta.file}, richieste: ${statistiche.richieste}, ${min} min`);
@@ -190,6 +208,7 @@ async function main() {
                 giorni: GIORNI_TRA_CONTROLLI,
                 limite: 5000,
                 forza: arg("--forza-ricontrollo"),
+                tipi: TIPI_LOTTO,
               })),
             ]),
           ];
@@ -221,6 +240,7 @@ async function main() {
     }
   } catch (err) {
     if (err instanceof TempoScaduto) {
+      tempoScaduto = true;
       messaggio = err.message;
       console.warn(`\n⏱️  ${err.message}`);
     } else {
@@ -271,6 +291,9 @@ async function main() {
       (abbinamenti === null ? "" : `, abbinamenti nuovi ${abbinamenti}`),
   );
   console.table(await repo.contaPerProvincia());
+  // letto dal ciclo regione per regione (scripts/avanzamento.ts) e dal workflow per ripartire subito
+  if (!LOCALE && !LIMITE)
+    writeFileSync("stato-raccolta.json", JSON.stringify({ esecuzione: idEsec, stato, arretrato, tempoScaduto, elencoCompleto }));
   await conn.chiudi();
   if (stato !== "ok") process.exit(1);
 }

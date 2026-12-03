@@ -19,15 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
-  issues: write   # per la segnalazione "limite di spesa raggiunto"
+  contents: write   # il ciclo regione per regione salva config/regioni.json
+  issues: write     # segnalazioni (arrivano via email)
+  actions: write    # ripartenza subito dopo, finché c'è arretrato
 
 jobs:
   raccolta:
     runs-on: ubuntu-latest
-    env:
-      HA_FTP: ${{ secrets.FTP_HOST != '' }}
     timeout-minutes: 350
+    outputs:
+      ripartire: ${{ steps.avanza.outputs.ripartire }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,9 +52,71 @@ jobs:
           OPZIONI: ${{ github.event.inputs.opzioni }}
         run: npm run raccolta -- ${{ github.event_name == 'schedule' && '--notturna' || '' }} $OPZIONI
 
-      # Sito: dati e foto aggiornati e caricati su Aruba (solo se i segreti FTP sono impostati).
+      # Ciclo regione per regione: se la regione in caricamento è completa la pubblica e passa alla
+      # successiva (config/regioni.json); prepara gli avvisi; dice se ripartire subito.
+      - name: Avanzamento regioni
+        id: avanza
+        if: success() && !github.event.inputs.opzioni
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_LIMITE_MB: ${{ vars.DB_LIMITE_MB }}
+        run: npm run avanza
+
+      - name: Salva l'avanzamento nel repository
+        if: steps.avanza.outputs.cambiato == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config/regioni.json
+          git commit -m "Avanzamento regioni: $(node -e 'const a=require("./config/regioni.json"); console.log("pubblicate " + a.pubblicate.join(", ") + (a.inCaricamento ? " | in caricamento " + a.inCaricamento : ""))')"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      # Avvisi: ogni file avviso-*.md (prima riga = titolo) diventa una segnalazione GitHub, che arriva via email.
+      # Una sola segnalazione aperta per titolo: le esecuzioni successive non ne aprono altre.
+      - name: Avvisi via email
+        if: always() && (hashFiles('avviso-*.md') != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITOLO_PERIZIE: "Perizie ferme: limite di spesa Anthropic raggiunto"
+        run: |
+          [ -f avviso-perizie.md ] && { echo "$TITOLO_PERIZIE"; cat avviso-perizie.md; } > avviso-perizie.tmp && mv avviso-perizie.tmp avviso-perizie.md
+          for f in avviso-*.md; do
+            titolo=$(head -n 1 "$f")
+            aperte=$(gh issue list --state open --search "\"$titolo\" in:title" --json title --jq "[.[] | select(.title == \"$titolo\")] | length")
+            if [ "$aperte" = "0" ]; then
+              { printf '@%s\n\n' "${{ github.repository_owner }}"; tail -n +2 "$f"; } > corpo.md
+              gh issue create --title "$titolo" --body-file corpo.md
+            else
+              echo "Segnalazione già aperta: $titolo"
+            fi
+          done
+
+  # Sito: dati e foto aggiornati e caricati su Aruba (solo se i segreti FTP sono impostati).
+  # Lavoro separato, con il suo tempo: parte dall'ultima versione del repository (avanzamento incluso).
+  sito:
+    needs: raccolta
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      HA_FTP: ${{ secrets.FTP_HOST != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installa dipendenze
+        if: env.HA_FTP == 'true'
+        run: npm ci
+
       - name: Aggiorna il sito
-        if: success() && env.HA_FTP == 'true'
+        if: env.HA_FTP == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -65,18 +128,19 @@ jobs:
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
         run: npm run sito:esporta -- --pubblica
 
-      # Limite di spesa Anthropic raggiunto: apre una segnalazione (Issue) su GitHub, che arriva via email.
-      # Una sola segnalazione aperta alla volta: le notti successive non ne aprono altre.
-      - name: Avviso limite di spesa perizie
-        if: always() && hashFiles('avviso-perizie.md') != ''
+  # Finché c'è arretrato (o è appena iniziata una regione nuova) parte subito un'altra raccolta.
+  # Solo con il repository pubblico: per quelli privati GitHub concede pochi minuti al mese.
+  ripartenza:
+    needs: [raccolta, sito]
+    if: always() && needs.raccolta.result == 'success' && needs.raccolta.outputs.ripartire == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Avvia la prossima raccolta
         env:
           GH_TOKEN: ${{ github.token }}
-          TITOLO: "Perizie ferme: limite di spesa Anthropic raggiunto"
         run: |
-          aperte=$(gh issue list --state open --search "\"$TITOLO\" in:title" --json number --jq 'length')
-          if [ "$aperte" = "0" ]; then
-            printf '@%s\n\n' "${{ github.repository_owner }}" | cat - avviso-perizie.md > corpo.md
-            gh issue create --title "$TITOLO" --body-file corpo.md
-          else
-            echo "Segnalazione già aperta: non ne creo un'altra."
+          if [ "$(gh repo view "${{ github.repository }}" --json isPrivate --jq .isPrivate)" = "true" ]; then
+            echo "Repository privato: niente ripartenza immediata (minuti GitHub limitati). Si riprende alla raccolta pianificata."
+            exit 0
           fi
+          gh workflow run raccolta.yml --repo "${{ github.repository }}" --ref main

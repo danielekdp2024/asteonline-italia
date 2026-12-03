@@ -4,9 +4,30 @@ Ogni notte alle 03:30 raccoglie le aste del **Portale delle Vendite Pubbliche** 
 le salva in un database **Supabase** e archivia tutti i documenti (avviso, ordinanza, perizia,
 planimetrie, foto) sul tuo **Google Drive**. Gira su **GitHub Actions**, quindi il Mac può restare spento.
 
-Zone attuali:
-- tutto il **Lazio** — Roma, Viterbo, Rieti, Latina, Frosinone (circa 1.800 aste future a dicembre 2026);
-- tutta la **Lombardia** — tutte le 12 province (circa 2.150 aste future a dicembre 2026; aggiunta il 02/12/2026).
+Zone: **tutta Italia, una regione alla volta** (solo immobili). Le regioni sono in `config/regioni.json`:
+- `pubblicate`: raccolte e sul sito (dal 03/12/2026: Lazio);
+- `inCaricamento`: si raccoglie, ma sul sito entra solo a caricamento completo;
+- `coda`: le prossime, in ordine di numero di aste sul PVP (conteggio del 03/12/2026: circa 22.400 aste future in Italia).
+
+## Ciclo regione per regione
+
+Dopo ogni raccolta il passo **Avanzamento regioni** (`npm run avanza`, `scripts/avanzamento.ts`):
+1. se non restano aste nuove da scaricare, confronta l'elenco del PVP della regione in caricamento con il
+   database; se manca al massimo l'1% (aste pubblicate nel frattempo) la regione va tra le `pubblicate`,
+   parte la prima della `coda` e `config/regioni.json` viene salvato nel repository dal workflow;
+2. finché c'è arretrato, o è appena iniziata una regione nuova, avvia subito un'altra raccolta
+   (solo con il repository pubblico: per quelli privati GitHub concede pochi minuti al mese);
+3. apre una **segnalazione GitHub (arriva via email)** per: regione pubblicata, confronto con buchi,
+   caricamento fermo (4 raccolte senza aste nuove), database oltre l'80% (`DB_LIMITE_MB`, variabile del
+   repository: 500 per Supabase Free, 8192 per Pro), tutta Italia completata.
+
+Durante il caricamento ogni raccolta scarica aste nuove per al massimo `MINUTI_NUOVE` (default 210)
+minuti: il resto del tempo resta al ricontrollo delle aste già note. Schede e foto della regione in
+caricamento si caricano sul sito un po' alla volta, ma l'elenco e la ricerca le mostrano solo quando la
+regione è pubblicata. Il sito è un lavoro separato del workflow, con il suo tempo massimo; se il
+caricamento si interrompe riparte da dove era arrivato (manifest parziale ogni 1000 file).
+
+`npm run avanza -- --solo-confronto` stampa il confronto della regione in caricamento senza cambiare nulla.
 
 ---
 

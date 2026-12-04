@@ -145,6 +145,8 @@ async function main() {
       prov: r.provincia,
       reg: r.regione,
       trib: cittaTribunale(r.tribunale),
+      ind: r.indirizzo,
+      term: r.termine,
       rge,
       lotto: r.numero_lotto,
       off: num(r.offerta_minima),
@@ -166,7 +168,6 @@ async function main() {
 
     const scheda = {
       ...breve,
-      ind: r.indirizzo,
       descr: r.descrizione?.trim() ?? null,
       rialzo: num(r.rialzo_minimo),
       mod: modalita(r.modalita_vendita),

@@ -222,6 +222,22 @@ describe("quali perizie si leggono in automatico", () => {
 });
 
 describe("perizie e foto dai siti di pubblicità", () => {
+  it("una perizia marcata non-disponibile non conta come presente: l'asta va ai siti esterni", async () => {
+    const { Repo } = await import("../src/db/repo.js");
+    const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);
+    await db.query("delete from caratteristiche");
+    await db.query("delete from allegati where id_annuncio = 4657704");
+    await db.query("delete from immagini where id_annuncio = 4657704");
+    const siti = [{ link: "https://www.fallcoaste.it", urlInserizione: "https://www.fallcoaste.it/vendita/casa-1.html" }];
+    await db.query("update aste set raw_dettaglio = $1::jsonb, data_ora_vendita = now() + interval '20 days' where id_annuncio = 4657704", [JSON.stringify({ siti })]);
+    await db.query(
+      "insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values (-777001, 4657704, 'PERIZ', 'Perizia.pdf', 'https://pvp/x', 'non-disponibile')",
+    );
+    const da = await repo.asteDaFonteEsterna("fallco", "fallcoaste", 10);
+    expect(da.map((a) => [a.id, a.manca_perizia])).toEqual([[4657704, true]]);
+    await db.query("delete from allegati where id_allegato = -777001");
+  });
+
   it("propone le aste future senza perizia con link Fallco, una volta; la perizia esterna entra nella lettura", async () => {
     const { Repo } = await import("../src/db/repo.js");
     const repo = new Repo(async (sql: string, params?: unknown[]) => (await db.query<any>(sql, params as any[])).rows);

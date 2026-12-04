@@ -103,7 +103,7 @@ async function main() {
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
             (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
-            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null
+            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                       and (l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)')) ha_perizia,
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto

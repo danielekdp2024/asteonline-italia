@@ -1,11 +1,12 @@
 -- Coda delle richieste dal sito (link di un annuncio → scheda dell'asta con perizia).
+-- Tabella richieste_annuncio: il nome 'richieste' è già dell'area clienti.
 -- Il sito (PHP su Aruba) usa SOLO le due funzioni richiesta_crea / richiesta_stato, con la chiave anon:
 -- le tabelle non sono leggibili né scrivibili da anon e authenticated.
 -- Il servizio sul Mac mini usa la connessione diretta al database (stessa di raccolta e sito)
 -- e le funzioni coda_*, riservate a chi non è anon/authenticated.
 -- Una richiesta alla volta: coda_prendi usa "for update skip locked" e un blocco che scade.
 
-create table if not exists richieste (
+create table if not exists richieste_annuncio (
   id            bigint generated always as identity primary key,
   codice        text not null unique default replace(gen_random_uuid()::text, '-', ''),
   link          text not null,
@@ -24,9 +25,9 @@ create table if not exists richieste (
   esito         jsonb,
   errore        text
 );
-create index if not exists richieste_coda_idx on richieste (creata_il) where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia');
-create index if not exists richieste_ip_idx on richieste (ip_hash, creata_il);
-alter table richieste enable row level security;
+create index if not exists richieste_coda_idx on richieste_annuncio (creata_il) where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia');
+create index if not exists richieste_ip_idx on richieste_annuncio (ip_hash, creata_il);
+alter table richieste_annuncio enable row level security;
 
 -- Battito del servizio sul Mac mini (una riga per servizio).
 create table if not exists servizio_stato (
@@ -38,7 +39,7 @@ create table if not exists servizio_stato (
 );
 alter table servizio_stato enable row level security;
 
-revoke all on richieste, servizio_stato from public, anon, authenticated;
+revoke all on richieste_annuncio, servizio_stato from public, anon, authenticated;
 
 -- Limiti del sito (oltre a quelli di PHP): per IP e in coda in totale.
 create or replace function richiesta_crea(p_link text, p_email text, p_consenso boolean, p_ip_hash text)
@@ -59,18 +60,18 @@ begin
     return jsonb_build_object('ok', false, 'errore', 'email_non_valida');
   end if;
   if p_ip_hash is not null and
-     (select count(*) from richieste where ip_hash = p_ip_hash and creata_il > now() - interval '1 hour') >= 5 then
+     (select count(*) from richieste_annuncio where ip_hash = p_ip_hash and creata_il > now() - interval '1 hour') >= 5 then
     return jsonb_build_object('ok', false, 'errore', 'troppe_richieste');
   end if;
-  if (select count(*) from richieste where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia')) >= 200 then
+  if (select count(*) from richieste_annuncio where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia')) >= 200 then
     return jsonb_build_object('ok', false, 'errore', 'coda_piena');
   end if;
-  insert into richieste (link, email, consenso_il, ip_hash)
+  insert into richieste_annuncio (link, email, consenso_il, ip_hash)
   values (v_link, v_email, now(), p_ip_hash)
   returning codice into v_codice;
-  select count(*)::int into v_pos from richieste
+  select count(*)::int into v_pos from richieste_annuncio
    where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia')
-     and creata_il <= (select creata_il from richieste where codice = v_codice);
+     and creata_il <= (select creata_il from richieste_annuncio where codice = v_codice);
   return jsonb_build_object('ok', true, 'codice', v_codice, 'posizione', v_pos);
 end $$;
 
@@ -78,15 +79,15 @@ end $$;
 create or replace function richiesta_stato(p_codice text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  r richieste;
+  r richieste_annuncio;
   v_pos int;
   v_battito timestamptz;
 begin
-  select * into r from richieste where codice = p_codice;
+  select * into r from richieste_annuncio where codice = p_codice;
   if not found then
     return jsonb_build_object('ok', false, 'errore', 'non_trovata');
   end if;
-  select count(*)::int into v_pos from richieste
+  select count(*)::int into v_pos from richieste_annuncio
    where stato in ('in_coda', 'in_lettura', 'in_ricerca_perizia') and creata_il <= r.creata_il;
   select max(battito) into v_battito from servizio_stato;
   return jsonb_build_object(
@@ -109,15 +110,15 @@ grant execute on function richiesta_stato(text) to anon;
 -- Prende la richiesta più vecchia in coda, oppure una il cui blocco è scaduto (servizio morto a metà).
 -- Al terzo tentativo la richiesta va in errore invece di ripartire.
 create or replace function coda_prendi(p_worker text, p_blocco_min int default 10)
-returns setof richieste language plpgsql security invoker as $$
+returns setof richieste_annuncio language plpgsql security invoker as $$
 declare
-  r richieste;
+  r richieste_annuncio;
 begin
   -- richieste bloccate da troppo tempo e già tentate 3 volte: errore
-  update richieste set stato = 'errore', errore = 'troppi tentativi', finita_il = now(), aggiornata_il = now(), blocco_fino = null
+  update richieste_annuncio set stato = 'errore', errore = 'troppi tentativi', finita_il = now(), aggiornata_il = now(), blocco_fino = null
    where stato in ('in_lettura', 'in_ricerca_perizia') and blocco_fino < now() and tentativi >= 3;
 
-  select * into r from richieste
+  select * into r from richieste_annuncio
    where stato = 'in_coda'
       or (stato in ('in_lettura', 'in_ricerca_perizia') and blocco_fino < now() and tentativi < 3)
    order by creata_il
@@ -126,7 +127,7 @@ begin
   if not found then
     return;
   end if;
-  update richieste
+  update richieste_annuncio
      set stato = 'in_lettura', worker = p_worker, tentativi = tentativi + 1,
          iniziata_il = coalesce(iniziata_il, now()), aggiornata_il = now(),
          blocco_fino = now() + make_interval(mins => p_blocco_min)
@@ -144,7 +145,7 @@ begin
   if p_stato not in ('in_lettura', 'in_ricerca_perizia', 'pronta', 'non_trovata', 'errore') then
     raise exception 'stato non valido: %', p_stato;
   end if;
-  update richieste
+  update richieste_annuncio
      set stato = p_stato,
          esito = coalesce(p_esito, esito),
          errore = coalesce(p_errore, errore),

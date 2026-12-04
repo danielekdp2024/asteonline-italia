@@ -1,5 +1,5 @@
 /**
- * Coda delle richieste dal sito (migration 0007) su un Postgres reale (PGlite).
+ * Coda delle richieste_annuncio dal sito (migration 0013) su un Postgres reale (PGlite).
  * Verifica: validazioni e limiti di richiesta_crea, posizione in coda, una richiesta alla volta,
  * blocco che scade, tre tentativi poi errore, esito nascosto fino alla fine, battito, permessi di anon.
  */
@@ -17,11 +17,11 @@ const stato = async (codice: string) => (await db.query<{ r: any }>("select rich
 beforeAll(async () => {
   db = new PGlite();
   await db.exec("create role anon; create role authenticated;");
-  await db.exec(readFileSync("supabase/migrations/0007_richieste.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/0013_richieste_annuncio.sql", "utf8"));
 }, 60000);
 
 beforeEach(async () => {
-  await db.exec("delete from richieste; delete from servizio_stato;");
+  await db.exec("delete from richieste_annuncio; delete from servizio_stato;");
 });
 
 describe("richiesta_crea", () => {
@@ -42,7 +42,7 @@ describe("richiesta_crea", () => {
     expect((await crea(LINK, "non-una-email")).errore).toBe("email_non_valida");
   });
 
-  it("massimo 5 richieste all'ora per lo stesso IP", async () => {
+  it("massimo 5 richieste_annuncio all'ora per lo stesso IP", async () => {
     for (let i = 0; i < 5; i++) expect((await crea(LINK, "a@b.it", true, "stesso")).ok).toBe(true);
     expect((await crea(LINK, "a@b.it", true, "stesso")).errore).toBe("troppe_richieste");
     expect((await crea(LINK, "a@b.it", true, "altro")).ok).toBe(true);
@@ -65,7 +65,7 @@ describe("coda_prendi", () => {
   it("un blocco scaduto (servizio morto a metà) fa riprendere la richiesta", async () => {
     const a = await crea();
     await prendi();
-    await db.exec("update richieste set blocco_fino = now() - interval '1 minute'");
+    await db.exec("update richieste_annuncio set blocco_fino = now() - interval '1 minute'");
     const r = await prendi();
     expect(r.codice).toBe(a.codice);
     expect(r.tentativi).toBe(2);
@@ -75,7 +75,7 @@ describe("coda_prendi", () => {
     const a = await crea();
     for (let i = 0; i < 3; i++) {
       expect((await prendi()).codice).toBe(a.codice);
-      await db.exec("update richieste set blocco_fino = now() - interval '1 minute'");
+      await db.exec("update richieste_annuncio set blocco_fino = now() - interval '1 minute'");
     }
     expect(await prendi()).toBeUndefined();
     const s = await stato(a.codice);
@@ -97,7 +97,7 @@ describe("coda_aggiorna e richiesta_stato", () => {
     expect(s.stato).toBe("pronta");
     expect(s.esito).toEqual({ id_asta: 4657704 });
     expect(s.posizione).toBeNull();
-    const riga = (await db.query<any>("select blocco_fino, finita_il from richieste")).rows[0];
+    const riga = (await db.query<any>("select blocco_fino, finita_il from richieste_annuncio")).rows[0];
     expect(riga.blocco_fino).toBeNull();
     expect(riga.finita_il).not.toBeNull();
   });
@@ -125,7 +125,7 @@ describe("permessi", () => {
     await db.exec("set role anon");
     try {
       expect((await db.query<{ r: any }>("select richiesta_stato($1) as r", [a.codice])).rows[0].r.ok).toBe(true);
-      await expect(db.query("select * from richieste")).rejects.toThrow(/permission denied/);
+      await expect(db.query("select * from richieste_annuncio")).rejects.toThrow(/permission denied/);
       await expect(db.query("select * from servizio_stato")).rejects.toThrow(/permission denied/);
       await expect(db.query("select * from coda_prendi('x')")).rejects.toThrow(/permission denied/);
       await expect(db.query("select servizio_battito('x')")).rejects.toThrow(/permission denied/);

@@ -1,0 +1,39 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sito",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "sito"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "sito-php",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CONSULENZA_IMPOSTAZIONI=/private/tmp/claude-501/-Users-utente-asteonline-italia/5bf3fbeb-2bf3-4390-bdfe-b96097152624/scratchpad/impostazioni-consulenza.php",
+        "php",
+        "-S",
+        "localhost:8766",
+        "-t",
+        "sito"
+      ],
+      "port": 8766
+    },
+    {
+      "name": "gestione",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "tsx",
+        "scripts/gestione-locale.ts"
+      ],
+      "port": 8770
+    }
+  ]
+}

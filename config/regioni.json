@@ -2,11 +2,11 @@
   "nota": "Avanzamento regione per regione. Lo aggiorna da solo il ciclo (npm run avanza) dopo ogni raccolta: quando la regione in caricamento è completa passa tra le pubblicate e parte la prima della coda. Coda in ordine di aste future sul PVP (conteggio del 03/12/2026).",
   "pubblicate": [
     "Lazio",
-    "Lombardia"
+    "Lombardia",
+    "Sicilia"
   ],
-  "inCaricamento": "Sicilia",
+  "inCaricamento": "Piemonte",
   "coda": [
-    "Piemonte",
     "Puglia",
     "Calabria",
     "Toscana",
@@ -25,5 +25,5 @@
     "Valle d'Aosta"
   ],
   "completata": null,
-  "ultimoControllo": "2026-12-03"
+  "ultimoControllo": "2026-12-04"
 }

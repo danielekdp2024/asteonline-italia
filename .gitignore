@@ -14,3 +14,4 @@ sito/dati/
 
 # impostazioni del modulo consulenza (solo su Aruba, mai nel repo)
 sito/impostazioni-consulenza.php
+sito/impostazioni-coda.php

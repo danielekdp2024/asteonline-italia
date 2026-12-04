@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { righeDaDettaglio, rigaStorico } from "../normalizza/asta.js";
-import { ErroreNonTrovato } from "../pvp/client.js";
+import { ErroreNonTrovato, ErroreRichiestaFallita } from "../pvp/client.js";
 import { scaricaAllegato, scaricaDettaglio, scaricaStorico } from "../pvp/dettaglio.js";
 import type { ElementoRicerca } from "../pvp/schemi.js";
 import { eImmagine } from "../storage/archivio.js";
@@ -62,6 +62,9 @@ export async function elaboraAsta(
   return r.nuova ? "nuova" : "aggiornata";
 }
 
+/** Giri in cui un file che dà errore viene riprovato prima di essere abbandonato. */
+const MAX_TENTATIVI_FILE = 3;
+
 export async function archiviaAllegati(ctx: Contesto, idAnnuncio: number) {
   const da = await ctx.repo.allegatiDaCaricare(idAnnuncio);
   for (const a of da) {
@@ -73,6 +76,15 @@ export async function archiviaAllegati(ctx: Contesto, idAnnuncio: number) {
       if (err instanceof ErroreNonTrovato) {
         // file rimosso dal PVP: lo segno per non riprovarlo all'infinito
         await ctx.repo.segnaAllegato(Number(a.id_allegato), "non-disponibile", "", "");
+        continue;
+      }
+      if (err instanceof ErroreRichiestaFallita) {
+        // un file che non si scarica non ferma la raccolta: lo conto e lo riprovo ai giri successivi, poi lo abbandono
+        const r = await ctx.repo.registraErroreAllegato(Number(a.id_allegato), MAX_TENTATIVI_FILE);
+        console.warn(
+          `   ⚠️ allegato ${a.id_allegato} dell'asta ${idAnnuncio} non scaricabile (${err.motivo}): tentativo ${r.tentativi}/${MAX_TENTATIVI_FILE}` +
+            (r.abbandonato ? ", abbandonato (non-disponibile)" : ", lo riprovo al prossimo giro"),
+        );
         continue;
       }
       throw err;

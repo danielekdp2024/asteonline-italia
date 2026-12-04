@@ -2,7 +2,7 @@
 /**
  * AsteOnline Italia: richiesta di analisi da un link (Idealista / Immobiliare.it).
  *
- *   POST  link, email, consenso, sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
+ *   POST  link, email, contatto (facoltativo: 1 = vuole essere ricontattato), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
  *   GET   ?codice=…                                           → stato della richiesta {ok, stato, posizione, esito, servizio_attivo}
  *
  * La coda sta nel database (funzioni richiesta_crea e richiesta_stato, migration 0013): questo file le chiama
@@ -20,7 +20,6 @@ header('Cache-Control: no-store');
 
 const MAX_ORA = 5;
 const ERRORI = [
-  'consenso_mancante' => [400, 'Per continuare serve il consenso privacy.'],
   'link_non_valido' => [400, 'Incolla il link di un annuncio di Idealista o Immobiliare.it (deve cominciare con https://).'],
   'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
@@ -87,8 +86,7 @@ if (campo('sito_web', 200) !== '') rispondi(200, ['ok' => true, 'codice' => str_
 if ((int) campo('secondi', 10) < 3) errore(400, 'Invio troppo rapido: attendi qualche secondo e riprova.');
 $link = campo('link', 500);
 $email = campo('email', 200);
-$consenso = campo('consenso', 5) === '1';
-if (!$consenso) errore(400, ERRORI['consenso_mancante'][1]);
+$contatto = campo('contatto', 5) === '1'; // casella FACOLTATIVA: la scheda si riceve anche senza
 if (!preg_match('~^https://(www\.)?(idealista\.it|immobiliare\.it)/[^\s]+$~i', $link)) errore(400, ERRORI['link_non_valido'][1]);
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) errore(400, ERRORI['email_non_valida'][1]);
 
@@ -103,7 +101,7 @@ $invii = array_values(array_filter($invii, fn($t) => is_int($t) && $t > $adesso 
 if (count($invii) >= MAX_ORA) errore(429, ERRORI['troppe_richieste'][1]);
 
 $r = rpc($imp, 'richiesta_crea', [
-  'p_link' => $link, 'p_email' => $email, 'p_consenso' => true,
+  'p_link' => $link, 'p_email' => $email, 'p_consenso_contatto' => $contatto,
   'p_ip_hash' => hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi')),
 ]);
 if (!empty($r['ok'])) {

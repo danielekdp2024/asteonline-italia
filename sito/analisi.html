@@ -7,9 +7,9 @@
   <div class="campo"><label for="a-link">Link dell'annuncio</label><input id="a-link" type="url" placeholder="https://www.idealista.it/immobile/…" autocomplete="off"><p class="field__error" id="a-link-err" hidden></p></div>
   <div class="campo"><label for="a-email">La tua email</label><input id="a-email" type="email" autocomplete="email"><p class="field__error" id="a-email-err" hidden></p></div>
   <div class="trappola" aria-hidden="true"><label for="a-sito">Lascia vuoto questo campo</label><input id="a-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <p class="muted" id="a-info">Usiamo il link e la tua email, titolare Casa Enza S.r.l., per cercare l'asta, prepararti la scheda e inviartela, e per contattarti per una consulenza gratuita sull'asta. Puoi revocare il consenso scrivendo a info@asteonlineitalia.it. Dettagli nell'<a href="privacy.html#analisi" target="_blank" rel="noopener">informativa privacy</a>.</p>
-  <div class="consenso"><input id="a-priv" type="checkbox" aria-describedby="a-info"><label for="a-priv">Ho letto l'<a href="privacy.html#analisi" target="_blank" rel="noopener">informativa privacy</a> e acconsento a che Casa Enza S.r.l. usi il link dell'annuncio e la mia email per prepararmi e inviarmi la scheda dell'asta e per contattarmi per una consulenza gratuita.</label></div>
-  <p class="field__error" id="a-priv-err" hidden></p>
+  <div class="consenso"><input id="a-contatto" type="checkbox" aria-describedby="a-contatto-nota"><label for="a-contatto">Voglio essere ricontattato da Casa Enza S.r.l. per una consulenza gratuita sull'asta <span class="facoltativo">(facoltativo)</span></label></div>
+  <p class="muted" id="a-contatto-nota">La scheda la ricevi comunque, anche se non spunti la casella. Puoi cambiare idea in ogni momento scrivendo a info@asteonlineitalia.it.</p>
+  <p class="muted" id="a-info">Inviando la richiesta confermi di aver letto l'<a href="privacy.html#analisi" target="_blank" rel="noopener">informativa privacy</a>: Casa Enza S.r.l., titolare del trattamento, usa il link e la tua email per cercare l'asta, prepararti la scheda e inviartela.</p>
   <button class="btn btn--primary" type="submit">Analizza</button>
   <p class="form__status" role="status" id="a-stato"></p>
 </form>
@@ -36,13 +36,12 @@
   function chiudi(){ if (timer) clearTimeout(timer); timer = null; }
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
-    var link = $('a-link').value.trim(), email = $('a-email').value.trim(), priv = $('a-priv').checked;
+    var link = $('a-link').value.trim(), email = $('a-email').value.trim();
     var e1 = err('a-link-err', /^https:\/\/(www\.)?(idealista\.it|immobiliare\.it)\//i.test(link) ? '' : 'Incolla il link di un annuncio di Idealista o Immobiliare.it.');
     var e2 = err('a-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
-    var e3 = err('a-priv-err', priv ? '' : 'Per continuare serve il consenso privacy.');
-    if (e1 || e2 || e3) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
+      if (e1 || e2) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
     var b = $('f').querySelector('button'), d = new FormData();
-    d.append('link', link); d.append('email', email); d.append('consenso', '1'); d.append('sito_web', $('a-sito').value);
+    d.append('link', link); d.append('email', email); d.append('contatto', $('a-contatto').checked ? '1' : '0'); d.append('sito_web', $('a-sito').value);
     d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){

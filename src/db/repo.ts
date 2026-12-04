@@ -168,6 +168,28 @@ export class Repo {
     );
   }
 
+  /**
+   * Un file ha dato errore dopo i ritenti: conto il tentativo (in sha256 come "errore:N", il file resta da caricare).
+   * Al tentativo `max` lo segno "non-disponibile" come un file rimosso, così l'asta si può chiudere.
+   * Per annullare: update allegati set drive_file_id = null, drive_link = null, sha256 = null, scaricato_il = null where id_allegato = ...
+   */
+  async registraErroreAllegato(idAllegato: number, max: number): Promise<{ tentativi: number; abbandonato: boolean }> {
+    const [r] = await this.q<{ n: number }>(
+      `update allegati set
+         drive_file_id = case when t.n >= $2 then 'non-disponibile' else null end,
+         drive_link    = case when t.n >= $2 then '' else null end,
+         sha256        = case when t.n >= $2 then '' else 'errore:' || t.n end,
+         scaricato_il  = case when t.n >= $2 then now() else null end
+       from (select coalesce(substring(sha256 from '^errore:([0-9]+)$')::int, 0) + 1 as n
+               from allegati where id_allegato = $1) t
+       where id_allegato = $1
+       returning t.n`,
+      [idAllegato, max],
+    );
+    const tentativi = Number(r?.n ?? 0);
+    return { tentativi, abbandonato: tentativi >= max };
+  }
+
   /** Le foto arrivano come allegati JPG/PNG: le registro anche in `immagini` (ordine = id allegato). */
   async registraImmagine(idAnnuncio: number, idAllegato: number, urlPvp: string, driveId: string, link: string) {
     await this.q(

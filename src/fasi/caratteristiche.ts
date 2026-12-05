@@ -33,7 +33,7 @@ import { bastaIlTesto, contaPagine, scegliPagine, soloPagine, testoPdf, type Tes
 import { controllaTempo, TempoScaduto, type Contesto } from "./contesto.js";
 
 /** Oltre questa dimensione totale i PDF si accorciano subito (limite della richiesta: 32 MB in base64). */
-const MAX_BYTE_PDF = 20 * 1024 * 1024;
+export const MAX_BYTE_PDF = 20 * 1024 * 1024;
 
 /** Il limite di spesa (o il credito) dell'account Anthropic è esaurito: si riprende quando si libera. */
 export class LimiteSpesa extends Error {}
@@ -125,7 +125,7 @@ export async function leggiPerizie(
   return stat;
 }
 
-interface FilePerizia {
+export interface FilePerizia {
   nome: string;
   contenuto: Buffer;
   testo: TestoPdf | null;
@@ -220,7 +220,7 @@ async function leggiUna(ctx: Contesto, client: Anthropic, id: number, stat: Stat
 }
 
 /** Perizie da mandare con una quota (0–1) delle pagine di ciascun file. */
-async function prepara(file: FilePerizia[], lotto: string | null, quota: number): Promise<Perizia[]> {
+export async function prepara(file: FilePerizia[], lotto: string | null, quota: number): Promise<Perizia[]> {
   const out: Perizia[] = [];
   for (const f of file) {
     const massimo = quota >= 1 ? f.pagine : Math.max(3, Math.floor(f.pagine * quota));

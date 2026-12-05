@@ -16,7 +16,8 @@ import { Client } from "basic-ftp";
 
 /** File del sito (codice e grafica), oltre ai dati. */
 const SITO = "sito";
-const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "assets"];
+// `richiesta.php` (vecchio modulo pubblico) non è più in elenco: la consulenza si chiede dall'area personale.
+const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "area", "gestione", "assets"];
 
 interface Manifest {
   file: Record<string, string>; // percorso relativo → impronta

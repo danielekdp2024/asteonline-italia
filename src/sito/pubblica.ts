@@ -16,7 +16,7 @@ import { Client } from "basic-ftp";
 
 /** File del sito (codice e grafica), oltre ai dati. */
 const SITO = "sito";
-const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "assets"];
+const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "scheda", "assets"];
 
 interface Manifest {
   file: Record<string, string>; // percorso relativo → impronta

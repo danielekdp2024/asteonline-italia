@@ -2,14 +2,15 @@
 /**
  * AsteOnline Italia: pagina della scheda di una richiesta di analisi  →  /scheda/?c=<codice>
  *
- * Il codice (32 caratteri esadecimali, generato dal database) arriva al cliente nell'email e nella pagina di analisi.
- * Lo stato si legge con la funzione richiesta_stato (migration 0013), chiamata con la chiave anon di Supabase, che può
- * eseguire SOLO richiesta_crea e richiesta_stato. Le impostazioni sono le stesse di analizza.php: `impostazioni-coda.php`,
+ * Il codice è codice_scheda (32 caratteri esadecimali, generato dal database, migration 0015): arriva al cliente SOLO
+ * nella mail (consegna solo via mail, decisione di Daniele del 6/12/2026). Il codice che la pagina di analisi riceve nel
+ * browser è un altro e qui non apre nulla. La scheda si legge con la funzione scheda_leggi (migration 0015), chiamata con
+ * la chiave anon di Supabase, che può eseguire SOLO richiesta_crea, richiesta_stato e scheda_leggi. Le impostazioni sono le stesse di analizza.php: `impostazioni-coda.php`,
  * caricato una volta a mano su Aruba (vedi `impostazioni-coda.esempio.php`), mai nel repo. Dove lo cerca, in ordine:
  * variabile d'ambiente ANALISI_IMPOSTAZIONI; due cartelle sopra questa (su Aruba /www.dominio/, sopra /prova/scheda/);
  * la cartella sopra.
  *
- * Quando la richiesta è pronta, la scheda è già pronta in HTML nell'esito (`esito.pagina`, scritta dal servizio sul
+ * Quando la richiesta è pronta, la scheda è già pronta in HTML (`pagina`, scritta dal servizio sul
  * Mac mini con tutti i testi protetti): qui si mostra così com'è, con una Content-Security-Policy che non permette
  * script, moduli né risorse esterne. Negli altri stati: pagina di attesa (si aggiorna da sola), asta non trovata, errore.
  * Mai dati personali: l'esito non contiene l'email del cliente.
@@ -58,10 +59,10 @@ if (!is_array($imp) || empty($imp['supabase_url']) || empty($imp['anon_key']))
   pagina(503, 'Servizio non ancora attivo', '<p>Le schede non sono ancora consultabili. Riprova più tardi.</p>');
 
 // ── stato della richiesta ──
-$ch = curl_init(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/rpc/richiesta_stato');
+$ch = curl_init(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/rpc/scheda_leggi');
 curl_setopt_array($ch, [
   CURLOPT_POST => true,
-  CURLOPT_POSTFIELDS => json_encode(['p_codice' => $codice]),
+  CURLOPT_POSTFIELDS => json_encode(['p_codice_scheda' => $codice]),
   CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_CONNECTTIMEOUT => 5,
@@ -77,7 +78,7 @@ if (empty($r['ok']))
     . 'molto tempo, puoi inviare di nuovo il link dell\'annuncio dal sito.</p><p><a href="' . SITO . '/">Vai al sito</a></p>');
 
 $stato = (string) ($r['stato'] ?? '');
-$esito = is_array($r['esito'] ?? null) ? $r['esito'] : [];
+$esito = ['pagina' => $r['pagina'] ?? null, 'messaggio' => $r['messaggio'] ?? null];   // scheda_leggi non restituisce altro
 
 switch ($stato) {
   case 'pronta':
@@ -89,10 +90,8 @@ switch ($stato) {
   case 'in_coda':
   case 'in_lettura':
   case 'in_ricerca_perizia':
-    $pos = isset($r['posizione']) && is_int($r['posizione']) ? $r['posizione'] : null;
+    // il link arriva con la mail a scheda pronta: qui si passa solo se la richiesta è stata ripresa (raro)
     $testo = '<p>Stiamo preparando la tua scheda: leggiamo l\'annuncio, cerchiamo l\'asta e la perizia. Di solito servono pochi minuti.</p>';
-    if ($pos !== null && $pos > 1) $testo .= '<p>Richieste prima della tua: ' . ($pos - 1) . '.</p>';
-    if (empty($r['servizio_attivo'])) $testo .= '<p class="m">Il servizio è momentaneamente fermo: riprende a breve e la tua richiesta non va persa.</p>';
     $testo .= '<p class="m">Questa pagina si aggiorna da sola. Ti mandiamo anche un\'email quando la scheda è pronta.</p>';
     pagina(200, 'Scheda in preparazione', $testo, 30);
   case 'non_trovata':

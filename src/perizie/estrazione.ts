@@ -104,7 +104,7 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   costi_regolarizzazione: z
     .array(z.object({
       motivo: z.string().describe('solo il motivo, senza importi, al massimo 10 parole: es. "aggiornamento catastale (DOCFA)", "APE e certificazioni degli impianti", "SCIA in sanatoria"'),
-      euro: n.describe("importo stimato dal perito per questa voce; null se non quantificato"),
+      euro: z.number().describe("importo stimato dal perito per questa voce in euro; 0 se non quantificato"),
     }))
     .describe("una voce per ogni costo di regolarizzazione indicato dal perito (sanatoria, catasto, APE, impianti, demolizioni…), anche se le conformità risultano a posto; vuoto se nessuno"),
   occupazione_tipo: z.enum([

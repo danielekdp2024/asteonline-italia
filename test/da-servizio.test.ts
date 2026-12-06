@@ -27,4 +27,23 @@ describe("ponte per il servizio", () => {
     const r = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "p", tipo: "pdf", percorso: "/non/esiste.pdf" }] }, finto);
     expect(r.ok).toBe(false);
   });
+  it("schema esteso e avviso di vendita: opzioni passate alla lettura, versione 4", async () => {
+    let opz: any;
+    const leggi = (async (_c: any, _a: any, _p: any, o: any) => { opz = o; return { scheda: null, stop: "end_turn", tokenIngresso: 1, tokenUscita: 1 }; }) as any;
+    const r = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "a", tipo: "testo", testo: "x" }], schema: "estesa", documento: "avviso" }, leggi);
+    expect(opz).toEqual({ schema: "estesa", documento: "avviso" });
+    expect(r.versioneScheda).toBe(4);
+    const b = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "a", tipo: "testo", testo: "x" }] }, leggi);
+    expect(opz).toEqual({ schema: "base", documento: "perizia" });
+    expect(b.versioneScheda).toBe(2);
+  });
+  it("lo schema esteso contiene i campi richiesti da Daniele e resta compatibile con la versione 2", async () => {
+    const { SchedaPeriziaEstesa, SchedaPerizia } = await import("../src/perizie/estrazione.js");
+    const campi = Object.keys(SchedaPeriziaEstesa.shape);
+    for (const c of ["composizione", "superficie_commerciale_mq", "superficie_utile_mq", "diritto", "quota", "classe_energetica",
+      "stato_manutenzione", "impianti", "dati_catastali", "conformita_catastale", "conformita_urbanistica", "costo_regolarizzazione_euro",
+      "stato_occupazione", "titolo_occupazione", "formalita_residue", "spese_condominiali_insolute_euro", "valore_stima_euro"])
+      expect(campi).toContain(c);
+    for (const c of Object.keys(SchedaPerizia.shape)) expect(campi).toContain(c);
+  });
 });

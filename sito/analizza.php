@@ -3,7 +3,10 @@
  * AsteOnline Italia: richiesta di analisi da un link (Idealista / Immobiliare.it).
  *
  *   POST  link, email, contatto (facoltativo: 1 = vuole essere ricontattato), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
- *   GET   ?codice=…                                           → stato della richiesta {ok, stato, posizione, esito, servizio_attivo}
+ *   GET   ?codice=…                                           → stato della richiesta {ok, stato, posizione, asta_trovata, email (mascherata), email_inviata, servizio_attivo}
+ *
+ * Consegna SOLO via mail (decisione di Daniele, 6/12/2026): il codice che torna al browser serve solo a seguire lo stato.
+ * La scheda si apre con un altro codice (codice_scheda, migration 0015), che sta solo nella mail.
  *
  * La coda sta nel database (funzioni richiesta_crea e richiesta_stato, migration 0013): questo file le chiama
  * con la chiave anon di Supabase, che può eseguire SOLO quelle due funzioni. La chiave sta in
@@ -77,7 +80,14 @@ $metodo = $_SERVER['REQUEST_METHOD'] ?? '';
 if ($metodo === 'GET') {
   $codice = isset($_GET['codice']) && is_string($_GET['codice']) ? $_GET['codice'] : '';
   if (!preg_match('/^[a-f0-9]{32}$/', $codice)) errore(400, 'Codice non valido.');
-  risposta_funzione(rpc($imp, 'richiesta_stato', ['p_codice' => $codice]));
+  $r = rpc($imp, 'richiesta_stato', ['p_codice' => $codice]);
+  // Consegna solo via mail: allo schermo arrivano solo stato, posizione, asta trovata sì/no ed email mascherata.
+  // Mai l'esito, la scheda o il suo link, anche se il database ne restituisse di più (migration 0015 non ancora applicata).
+  if (is_array($r) && !empty($r['ok'])) {
+    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo']));
+    if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
+  }
+  risposta_funzione($r);
 }
 if ($metodo !== 'POST') errore(405, 'Metodo non consentito.');
 

@@ -68,7 +68,7 @@ export type SchedaPerizia = z.infer<typeof SchedaPerizia>;
  * schede (da-servizio.ts, campo `schema: "estesa"`): il giro notturno resta sulla versione 2 finché Daniele non decide,
  * perché cambiare VERSIONE_SCHEDA farebbe rileggere a pagamento tutte le aste.
  */
-export const VERSIONE_SCHEDA_ESTESA = 3;
+export const VERSIONE_SCHEDA_ESTESA = 4;
 
 // Schema volutamente semplice (stringhe, pochi campi annullabili): con oggetti e campi annullabili annidati l'API rifiuta
 // lo schema («compiled grammar is too large»). Stringa vuota = dato non riportato.
@@ -101,6 +101,20 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   conformita_urbanistica: z.enum(["conforme", "difforme", "non indicata"]).describe(
     'regolarità edilizia/urbanistica: conforme se il perito dichiara lo stato conforme ai titoli o agli elaborati approvati; difforme se segnala opere senza titolo o difformità; "non indicata" solo se il documento non ne parla'),
   conformita_urbanistica_nota: z.string().describe("breve: quali difformità, se sanabili e come; vuoto se conforme o non indicata"),
+  costo_regolarizzazione_motivo: s.describe(
+    'a cosa serve il costo di regolarizzazione, dalla perizia, breve: es. "aggiornamento catastale (DOCFA)", "APE", "pratica edilizia in sanatoria", "demolizione opere abusive"; più voci separate da virgola; null se nessun costo',
+  ),
+  occupazione_tipo: z.enum([
+    "libero",
+    "occupato dal debitore",
+    "locazione opponibile",
+    "locazione non opponibile",
+    "comodato",
+    "assegnazione casa coniugale",
+    "occupato senza titolo",
+    "non indicato",
+  ]).describe("situazione di occupazione alla data della perizia; locazione opponibile = contratto registrato prima del pignoramento"),
+  occupazione_scadenza: s.describe("solo per locazione: scadenza del contratto (gg/mm/aaaa)"),
   titolo_occupazione: s.describe(
     "titolo dell'occupazione: contratto di locazione (opponibile o no, scadenza, canone), comodato, assegnazione della casa coniugale, nessun titolo; e quando è prevista la liberazione",
   ),
@@ -120,6 +134,8 @@ energetica, stato e impianti, agibilità, ogni unità catastale (foglio, partice
 consistenza, rendita), conformità catastale e urbanistica con i costi di sanatoria, occupazione e titolo, formalità che
 restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il documento: questi dati stanno spesso nei
 paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
+Costi di regolarizzazione: riporta SEMPRE anche il motivo (costo_regolarizzazione_motivo), anche se le conformità
+risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;
 

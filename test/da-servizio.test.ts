@@ -27,12 +27,12 @@ describe("ponte per il servizio", () => {
     const r = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "p", tipo: "pdf", percorso: "/non/esiste.pdf" }] }, finto);
     expect(r.ok).toBe(false);
   });
-  it("schema esteso e avviso di vendita: opzioni passate alla lettura, versione 3", async () => {
+  it("schema esteso e avviso di vendita: opzioni passate alla lettura, versione 4", async () => {
     let opz: any;
     const leggi = (async (_c: any, _a: any, _p: any, o: any) => { opz = o; return { scheda: null, stop: "end_turn", tokenIngresso: 1, tokenUscita: 1 }; }) as any;
     const r = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "a", tipo: "testo", testo: "x" }], schema: "estesa", documento: "avviso" }, leggi);
     expect(opz).toEqual({ schema: "estesa", documento: "avviso" });
-    expect(r.versioneScheda).toBe(3);
+    expect(r.versioneScheda).toBe(4);
     const b = await eseguiRichiesta({} as any, { annuncio, perizie: [{ nome: "a", tipo: "testo", testo: "x" }] }, leggi);
     expect(opz).toEqual({ schema: "base", documento: "perizia" });
     expect(b.versioneScheda).toBe(2);

@@ -101,7 +101,7 @@
       el.classList.add('t-' + el.getAttribute(notte ? 'data-night' : 'data-day'));
     });
     document.body.style.background = notte ? '#0C2A52' : '#FFFFFF';
-    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', '#20262E');
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', '#0C2A52');
     $('tema').setAttribute('aria-label', notte ? 'Passa allo sfondo giorno' : 'Passa allo sfondo notte');
     $('ico-luna').hidden = notte;
     $('ico-sole').hidden = !notte;

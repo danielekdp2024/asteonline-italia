@@ -89,8 +89,12 @@ export interface EsitoLettura {
   tokenUscita: number;
 }
 
-/** Messaggio per Claude: le perizie (testo o PDF) e i dati dell'annuncio. */
-function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[]): Anthropic.ContentBlockParam[] {
+/** Messaggio per Claude: le perizie (testo o PDF), i dati dell'annuncio e la richiesta finale. */
+export function contenuto(
+  annuncio: DatiAnnuncio,
+  perizie: Perizia[],
+  richiesta = "Compila la scheda del lotto di questo annuncio.",
+): Anthropic.ContentBlockParam[] {
   const intestazione =
     `Annuncio ${annuncio.id}` +
     (annuncio.lotto ? ` — lotto ${annuncio.lotto}` : "") +
@@ -111,7 +115,7 @@ function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[]): Anthropic.Conten
       blocchi.push({ type: "text", text: `=== Perizia: ${p.nome}${nota} ===\n${p.testo}` });
     }
   }
-  blocchi.push({ type: "text", text: `${intestazione}\n\nCompila la scheda del lotto di questo annuncio.` });
+  blocchi.push({ type: "text", text: `${intestazione}\n\n${richiesta}` });
   return blocchi;
 }
 

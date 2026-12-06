@@ -388,6 +388,42 @@ export class Repo {
   }
 
   // ───── abbinamenti aste ↔ ricerche dei clienti (migration 0005)
+  // ───── analisi della perizia chieste dai clienti (migrazione 0007)
+  /**
+   * Analisi richieste e ancora senza bozza (o con una bozza non riuscita, fino a 3 tentativi).
+   * Restituisce null se la tabella non esiste ancora (migrazione 0007 non applicata).
+   */
+  async analisiDaPreparare(limite: number): Promise<{ id: number; id_annuncio: number; tentativi: number }[] | null> {
+    try {
+      const r = await this.q<{ id: string; id_annuncio: string; tentativi: number }>(
+        `select id, id_annuncio, coalesce((bozza->>'tentativi')::int, 0) tentativi from analisi_perizie
+         where stato = 'richiesta'
+           and (bozza is null or (bozza ? 'errore' and coalesce((bozza->>'tentativi')::int, 1) < 3))
+         order by richiesta_il limit $1`,
+        [limite],
+      );
+      return r.map((x) => ({ id: Number(x.id), id_annuncio: Number(x.id_annuncio), tentativi: Number(x.tentativi) }));
+    } catch (err) {
+      if ((err as { code?: string }).code === "42P01") return null; // tabella assente
+      throw err;
+    }
+  }
+
+  /** Una bozza riuscita già scritta per la stessa asta (chiesta da un altro cliente), da riusare. */
+  async bozzaAnalisiEsistente(idAnnuncio: number): Promise<unknown | null> {
+    const r = await this.q<{ bozza: unknown }>(
+      `select bozza from analisi_perizie where id_annuncio = $1 and bozza is not null and not (bozza ? 'errore')
+       order by richiesta_il desc limit 1`,
+      [idAnnuncio],
+    );
+    return r[0]?.bozza ?? null;
+  }
+
+  /** Salva la bozza per lo staff. Non tocca le analisi che lo staff ha già iniziato o chiuso. */
+  async salvaBozzaAnalisi(id: number, bozza: unknown) {
+    await this.q("update analisi_perizie set bozza = $2::text::jsonb where id = $1 and stato = 'richiesta'", [id, JSON.stringify(bozza)]);
+  }
+
   /**
    * Confronta tutte le ricerche attive con le aste in corso. Restituisce quante ricerche ha
    * guardato e quanti abbinamenti NUOVI ha trovato (quelli già presenti non si contano).

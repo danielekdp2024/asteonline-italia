@@ -26,6 +26,7 @@ import { archiviaAllegati, elaboraAsta } from "./fasi/dettagli.js";
 import { leggiElenco } from "./fasi/nuove.js";
 import { LimiteSpesa, leggiPerizie } from "./fasi/caratteristiche.js";
 import { perizieDaFonti } from "./fasi/fonti.js";
+import { bozzeAnalisi } from "./fasi/analisi.js";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
 
@@ -231,6 +232,9 @@ async function main() {
     if (!arg("--senza-perizie") && (!LIMITE || SOLO_PERIZIE)) {
       try {
         await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE, ids: LEGGI_ASTE });
+        // 4b. bozze di analisi della perizia chieste dai clienti registrati (solo per lo staff).
+        //     Se l'area clienti non è ancora attiva sul database (migrazione 0007) non fa nulla.
+        if (!LEGGI_ASTE && !arg("--senza-analisi")) await bozzeAnalisi(ctx);
       } catch (err) {
         if (!(err instanceof LimiteSpesa)) throw err;
         // non è un errore della raccolta: avviso (su GitHub diventa una segnalazione via email)

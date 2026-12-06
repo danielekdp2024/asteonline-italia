@@ -49,6 +49,7 @@
       <a href="#metodo">Metodo C.A.S.A.</a>
       <a href="#chi">Chi siamo</a>
       <a href="#faq">Domande</a>
+      <a href="area/">Area personale</a>
       <a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a>
     </nav>
     <div class="comandi">
@@ -263,7 +264,7 @@
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
-        <li><h3>Cosa è gratuito?</h3><p>La ricerca e le schede delle aste sono gratuite. Anche la prima consulenza con noi su un'asta è sempre gratuita.</p></li>
+        <li><h3>Cosa è gratuito?</h3><p>La ricerca e le schede delle aste sono gratuite e non richiedono registrazione. Con la registrazione, anch'essa gratuita, puoi richiedere la prima consulenza, seguire le aste e le zone che ti interessano e chiedere l'analisi della perizia.</p></li>
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali. L'accompagnamento si svolge a distanza.</p></li>
@@ -281,6 +282,7 @@
       <div class="ris-testa">
         <h1 id="h-ris" tabindex="-1">Aste trovate</h1>
         <p class="muted" id="ris-sintesi" role="status"></p>
+        <p id="ris-zona" hidden><a class="link" id="ris-zona-link" href="area/">Informami su questa zona</a> <span class="muted">· nell'area personale vedi quando arrivano aste nuove</span></p>
       </div>
       <form class="ris-filtri" id="ris-filtri">
         <div class="campo"><label for="r-zona">Zona</label><input id="r-zona" placeholder="Comune o provincia"></div>
@@ -329,6 +331,12 @@
             <p class="m" id="sc-descr-fonte"></p>
             <p class="m" id="sc-descr-pvp" hidden style="line-height:1.6"></p>
           </section>
+          <section class="box" aria-labelledby="h-perizia">
+            <h2 id="h-perizia">Analisi della perizia</h2>
+            <p style="line-height:1.7">Leggiamo la perizia di questa asta e ti riportiamo, punto per punto, cosa dichiara su occupazione, difformità e abusi, criteri di stima, vincoli e spese a carico di chi compra. Solo quello che c'è scritto, senza consigli.</p>
+            <p class="m">Gratuita per chi è registrato, fino a 3 aste.</p>
+            <div class="btn-row"><a class="btn btn--secondary" id="sc-analisi" href="area/?azione=analisi">Chiedi l'analisi della perizia</a></div>
+          </section>
           <section class="analisi" data-day="blu" data-night="graf" aria-labelledby="h-analisi">
             <div class="titolo">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -355,19 +363,15 @@
             <div><span class="m">Offerta minima</span><br><strong id="sc-off">€ –</strong><br><span class="m" id="sc-base"></span><br><span class="m" id="sc-stima" hidden></span></div>
             <div class="data-box"><div><span class="m">Data vendita</span><br><b id="sc-data"></b></div><div class="giorni"><b id="sc-giorni"></b>giorni</div></div>
             <a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a>
+            <a class="btn btn--secondary" id="sc-segui" href="area/?azione=segui">Segui questa asta</a>
+            <span class="m">Ti mostriamo nell'area personale se cambiano prezzo, data o stato.</span>
           </div>
-          <form class="modulo" id="consulenza" data-day="graf" data-night="graf" novalidate aria-labelledby="h-modulo">
+          <div class="modulo" id="consulenza" data-day="graf" data-night="graf" role="region" aria-labelledby="h-modulo">
             <h2 id="h-modulo">Richiedi consulenza su questa asta</h2>
-            <p class="muted">La prima consulenza è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
-            <div class="campo"><label for="c-nome">Nome</label><input id="c-nome" type="text" autocomplete="name" aria-describedby="c-nome-err"><p class="field__error" id="c-nome-err" hidden></p></div>
-            <div class="campo"><label for="c-rec">Telefono o email</label><input id="c-rec" type="text" autocomplete="tel" aria-describedby="c-rec-err"><p class="field__error" id="c-rec-err" hidden></p></div>
-            <div class="campo"><label for="c-msg">Messaggio <span class="facoltativo">(facoltativo)</span></label><textarea id="c-msg" rows="3" maxlength="2000"></textarea></div>
-            <div class="trappola" aria-hidden="true"><label for="c-sito">Lascia vuoto questo campo</label><input id="c-sito" type="text" tabindex="-1" autocomplete="off"></div>
-            <div class="consenso"><input id="c-priv" type="checkbox" aria-describedby="c-priv-err"><label for="c-priv">Ho letto l&#39;<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a> e acconsento a essere ricontattato.</label></div>
-            <p class="field__error" id="c-priv-err" hidden></p>
-            <button class="btn btn--primary" type="submit">Invia la richiesta</button>
-            <p class="form__status" role="status" data-form-status></p>
-          </form>
+            <p class="muted">La prima consulenza è sempre gratuita, al telefono o in videochiamata. Per richiederla accedi alla tua area personale o registrati: bastano nome, email e telefono, così sappiamo dove richiamarti.</p>
+            <a class="btn btn--primary" id="c-vai" href="area/?azione=consulenza">Accedi o registrati</a>
+            <p class="m">La registrazione è gratuita e senza impegno.</p>
+          </div>
           <p class="aggiornato" id="sc-agg"></p>
         </aside>
       </div>
@@ -382,8 +386,7 @@
       <div class="chiusura-consulenza">
         <h2 id="h-chiusura">Non hai trovato quello che cerchi?</h2>
         <p class="muted measure">Hai un dubbio su un'asta o non sai da dove partire? Richiedi consulenza: la prima è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
-        <a class="btn btn--primary" id="btn-consulenza-home" href="#consulenza">Richiedi consulenza<svg class="m-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-        <div id="consulenza-home"></div>
+        <a class="btn btn--primary" id="btn-consulenza-home" href="area/?azione=consulenza">Richiedi consulenza<svg class="m-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
       </div>
     </div>
   </div>

@@ -102,7 +102,7 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
     'regolarità edilizia/urbanistica: conforme se il perito dichiara lo stato conforme ai titoli o agli elaborati approvati; difforme se segnala opere senza titolo o difformità; "non indicata" solo se il documento non ne parla'),
   conformita_urbanistica_nota: z.string().describe("breve: quali difformità, se sanabili e come; vuoto se conforme o non indicata"),
   costo_regolarizzazione_motivo: s.describe(
-    'a cosa serve il costo di regolarizzazione, dalla perizia, breve: es. "aggiornamento catastale (DOCFA)", "APE", "pratica edilizia in sanatoria", "demolizione opere abusive"; più voci separate da virgola; null se nessun costo',
+    'SOLO il motivo del costo di regolarizzazione, senza importi, al massimo 12 parole: es. "aggiornamento catastale (DOCFA)", "APE", "pratica edilizia in sanatoria", "demolizione opere abusive"; più voci separate da virgola; null se nessun costo',
   ),
   occupazione_tipo: z.enum([
     "libero",

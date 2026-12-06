@@ -55,7 +55,7 @@ export const SchedaPerizia = z.object({
   descrizione: z
     .string()
     .describe(
-      "4-6 frasi oggettive per il pubblico: tipo di immobile, posizione e contesto, superficie e locali, stato e dotazioni, occupazione. Se un dato manca non citarlo (mai frasi come \"non indicato\"). Niente giudizi di convenienza, niente consigli, niente nomi o dati personali di debitori o occupanti.",
+      "4-6 frasi oggettive per il pubblico: tipo di immobile, posizione e contesto, superficie e locali, stato e dotazioni. Non descrivere chi occupa l'immobile (mai familiari, figli, minori, salute): l'occupazione ha il suo campo. Se un dato manca non citarlo (mai frasi come \"non indicato\"). Niente giudizi di convenienza, niente consigli, niente nomi o dati personali di debitori o occupanti.",
     ),
   sintesi: z.string().describe("2-3 frasi per un acquirente: cos'è, dove, condizioni, punti di attenzione"),
   leggibile: z.boolean().describe("false se la perizia è quasi del tutto illeggibile"),

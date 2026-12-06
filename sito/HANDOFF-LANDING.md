@@ -153,7 +153,7 @@ Priorità alta:
    - "un protocollo sperimentato e validato negli anni".
    Daniele ha scelto di tenerle per ora: non cambiarle senza il suo via libera.
 3. **Informativa privacy e consenso** dei moduli: testo provvisorio, va allineato a quello del legale (lavoro GDPR in corso).
-4. **Piè di pagina**: fatto (7/12): «Casa Enza S.r.l. · P.IVA 02436090563». La fascia «Non hai trovato quello che cerchi?» è blu navy in Giorno e Notte.
+4. **Piè di pagina**: fatto (6/12): «Casa Enza S.r.l. · P.IVA 02436090563». La fascia «Non hai trovato quello che cerchi?» è blu navy in Giorno e Notte.
 
 Da completare:
 5. Copertina vera del libro nella sezione `#libro` (ora è un riquadro segnaposto).

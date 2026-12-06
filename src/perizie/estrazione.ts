@@ -101,12 +101,9 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   conformita_urbanistica: z.enum(["conforme", "difforme", "non indicata"]).describe(
     'regolarità edilizia/urbanistica: conforme se il perito dichiara lo stato conforme ai titoli o agli elaborati approvati; difforme se segnala opere senza titolo o difformità; "non indicata" solo se il documento non ne parla'),
   conformita_urbanistica_nota: z.string().describe("breve: quali difformità, se sanabili e come; vuoto se conforme o non indicata"),
-  costi_regolarizzazione: z
-    .array(z.object({
-      motivo: z.string().describe('solo il motivo, senza importi, al massimo 10 parole: es. "aggiornamento catastale (DOCFA)", "APE e certificazioni degli impianti", "SCIA in sanatoria"'),
-      euro: z.number().describe("importo stimato dal perito per questa voce in euro; 0 se non quantificato"),
-    }))
-    .describe("una voce per ogni costo di regolarizzazione indicato dal perito (sanatoria, catasto, APE, impianti, demolizioni…), anche se le conformità risultano a posto; vuoto se nessuno"),
+  costi_regolarizzazione: s.describe(
+    'ogni costo di regolarizzazione indicato dal perito come "IMPORTO | MOTIVO", più costi separati da ";". Importo in euro senza simboli (0 se non quantificato); motivo senza importi, al massimo 10 parole. Es. "3400 | regolarizzazione catastale e urbanistica; 1700 | APE e certificazioni degli impianti". Anche se le conformità risultano a posto; null se nessun costo',
+  ),
   occupazione_tipo: z.enum([
     "libero",
     "occupato dal debitore",
@@ -137,7 +134,7 @@ energetica, stato e impianti, agibilità, ogni unità catastale (foglio, partice
 consistenza, rendita), conformità catastale e urbanistica con i costi di sanatoria, occupazione e titolo, formalità che
 restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il documento: questi dati stanno spesso nei
 paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
-Costi di regolarizzazione: una voce per costo in costi_regolarizzazione (motivo e importo), anche se le conformità
+Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;

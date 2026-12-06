@@ -62,6 +62,70 @@ export const SchedaPerizia = z.object({
 });
 export type SchedaPerizia = z.infer<typeof SchedaPerizia>;
 
+/**
+ * Scheda ESTESA (versione 3, decisione di Daniele del 6/12/2026): il cliente riceve i dati già estratti, non rimandi
+ * alla perizia. Modello di riferimento: il Report Immobiliare di astalegale. Per ora la usa SOLO il servizio delle
+ * schede (da-servizio.ts, campo `schema: "estesa"`): il giro notturno resta sulla versione 2 finché Daniele non decide,
+ * perché cambiare VERSIONE_SCHEDA farebbe rileggere a pagamento tutte le aste.
+ */
+export const VERSIONE_SCHEDA_ESTESA = 3;
+
+// Schema volutamente semplice (stringhe, pochi campi annullabili): con oggetti e campi annullabili annidati l'API rifiuta
+// lo schema («compiled grammar is too large»). Stringa vuota = dato non riportato.
+const DatoCatastale = z.object({
+  foglio: z.string(),
+  particella: z.string(),
+  subalterno: z.string(),
+  categoria: z.string().describe('es. "A/2", "C/6"'),
+  classe: z.string(),
+  consistenza: z.string().describe('con l\'unità, es. "5,5 vani", "18 mq"'),
+  rendita: z.string().describe('in euro, es. "312,46"'),
+  unita: z.string().describe("a cosa si riferisce (abitazione, box, cantina…)"),
+});
+
+export const SchedaPeriziaEstesa = SchedaPerizia.extend({
+  composizione: s.describe(
+    'vani e locali, piano, pertinenze in una riga, es. "ingresso, soggiorno con angolo cottura, 2 camere, bagno; piano 2°; balcone e cantina"',
+  ),
+  superficie_commerciale_mq: n.describe("superficie commerciale (o convenzionale/ragguagliata) del lotto"),
+  superficie_utile_mq: n.describe("superficie utile netta / calpestabile del lotto"),
+  superficie_lorda_mq: n.describe("superficie lorda, se la perizia la distingue dalla commerciale"),
+  diritto: s.describe('diritto in vendita, es. "piena proprietà", "nuda proprietà", "usufrutto", "diritto di superficie"'),
+  quota: s.describe('quota in vendita, es. "1/1", "1/2"'),
+  impianti: s.describe("stato e conformità degli impianti (elettrico, idrico, gas, riscaldamento), breve"),
+  agibilita: s.describe("agibilità/abitabilità: presente, assente, non rilasciata…, breve"),
+  dati_catastali: z.array(DatoCatastale).describe("una riga per ogni unità catastale del lotto"),
+  conformita_catastale: z.enum(["conforme", "difforme", "non indicata"]),
+  conformita_catastale_nota: z.string().describe("breve: quali difformità e come si regolarizzano; vuoto se conforme o non indicata"),
+  conformita_urbanistica: z.enum(["conforme", "difforme", "non indicata"]),
+  conformita_urbanistica_nota: z.string().describe("breve: quali difformità, se sanabili e come; vuoto se conforme o non indicata"),
+  titolo_occupazione: s.describe(
+    "titolo dell'occupazione: contratto di locazione (opponibile o no, scadenza, canone), comodato, assegnazione della casa coniugale, nessun titolo; e quando è prevista la liberazione",
+  ),
+  formalita_residue: z
+    .array(z.string())
+    .describe(
+      "formalità, vincoli e oneri che RESTANO a carico dell'acquirente dopo la vendita (servitù, convenzioni, vincoli, domande giudiziali non cancellabili…); NON le ipoteche e i pignoramenti che il giudice cancella",
+    ),
+  spese_condominiali_annue_euro: n,
+  millesimi: s.describe("millesimi di proprietà, se indicati"),
+});
+export type SchedaPeriziaEstesa = z.infer<typeof SchedaPeriziaEstesa>;
+
+const SISTEMA_ESTESA = `
+Compila TUTTI i campi che il documento riporta: composizione, superfici con il loro tipo, diritto e quota, classe
+energetica, stato e impianti, agibilità, ogni unità catastale (foglio, particella, subalterno, categoria, classe,
+consistenza, rendita), conformità catastale e urbanistica con i costi di sanatoria, occupazione e titolo, formalità che
+restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il documento: questi dati stanno spesso nei
+paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
+Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
+Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;
+
+const SISTEMA_AVVISO = `
+ATTENZIONE: il documento non è una perizia ma l'AVVISO DI VENDITA (la perizia non è pubblicata). Estrai dall'avviso gli
+stessi dati, solo quelli che riporta (spesso: descrizione, dati catastali, diritto e quota, stato di occupazione,
+conformità). Il valore di stima di solito non c'è: in quel caso null.`;
+
 const SISTEMA = `Sei un analista di aste immobiliari giudiziarie italiane. Leggi la perizia del tribunale
 e compila la scheda del lotto indicato. Regole:
 - Usa solo quello che c'è scritto. Se un dato manca o è ambiguo, metti null: non stimare, non inventare.
@@ -83,14 +147,24 @@ export interface DatiAnnuncio {
 export type Perizia = { nome: string; nota?: string } & ({ tipo: "testo"; testo: string } | { tipo: "pdf"; pdf: Buffer });
 
 export interface EsitoLettura {
-  scheda: SchedaPerizia | null;
+  scheda: SchedaPerizia | SchedaPeriziaEstesa | null;
   stop: string | null;
   tokenIngresso: number;
   tokenUscita: number;
 }
 
+/** Opzioni della lettura: schema esteso (servizio delle schede) e tipo di documento (perizia o avviso di vendita). */
+export interface OpzioniLettura {
+  schema?: "base" | "estesa";
+  documento?: "perizia" | "avviso";
+}
+
+function sistema(o: OpzioniLettura): string {
+  return SISTEMA + (o.schema === "estesa" ? SISTEMA_ESTESA : "") + (o.documento === "avviso" ? SISTEMA_AVVISO : "");
+}
+
 /** Messaggio per Claude: le perizie (testo o PDF) e i dati dell'annuncio. */
-function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[]): Anthropic.ContentBlockParam[] {
+function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[], o: OpzioniLettura = {}): Anthropic.ContentBlockParam[] {
   const intestazione =
     `Annuncio ${annuncio.id}` +
     (annuncio.lotto ? ` — lotto ${annuncio.lotto}` : "") +
@@ -108,7 +182,7 @@ function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[]): Anthropic.Conten
         source: { type: "base64", media_type: "application/pdf", data: p.pdf.toString("base64") },
       });
     } else {
-      blocchi.push({ type: "text", text: `=== Perizia: ${p.nome}${nota} ===\n${p.testo}` });
+      blocchi.push({ type: "text", text: `=== ${o.documento === "avviso" ? "Avviso di vendita" : "Perizia"}: ${p.nome}${nota} ===\n${p.testo}` });
     }
   }
   blocchi.push({ type: "text", text: `${intestazione}\n\nCompila la scheda del lotto di questo annuncio.` });
@@ -125,13 +199,18 @@ export async function contaToken(client: Anthropic, annuncio: DatiAnnuncio, peri
   return r.input_tokens;
 }
 
-export async function leggiPerizia(client: Anthropic, annuncio: DatiAnnuncio, perizie: Perizia[]): Promise<EsitoLettura> {
+export async function leggiPerizia(
+  client: Anthropic,
+  annuncio: DatiAnnuncio,
+  perizie: Perizia[],
+  o: OpzioniLettura = {},
+): Promise<EsitoLettura> {
   const r = await client.messages.parse({
     model: MODELLO_PERIZIE,
     max_tokens: 16000,
-    system: SISTEMA,
-    messages: [{ role: "user", content: contenuto(annuncio, perizie) }],
-    output_config: { format: zodOutputFormat(SchedaPerizia) },
+    system: sistema(o),
+    messages: [{ role: "user", content: contenuto(annuncio, perizie, o) }],
+    output_config: { format: zodOutputFormat(o.schema === "estesa" ? SchedaPeriziaEstesa : SchedaPerizia) },
   });
   return {
     scheda: r.stop_reason === "end_turn" ? (r.parsed_output ?? null) : null,

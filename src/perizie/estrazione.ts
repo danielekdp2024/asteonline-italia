@@ -95,9 +95,11 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   impianti: s.describe("stato e conformità degli impianti (elettrico, idrico, gas, riscaldamento), breve"),
   agibilita: s.describe("agibilità/abitabilità: presente, assente, non rilasciata…, breve"),
   dati_catastali: z.array(DatoCatastale).describe("una riga per ogni unità catastale del lotto"),
-  conformita_catastale: z.enum(["conforme", "difforme", "non indicata"]),
+  conformita_catastale: z.enum(["conforme", "difforme", "non indicata"]).describe(
+    'conforme se il perito dichiara corrispondenza tra stato dei luoghi e planimetria catastale; "non indicata" solo se il documento non ne parla'),
   conformita_catastale_nota: z.string().describe("breve: quali difformità e come si regolarizzano; vuoto se conforme o non indicata"),
-  conformita_urbanistica: z.enum(["conforme", "difforme", "non indicata"]),
+  conformita_urbanistica: z.enum(["conforme", "difforme", "non indicata"]).describe(
+    'regolarità edilizia/urbanistica: conforme se il perito dichiara lo stato conforme ai titoli o agli elaborati approvati; difforme se segnala opere senza titolo o difformità; "non indicata" solo se il documento non ne parla'),
   conformita_urbanistica_nota: z.string().describe("breve: quali difformità, se sanabili e come; vuoto se conforme o non indicata"),
   titolo_occupazione: s.describe(
     "titolo dell'occupazione: contratto di locazione (opponibile o no, scadenza, canone), comodato, assegnazione della casa coniugale, nessun titolo; e quando è prevista la liberazione",

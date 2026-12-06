@@ -2,7 +2,7 @@
 <style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem}</style></head><body>
 <main class="analisi">
 <h1>Analizza un annuncio</h1>
-<p>Incolla il link di un annuncio di asta su Idealista o Immobiliare.it: cerchiamo l'asta giudiziaria corrispondente e ti prepariamo la scheda con la perizia.</p>
+<p>Incolla il link di un annuncio di asta su Idealista o Immobiliare.it: cerchiamo l'asta giudiziaria corrispondente e ti prepariamo la scheda con la perizia e te la inviamo per email.</p>
 <form id="f" novalidate>
   <div class="campo"><label for="a-link">Link dell'annuncio</label><input id="a-link" type="url" placeholder="https://www.idealista.it/immobile/…" autocomplete="off"><p class="field__error" id="a-link-err" hidden></p></div>
   <div class="campo"><label for="a-email">La tua email</label><input id="a-email" type="email" autocomplete="email"><p class="field__error" id="a-email-err" hidden></p></div>
@@ -18,14 +18,15 @@
 <script>
 (function(){
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, attese = 0;
-  var TESTI = { in_coda: 'Richiesta ricevuta: sei in coda.', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Sto cercando la perizia…' };
+  var TESTI = { in_coda: 'Richiesta ricevuta: sei in coda.', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la scheda, te la invieremo per email.' };
   function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
-  function esito(html){ var e = $('esito'); e.innerHTML = html; e.hidden = false; }
   function testo(t){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren(p); $('esito').hidden = false; }
   function chiedi(codice){
     fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
       if (!x.ok) { testo(x.errore || 'Non riesco a leggere lo stato della richiesta.'); return; }
-      if (x.stato === 'pronta') { chiudi(); var a = document.createElement('a'); var id = x.esito && x.esito.id_pvp; if (id) { a.href = 'index.html#asta/' + encodeURIComponent(id); a.textContent = 'Apri la scheda dell\'asta'; $('esito').replaceChildren(a); $('esito').hidden = false; } else testo('La scheda è pronta: ti scriviamo per email.'); return; }
+      if (x.stato === 'pronta') { chiudi(); var dove = x.email || 'l\'indirizzo che hai indicato';
+        testo(x.email_inviata ? 'Ti abbiamo inviato la scheda a ' + dove + '. Controlla la posta, anche nello spam.'
+                              : 'La scheda è pronta: la stiamo inviando a ' + dove + '. Controlla la posta nei prossimi minuti, anche nello spam.'); return; }
       if (x.stato === 'non_trovata' || x.stato === 'errore') { chiudi(); testo('Non siamo riusciti a trovare l\'asta di questo annuncio: ti scriviamo entro 24 ore con l\'esito.'); return; }
       if (x.servizio_attivo === false) { chiudi(); testo('In questo momento il servizio automatico non è disponibile: ti scriviamo entro 24 ore.'); return; }
       testo((TESTI[x.stato] || 'Richiesta in lavorazione…') + (x.stato === 'in_coda' && x.posizione > 1 ? ' Davanti a te: ' + (x.posizione - 1) + '.' : ''));

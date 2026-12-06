@@ -126,7 +126,7 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   spese_condominiali_annue_euro: n,
   millesimi: s.describe("millesimi di proprietà, se indicati"),
   dati_aggiornati: s.describe(
-    'solo con più file: i dati della scheda presi da un\'integrazione, un chiarimento o una perizia aggiornata perché correggono la perizia originale, come "DATO | gg/mm/aaaa" (data del documento più recente), separati da ";". Es. "valore di stima | 12/03/2026; conformità urbanistica | 12/03/2026". null se nessuno',
+    'SOLO un elenco, MAI frasi: per ogni campo della scheda preso da un documento più recente (integrazione, chiarimento, perizia aggiornata) scrivi "NOME DEL CAMPO | gg/mm/aaaa" con la data di quel documento, separati da ";". Es. "valore di stima | 12/03/2026; conformità urbanistica | 12/03/2026; costi di regolarizzazione | 12/03/2026". null se nessun campo è cambiato',
   ),
 });
 export type SchedaPeriziaEstesa = z.infer<typeof SchedaPeriziaEstesa>;
@@ -141,7 +141,8 @@ Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("import
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
 Più file: leggili insieme come un'unica pratica, ricava la data di ciascun documento dal testo e ordinali per data. Se
 un'integrazione, un chiarimento o una perizia aggiornata corregge o aggiorna un dato, vale il dato del documento più
-recente: usalo nella scheda e annotalo in dati_aggiornati.
+recente: usalo nella scheda e annotalo in dati_aggiornati. I costi, le difformità e i dati superati dall'integrazione
+(es. lavori poi eseguiti o regolarizzati) NON vanno riportati.
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;
 

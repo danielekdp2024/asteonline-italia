@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Area personale · AsteOnline Italia</title>
+<link rel="icon" href="../assets/logo-asteonline.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
+<link rel="stylesheet" href="../gestione/gestione.css">
+<link rel="stylesheet" href="area.css">
+</head>
+<body>
+<header class="barra"><div class="dentro">
+  <a class="marchio" href="../">AsteOnline Italia <span>· Area personale</span></a>
+  <nav aria-label="Sezioni"><a href="../">Cerca aste</a></nav>
+  <span class="chi" id="chi"></span>
+  <button class="btn btn--barra" type="button" id="esci" hidden>Esci</button>
+</div></header>
+<main><div class="dentro" id="pagina"><p class="muted">Carico…</p></div></main>
+<script src="../gestione/vendor/supabase.js"></script>
+<script src="../gestione/config.js"></script>
+<script type="module" src="area.js"></script>
+</body>
+</html>

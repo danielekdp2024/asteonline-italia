@@ -199,3 +199,72 @@ pubblicate sullo stesso hosting e dominio (`www.asteonlineitalia.it/gestione` e 
    registrazioni su Supabase **non** vanno più disattivate.
 4. **Privacy**: nome, contatti e preferenze di investimento sono dati personali; servono
    l'informativa per i clienti e l'aggiornamento della privacy del sito. **Titolare: Casa Enza S.r.l.**
+
+---
+
+## 8. Decisioni del 17–20/11/2026: i tre livelli di servizio
+
+| Livello | Servizi |
+|---|---|
+| **Senza registrazione** | Ricerca delle aste, schede complete, link ai documenti sul PVP. Tutto libero, com'è oggi. |
+| **Con registrazione, gratis** | Richiesta di contatto e prima consulenza; **analisi della perizia** (fino a 3); «Segui questa asta» (fino a 10); «Informami su una zona» (fino a 3); area personale. |
+| **A pagamento** | **Mandato** di ricerca dell'immobile e accompagnamento in asta: 500 € alla firma, 3% di provvigione ad aggiudicazione. Bonifico dopo la firma, fuori dal sito. |
+
+1. **Registrazione**: nome, cognome, email, **telefono obbligatorio** (serve per la consulenza
+   telefonica), password; conferma dell'email con link. La consulenza si chiede **solo da registrati**.
+2. **Consensi**: informativa privacy obbligatoria; comunicazioni commerciali da Casa Enza S.r.l.
+   (AsteOnline Italia) con casella separata, ben in evidenza. Per il GDPR non può essere
+   obbligatoria né già spuntata: da confermare con il legale.
+3. **Aste e zone seguite**: quelle impostate dal cliente le vede il cliente; quelle impostate
+   dallo staff per uso interno le vede solo lo staff. Le novità si vedono nell'area personale,
+   nessun avviso via email.
+4. **Analisi della perizia**: su richiesta del registrato. Bozza automatica dalla perizia, rivista
+   da una persona prima di essere visibile. Quattro parti fisse: occupazione, difformità e abusi,
+   come il perito è arrivato alla stima, vincoli e spese a carico dell'aggiudicatario. Solo ciò
+   che dice la perizia, nessun giudizio sulla convenienza.
+5. **Documenti**: restano sul PVP (decisione 5 della sezione 6).
+6. **Ricerche** (tabella `ricerche`, abbinamenti notturni): le inserisce solo lo staff, per i
+   clienti con mandato; il cliente vede le aste proposte.
+7. **Ribassi e aste in scadenza**: sospese.
+
+> **Base dati costruita il 20/11/2026** (`supabase/migrations/0007_area_clienti.sql`, branch
+> `fase2/area-clienti`, non applicata a Supabase): tabelle `richieste`, `aste_seguite`,
+> `zone_seguite`, `analisi_perizie`, `mandati`; nuovi campi di `clienti` per i consensi. Il cliente
+> non accede mai alle tabelle: legge dalle viste `mio_profilo`, `mie_richieste`, `mie_aste_seguite`,
+> `mie_zone_seguite`, `mie_analisi`, `mie_aste_proposte` e scrive con le funzioni
+> `completa_registrazione`, `invia_richiesta`, `segui_asta`, `segui_zona`, `richiedi_analisi`.
+> **Pagine costruite il 20/11/2026** (stesso branch): `sito/area/` (accesso, registrazione con
+> conferma dell'email, password dimenticata, area personale) e pulsanti sulla landing —
+> «Richiedi consulenza», «Segui questa asta», «Chiedi l'analisi della perizia», «Informami su
+> questa zona» portano tutti a `area/?azione=…` e l'azione si completa dopo l'accesso. La landing
+> non usa più `richiesta.php`. Prova in locale: `npm run gestione:locale`, poi `/area/` (le email
+> di prova si leggono da `/prova/email`).
+> **Parte dello staff costruita il 20/11/2026**: `sito/gestione/richieste.html` (voce «Richieste»
+> nel menu) con consulenze e contatti da richiamare, analisi della perizia da scrivere e rendere
+> pronte, mandati (proposto → firmato → acconto ricevuto → concluso). Viste `gestione_richieste`,
+> `gestione_analisi`, `gestione_mandati` nella 0007.
+> **Avviso allo staff costruito il 21/11/2026**: `sito/area/avviso.php` manda un'email allo staff
+> per ogni richiesta (consulenza, contatto, cancellazione) e per ogni analisi chiesta. La pagina
+> del cliente la chiama dopo aver salvato la richiesta; il PHP rilegge la richiesta dal database
+> con l'accesso del cliente, spedisce una volta sola. Nell'email: numero, asta, nome e telefono
+> del cliente se presenti (letti dal database) e collegamento alla pagina «Richieste». Se l'avviso non parte, la richiesta resta
+> comunque nella pagina «Richieste». Test: `test/avviso.test.ts`.
+> **Bozza automatica dell'analisi costruita il 21/11/2026**, in due parti. 1) Subito: la pagina
+> «Richieste» compone una bozza dalla scheda che il motore ha già letto (`sito/gestione/bozza-analisi.js`),
+> con promemoria «da ricavare dalla perizia» dove il dato manca; finché restano nel testo l'analisi
+> non si può rendere pronta. 2) Di notte: nuova fase 4b del motore (`src/fasi/analisi.ts`,
+> `src/perizie/analisi.ts`), che per ogni analisi richiesta rilegge perizia e integrazioni e scrive
+> le quattro parti con i rimandi alle pagine più le note «da verificare» per lo staff, nella colonna
+> `bozza`. Modello Claude Opus 5.5 (variabile `MODELLO_ANALISI`). Una sola lettura per asta anche
+> con più clienti; tre tentativi se non riesce; si salta con `--senza-analisi`. Finché la 0007 non
+> è sul database la fase non fa nulla. Il cliente non vede mai la bozza. Prova a mano su PDF veri:
+> `scripts/prova-bozza-analisi.ts`. Provata il 21/11 sull'asta 4628045 (Aprilia): circa 15.000 token
+> in ingresso e 4.500 in uscita.
+>
+> **Per andare online, in quest'ordine** (ogni passo con l'OK di Daniele): 1) migrazioni 0006 e
+> 0007 su Supabase; 2) su Supabase: conferma dell'email accesa, indirizzo di ritorno
+> `https://www.asteonlineitalia.it/…/area/`, testi delle email in italiano; 3) `config.js` con
+> indirizzo e chiave pubblica, e gli stessi due valori in `impostazioni-consulenza.php` su Aruba
+> (`supabase_url`, `supabase_chiave`: servono all'avviso allo staff); 4) `gestione` e `area` tra i file pubblicati (`src/sito/pubblica.ts`),
+> via `richiesta.php`; 5) testi legali approvati e `privacy.html` aggiornata. **Non unire questo
+> branch a `main` prima**: la landing rimanda a `area/`, che senza i passi 1–4 non funziona.

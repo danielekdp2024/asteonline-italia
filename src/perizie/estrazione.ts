@@ -125,6 +125,9 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
     ),
   spese_condominiali_annue_euro: n,
   millesimi: s.describe("millesimi di proprietà, se indicati"),
+  dati_aggiornati: s.describe(
+    'solo con più file: i dati della scheda presi da un\'integrazione, un chiarimento o una perizia aggiornata perché correggono la perizia originale, come "DATO | gg/mm/aaaa" (data del documento più recente), separati da ";". Es. "valore di stima | 12/03/2026; conformità urbanistica | 12/03/2026". null se nessuno',
+  ),
 });
 export type SchedaPeriziaEstesa = z.infer<typeof SchedaPeriziaEstesa>;
 
@@ -136,6 +139,9 @@ restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il 
 paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
 Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
+Più file: leggili insieme come un'unica pratica, ricava la data di ciascun documento dal testo e ordinali per data. Se
+un'integrazione, un chiarimento o una perizia aggiornata corregge o aggiorna un dato, vale il dato del documento più
+recente: usalo nella scheda e annotalo in dati_aggiornati.
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;
 
@@ -191,8 +197,10 @@ function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[], o: OpzioniLettura
     `\nDescrizione nell'annuncio: ${annuncio.descrizione ?? "(nessuna)"}`;
 
   const blocchi: Anthropic.ContentBlockParam[] = [];
-  for (const p of perizie) {
-    const nota = p.nota ? ` (${p.nota})` : "";
+  const n = perizie.length;
+  perizie.forEach((p, i) => {
+    // più file (perizia, integrazioni, chiarimenti, perizia aggiornata): numerati nell'ordine di caricamento
+    const nota = (n > 1 ? ` [file ${i + 1} di ${n}, in ordine di caricamento]` : "") + (p.nota ? ` (${p.nota})` : "");
     if (p.tipo === "pdf") {
       blocchi.push({
         type: "document",
@@ -202,7 +210,7 @@ function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[], o: OpzioniLettura
     } else {
       blocchi.push({ type: "text", text: `=== ${o.documento === "avviso" ? "Avviso di vendita" : "Perizia"}: ${p.nome}${nota} ===\n${p.testo}` });
     }
-  }
+  });
   blocchi.push({ type: "text", text: `${intestazione}\n\nCompila la scheda del lotto di questo annuncio.` });
   return blocchi;
 }

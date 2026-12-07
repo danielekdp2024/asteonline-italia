@@ -92,17 +92,18 @@
   menu.querySelectorAll('a').forEach(function(a){ a.addEventListener('click', chiudiMenu); });
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && menu.classList.contains('aperto')) { chiudiMenu(); burger.focus(); } });
 
-  // ───────────── Giorno / Notte ─────────────
+  // ───────────── tema Chiaro / Scuro (nomi interni: data-day = chiaro, data-night = scuro) ─────────────
   var notte = false;
   try { notte = localStorage.getItem('aoi-tema') === 'notte'; } catch(e) {}
   function applica(){
     document.querySelectorAll('[data-day]').forEach(function(el){
-      ['t-blu','t-graf','t-bianco','t-perla'].forEach(function(c){ el.classList.remove(c); });
+      ['t-blu','t-notte','t-bianco','t-perla'].forEach(function(c){ el.classList.remove(c); });
       el.classList.add('t-' + el.getAttribute(notte ? 'data-night' : 'data-day'));
     });
-    document.body.style.background = notte ? '#0C2A52' : '#FFFFFF';
+    document.body.classList.toggle('scuro', notte);
+    document.body.style.background = notte ? '#071A33' : '#FFFFFF';
     var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', '#0C2A52');
-    $('tema').setAttribute('aria-label', notte ? 'Passa allo sfondo giorno' : 'Passa allo sfondo notte');
+    $('tema').setAttribute('aria-label', notte ? 'Passa allo sfondo chiaro' : 'Passa allo sfondo scuro');
     $('ico-luna').hidden = notte;
     $('ico-sole').hidden = !notte;
   }

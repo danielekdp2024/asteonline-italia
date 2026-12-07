@@ -3,15 +3,15 @@
   "pubblicate": [
     "Lazio",
     "Lombardia",
-    "Sicilia"
-  ],
-  "inCaricamento": "Piemonte",
-  "coda": [
+    "Sicilia",
+    "Piemonte",
     "Puglia",
     "Calabria",
     "Toscana",
-    "Marche",
-    "Campania",
+    "Marche"
+  ],
+  "inCaricamento": "Campania",
+  "coda": [
     "Veneto",
     "Emilia-Romagna",
     "Sardegna",
@@ -25,5 +25,5 @@
     "Valle d'Aosta"
   ],
   "completata": null,
-  "ultimoControllo": "2026-12-04"
+  "ultimoControllo": "2026-12-06"
 }

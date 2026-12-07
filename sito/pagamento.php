@@ -1,0 +1,124 @@
+<?php
+/**
+ * AsteOnline Italia: pagamento delle schede (Stripe Checkout, prima in modalità di prova).
+ *
+ *   GET  ?listino=1          → {ok, prodotti:[{prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente}]}
+ *   POST email, prodotto, fatturazione (JSON), consenso_recesso=1, richiesta (facoltativa), sito_web (trappola), secondi
+ *                            → {ok, codice}
+ *   GET  ?codice=…           → {ok, stato, url_checkout (solo quando pronta), saldo (solo dopo il pagamento), servizio_attivo}
+ *
+ * Questo file NON parla con Stripe e non conosce chiavi di Stripe: scrive la richiesta di pagamento nel database
+ * (funzione pagamento_crea, migration 0016) e il servizio sul Mac mini crea la pagina di Stripe Checkout.
+ * Il pagamento con carta avviene interamente sulla pagina di Stripe: qui non passano mai dati della carta.
+ * Usa le stesse impostazioni di analizza.php (`impostazioni-coda.php`, con la chiave anon di Supabase).
+ */
+declare(strict_types=1);
+header('Content-Type: application/json; charset=utf-8');
+header('X-Robots-Tag: noindex');
+header('Cache-Control: no-store');
+
+const MAX_ORA = 10;
+const ERRORI = [
+  'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
+  'prodotto_non_valido' => [400, 'Scegli uno dei pacchetti.'],
+  'consenso_recesso_mancante' => [400, 'Per procedere devi spuntare la casella sull\'esecuzione immediata del servizio.'],
+  'tipo_mancante' => [400, 'Indica se la fattura è per un privato o per un\'azienda.'],
+  'nome_mancante' => [400, 'Scrivi nome e cognome.'],
+  'codice_fiscale_non_valido' => [400, 'Il codice fiscale non è valido: controllalo.'],
+  'ragione_sociale_mancante' => [400, 'Scrivi la ragione sociale.'],
+  'partita_iva_non_valida' => [400, 'La partita IVA non è valida: controllala.'],
+  'sdi_o_pec_mancante' => [400, 'Scrivi il codice destinatario (7 caratteri) oppure la PEC.'],
+  'indirizzo_incompleto' => [400, 'Completa l\'indirizzo: via e numero, CAP di 5 cifre, comune e sigla della provincia.'],
+  'campo_troppo_lungo' => [400, 'Uno dei campi è troppo lungo.'],
+  'richiesta_non_trovata' => [400, 'Non troviamo la richiesta da sbloccare con questa email: usa la stessa email della richiesta.'],
+  'troppe_richieste' => [429, 'Troppi tentativi: riprova tra un\'ora.'],
+  'non_trovato' => [404, 'Pagamento non trovato.'],
+];
+const CAMPI_FATTURA = ['tipo', 'nome', 'cognome', 'codice_fiscale', 'ragione_sociale', 'partita_iva', 'sdi', 'pec',
+                       'indirizzo', 'cap', 'comune', 'provincia', 'nazione'];
+
+function rispondi(int $codice, array $dati): void { http_response_code($codice); echo json_encode($dati, JSON_UNESCAPED_UNICODE); exit; }
+function errore(int $codice, string $testo): void { rispondi($codice, ['ok' => false, 'errore' => $testo]); }
+function pulisci($v, int $max): string {
+  $v = is_string($v) ? trim($v) : '';
+  $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '';
+  return mb_substr($v, 0, $max);
+}
+function campo(string $nome, int $max): string { return pulisci($_POST[$nome] ?? '', $max); }
+
+$percorsi = array_filter([getenv('ANALISI_IMPOSTAZIONI') ?: null, dirname(__DIR__) . '/impostazioni-coda.php', __DIR__ . '/impostazioni-coda.php']);
+$imp = null;
+foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; break; } }
+if (!is_array($imp) || empty($imp['supabase_url']) || empty($imp['anon_key']))
+  errore(500, 'Il pagamento non è ancora attivo. Riprova più tardi.');
+
+function rpc(array $imp, string $funzione, array $argomenti) {
+  $ch = curl_init(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/rpc/' . $funzione);
+  curl_setopt_array($ch, [
+    CURLOPT_POST => true,
+    CURLOPT_POSTFIELDS => json_encode((object) $argomenti, JSON_UNESCAPED_UNICODE),
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
+    CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 10,
+  ]);
+  $corpo = curl_exec($ch);
+  $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  if ($corpo === false || $http < 200 || $http >= 300) return null;
+  return json_decode((string) $corpo, true);
+}
+function risposta_funzione($r): void {
+  if (!is_array($r)) errore(502, 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.');
+  if (!empty($r['ok'])) rispondi(200, $r);
+  [$http, $testo] = ERRORI[$r['errore'] ?? ''] ?? [400, 'Richiesta non valida.'];
+  errore($http, $testo);
+}
+
+$metodo = $_SERVER['REQUEST_METHOD'] ?? '';
+if ($metodo === 'GET') {
+  if (isset($_GET['listino'])) {
+    $l = rpc($imp, 'listino_pubblico', []);
+    if (!is_array($l)) errore(502, 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.');
+    rispondi(200, ['ok' => true, 'prodotti' => $l]);
+  }
+  $codice = isset($_GET['codice']) && is_string($_GET['codice']) ? $_GET['codice'] : '';
+  if (!preg_match('/^[a-f0-9]{32}$/', $codice)) errore(400, 'Codice non valido.');
+  $r = rpc($imp, 'pagamento_stato', ['p_codice' => $codice]);
+  if (is_array($r) && !empty($r['ok'])) {
+    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo']));
+    if (isset($r['url_checkout']) && !preg_match('~^https://checkout\.stripe\.com/~', (string) $r['url_checkout'])) unset($r['url_checkout']);
+  }
+  risposta_funzione($r);
+}
+if ($metodo !== 'POST') errore(405, 'Metodo non consentito.');
+
+if (campo('sito_web', 200) !== '') errore(400, 'Richiesta non valida.');
+if ((int) campo('secondi', 10) < 3) errore(400, 'Invio troppo rapido: attendi qualche secondo e riprova.');
+$email = campo('email', 200);
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) errore(400, ERRORI['email_non_valida'][1]);
+$prodotto = campo('prodotto', 30);
+$consenso = campo('consenso_recesso', 5) === '1';   // casella NON preselezionata: deve spuntarla il cliente
+if (!$consenso) errore(400, ERRORI['consenso_recesso_mancante'][1]);
+$grezzo = json_decode(campo('fatturazione', 4000), true);
+if (!is_array($grezzo)) errore(400, ERRORI['tipo_mancante'][1]);
+$fattura = [];
+foreach (CAMPI_FATTURA as $k) {
+  $v = pulisci($grezzo[$k] ?? '', 200);
+  if ($v !== '') $fattura[$k] = in_array($k, ['codice_fiscale', 'partita_iva', 'sdi', 'provincia'], true) ? strtoupper(str_replace(' ', '', $v)) : $v;
+}
+$richiesta = campo('richiesta', 40);
+if ($richiesta !== '' && !preg_match('/^[a-f0-9]{32}$/', $richiesta)) $richiesta = '';
+
+$ip = $_SERVER['REMOTE_ADDR'] ?? '';
+$cartella = $imp['cartella_limiti'] ?? sys_get_temp_dir();
+$fileLimite = rtrim((string) $cartella, '/') . '/aoi-pagamento-' . hash('sha256', $ip . '|aoi') . '.json';
+$adesso = time();
+$invii = @is_readable($fileLimite) ? (json_decode((string) @file_get_contents($fileLimite), true) ?: []) : [];
+$invii = array_values(array_filter($invii, fn($t) => is_int($t) && $t > $adesso - 3600));
+if (count($invii) >= MAX_ORA) errore(429, ERRORI['troppe_richieste'][1]);
+
+$r = rpc($imp, 'pagamento_crea', [
+  'p_email' => $email, 'p_prodotto' => $prodotto, 'p_fatturazione' => $fattura, 'p_consenso_recesso' => true,
+  'p_richiesta_codice' => $richiesta !== '' ? $richiesta : null,
+  'p_ip_hash' => hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi')),
+]);
+if (is_array($r) && !empty($r['ok'])) { $invii[] = $adesso; @file_put_contents($fileLimite, json_encode($invii), LOCK_EX); }
+risposta_funzione($r);

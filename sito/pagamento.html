@@ -1,0 +1,135 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acquista le schede | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0C2A52"><link rel="stylesheet" href="styles.css">
+<style>.pag{max-width:42rem;margin:2.5rem auto;padding:0 1rem}.pag .campo{margin:.8rem 0}.pag input[type=text],.pag input[type=email]{width:100%;padding:.7rem;font:inherit}
+.pag .offerte{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));margin:1rem 0}.pag .offerta{border:1px solid #c9d3e0;border-radius:.5rem;padding:.8rem;cursor:pointer;display:block}
+.pag .offerta input{margin-right:.4rem}.pag .offerta strong{display:block;font-size:1.3rem;margin-top:.3rem}.pag .offerta:has(input:checked){border-color:#0C2A52;box-shadow:0 0 0 2px #0C2A52}
+.pag fieldset{border:0;padding:0;margin:1rem 0}.pag .riga{display:grid;gap:.6rem;grid-template-columns:1fr 1fr}.pag .riga3{display:grid;gap:.6rem;grid-template-columns:2fr 1fr 1fr}
+.pag .trappola{position:absolute;left:-9999px}.pag .consenso{display:flex;gap:.6rem;align-items:flex-start;margin:1rem 0}.pag .consenso input{margin-top:.3rem}
+@media(max-width:30rem){.pag .riga,.pag .riga3{grid-template-columns:1fr}}</style></head><body>
+<main class="pag">
+<h1>Acquista le schede</h1>
+<p id="intro">Ogni scheda è l'analisi completa di un'asta: la ricevi per email con la perizia letta e riassunta. Prezzi IVA inclusa.</p>
+<section id="esito" role="status" aria-live="polite" hidden></section>
+<form id="f" novalidate>
+  <div class="offerte" id="offerte" role="radiogroup" aria-label="Pacchetti"><p class="muted">Carico i prezzi…</p></div>
+  <p class="field__error" id="p-prodotto-err" hidden></p>
+  <div class="campo"><label for="p-email">La tua email (la stessa della richiesta)</label><input id="p-email" type="email" autocomplete="email"><p class="field__error" id="p-email-err" hidden></p></div>
+  <fieldset><legend>Dati per la fattura</legend>
+    <label><input type="radio" name="tipo" value="privato" checked> Privato</label>&nbsp;&nbsp;
+    <label><input type="radio" name="tipo" value="azienda"> Azienda o professionista con partita IVA</label>
+    <div id="privato">
+      <div class="riga"><div class="campo"><label for="p-nome">Nome</label><input id="p-nome" type="text" autocomplete="given-name"></div>
+      <div class="campo"><label for="p-cognome">Cognome</label><input id="p-cognome" type="text" autocomplete="family-name"></div></div>
+      <div class="campo"><label for="p-cf">Codice fiscale</label><input id="p-cf" type="text" autocomplete="off" maxlength="16"></div>
+    </div>
+    <div id="azienda" hidden>
+      <div class="campo"><label for="p-rs">Ragione sociale</label><input id="p-rs" type="text" autocomplete="organization"></div>
+      <div class="campo"><label for="p-piva">Partita IVA</label><input id="p-piva" type="text" autocomplete="off" maxlength="13"></div>
+      <div class="riga"><div class="campo"><label for="p-sdi">Codice destinatario (SDI)</label><input id="p-sdi" type="text" autocomplete="off" maxlength="7"></div>
+      <div class="campo"><label for="p-pec">oppure PEC</label><input id="p-pec" type="email" autocomplete="off"></div></div>
+    </div>
+    <div class="campo"><label for="p-ind" id="p-ind-l">Indirizzo di residenza (via e numero)</label><input id="p-ind" type="text" autocomplete="street-address"></div>
+    <div class="riga3"><div class="campo"><label for="p-comune">Comune</label><input id="p-comune" type="text" autocomplete="address-level2"></div>
+    <div class="campo"><label for="p-cap">CAP</label><input id="p-cap" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code"></div>
+    <div class="campo"><label for="p-prov">Provincia</label><input id="p-prov" type="text" maxlength="2" placeholder="es. RM" autocomplete="off"></div></div>
+    <p class="field__error" id="p-fattura-err" hidden></p>
+  </fieldset>
+  <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
+  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso">Chiedo che il servizio sia eseguito subito e prendo atto che, una volta consegnata la scheda, perdo il diritto di recesso.</label></div>
+  <p class="field__error" id="p-recesso-err" hidden></p>
+  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email nei giorni successivi.</p>
+  <button class="btn btn--primary" type="submit">Vai al pagamento</button>
+  <p class="form__status" role="status" id="p-stato"></p>
+</form>
+</main>
+<script>
+(function(){
+  var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), q = new URLSearchParams(location.search);
+  function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
+  function esito(t, nascondiForm){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren(p); $('esito').hidden = false; if (nascondiForm) $('f').hidden = true; }
+  function euro(c){ return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
+  function tipo(){ return document.querySelector('input[name=tipo]:checked').value; }
+
+  // ── controlli del codice fiscale e della partita IVA (gli stessi del database) ──
+  function cfValido(cf){
+    cf = cf.toUpperCase(); if (!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(cf)) return false;
+    var disp = [1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23], s = 0;
+    for (var i = 0; i < 15; i++) { var c = cf.charCodeAt(i), v = c >= 65 ? c - 65 : c - 48; s += (i % 2 === 0) ? disp[v] : v; }
+    return String.fromCharCode(65 + s % 26) === cf[15];
+  }
+  function pivaValida(p){
+    p = p.replace(/^IT/i, ''); if (!/^[0-9]{11}$/.test(p)) return false; var s = 0;
+    for (var i = 0; i < 11; i++) { var n = +p[i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } s += n; } return s % 10 === 0;
+  }
+
+  // ── ritorno da Stripe ──
+  var codice = q.get('p');
+  if (codice && /^[a-f0-9]{32}$/.test(codice)) {
+    $('intro').hidden = true;
+    if (q.get('esito') === 'annullato') { esito('Pagamento annullato: non ti è stato addebitato nulla. Puoi riprovare qui sotto.'); }
+    else { $('f').hidden = true; esito('Sto verificando il pagamento…'); segui(codice, false); }
+  }
+  function segui(c, vai, giri){
+    giri = giri || 0;
+    fetch('pagamento.php?codice=' + c).then(function(r){ return r.json(); }).then(function(x){
+      if (!x.ok) { esito(x.errore || 'Non riesco a leggere lo stato del pagamento.'); return; }
+      if (vai && x.stato === 'in_checkout' && x.url_checkout) { location.href = x.url_checkout; return; }
+      if (x.stato === 'pagato') {
+        esito('Pagamento ricevuto, grazie. Schede disponibili: ' + x.saldo + '. Se avevi una richiesta in attesa, è ripartita: la scheda ti arriva per email. ' +
+              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail nei prossimi giorni.', true); return; }
+      if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
+      if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a info@asteonlineitalia.it.'); $('f').hidden = false; return; }
+      if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }
+      if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
+      setTimeout(function(){ segui(c, vai, giri + 1); }, 2000);
+    }).catch(function(){ setTimeout(function(){ segui(c, vai, giri + 1); }, 4000); });
+  }
+
+  // ── listino ──
+  fetch('pagamento.php?listino=1').then(function(r){ return r.json(); }).then(function(x){
+    if (!x.ok) throw new Error(x.errore);
+    var scelto = q.get('prodotto') || '1';
+    $('offerte').replaceChildren.apply($('offerte'), x.prodotti.map(function(p){
+      var l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('strong'), d = document.createElement('span');
+      l.className = 'offerta'; i.type = 'radio'; i.name = 'prodotto'; i.value = p.prodotto; i.checked = p.prodotto === scelto;
+      s.textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
+      d.className = 'muted'; d.textContent = p.ricorrente ? 'fino a ' + p.schede + ' schede al mese, disdici quando vuoi' : (p.schede === 1 ? '1 scheda' : p.schede + ' schede') + ', valide ' + p.mesi_validita + ' mesi';
+      l.append(i, document.createTextNode(p.nome), s, d); return l;
+    }));
+  }).catch(function(e){ $('offerte').textContent = (e && e.message) || 'Non riesco a caricare i prezzi. Riprova tra qualche minuto.'; });
+
+  // ── email e richiesta da sbloccare (passate dalla pagina di analisi, mai nell'indirizzo) ──
+  try { var att = JSON.parse(sessionStorage.getItem('aoi-attesa') || 'null'); if (att && att.email) $('p-email').value = att.email; } catch (e) { att = null; }
+
+  document.querySelectorAll('input[name=tipo]').forEach(function(r){ r.addEventListener('change', function(){
+    var az = tipo() === 'azienda'; $('azienda').hidden = !az; $('privato').hidden = az;
+    $('p-ind-l').textContent = az ? 'Indirizzo della sede (via e numero)' : 'Indirizzo di residenza (via e numero)';
+  }); });
+
+  $('f').addEventListener('submit', function(e){
+    e.preventDefault();
+    var v = function(i){ return $(i).value.trim(); }, prod = document.querySelector('input[name=prodotto]:checked'), t = tipo();
+    var f = { tipo: t, indirizzo: v('p-ind'), cap: v('p-cap'), comune: v('p-comune'), provincia: v('p-prov').toUpperCase(), nazione: 'IT' }, ef = '';
+    if (t === 'privato') { f.nome = v('p-nome'); f.cognome = v('p-cognome'); f.codice_fiscale = v('p-cf').toUpperCase().replace(/\s/g, '');
+      ef = !f.nome || !f.cognome ? 'Scrivi nome e cognome.' : !cfValido(f.codice_fiscale) ? 'Il codice fiscale non è valido: controllalo.' : ''; }
+    else { f.ragione_sociale = v('p-rs'); f.partita_iva = v('p-piva').replace(/\s/g, ''); f.sdi = v('p-sdi').toUpperCase(); f.pec = v('p-pec');
+      ef = !f.ragione_sociale ? 'Scrivi la ragione sociale.' : !pivaValida(f.partita_iva) ? 'La partita IVA non è valida: controllala.'
+         : (!/^[A-Z0-9]{7}$/.test(f.sdi) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.pec)) ? 'Scrivi il codice destinatario (7 caratteri) oppure la PEC.' : ''; }
+    if (!ef && (!f.indirizzo || !/^[0-9]{5}$/.test(f.cap) || !f.comune || !/^[A-Z]{2}$/.test(f.provincia))) ef = 'Completa l\'indirizzo: via e numero, CAP di 5 cifre, comune e sigla della provincia.';
+    var e1 = err('p-prodotto-err', prod ? '' : 'Scegli uno dei pacchetti.');
+    var e2 = err('p-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('p-email')) ? '' : 'Scrivi un indirizzo email valido.');
+    var e3 = err('p-fattura-err', ef);
+    var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'esecuzione immediata del servizio.');
+    if (e1 || e2 || e3 || e4) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
+    var d = new FormData(), b = $('f').querySelector('button');
+    d.append('email', v('p-email')); d.append('prodotto', prod.value); d.append('fatturazione', JSON.stringify(f));
+    d.append('consenso_recesso', '1'); d.append('sito_web', $('p-sito').value); d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
+    if (att && att.codice && att.email && att.email.toLowerCase() === v('p-email').toLowerCase()) d.append('richiesta', att.codice);
+    b.disabled = true; $('p-stato').textContent = 'Preparo la pagina di pagamento…';
+    fetch('pagamento.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
+      if (!x.ok) throw new Error(x.errore || '');
+      try { sessionStorage.removeItem('aoi-attesa'); } catch (er) {}
+      segui(x.codice, true);
+    }).catch(function(er){ $('p-stato').textContent = er.message || 'Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto.'; b.disabled = false; });
+  });
+})();
+</script></body></html>

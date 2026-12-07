@@ -27,6 +27,7 @@
       if (x.stato === 'pronta') { chiudi(); var dove = x.email || 'l\'indirizzo che hai indicato';
         testo(x.email_inviata ? 'Ti abbiamo inviato la scheda a ' + dove + '. Controlla la posta, anche nello spam.'
                               : 'La scheda è pronta: la stiamo inviando a ' + dove + '. Controlla la posta nei prossimi minuti, anche nello spam.'); return; }
+      if (x.stato === 'attesa_pagamento') { servePagamento(codice, $('a-email').value.trim()); return; }
       if (x.stato === 'non_trovata' || x.stato === 'errore') { chiudi(); testo('Non siamo riusciti a trovare l\'asta di questo annuncio: ti scriviamo entro 24 ore con l\'esito.'); return; }
       if (x.servizio_attivo === false) { chiudi(); testo('In questo momento il servizio automatico non è disponibile: ti scriviamo entro 24 ore.'); return; }
       testo((TESTI[x.stato] || 'Richiesta in lavorazione…') + (x.stato === 'in_coda' && x.posizione > 1 ? ' Davanti a te: ' + (x.posizione - 1) + '.' : ''));
@@ -35,6 +36,15 @@
     }).catch(function(){ timer = setTimeout(function(){ chiedi(codice); }, 10000); });
   }
   function chiudi(){ if (timer) clearTimeout(timer); timer = null; }
+  // Schede gratuite finite: la richiesta resta in attesa e riparte da sola dopo il pagamento (migration 0016).
+  function servePagamento(codice, email){
+    chiudi();
+    try { sessionStorage.setItem('aoi-attesa', JSON.stringify({ codice: codice, email: email })); } catch (e) {}
+    var p = document.createElement('p'), a = document.createElement('a');
+    p.textContent = 'Hai già usato le 2 schede gratuite. La tua richiesta è salvata: scegli un pacchetto e, appena il pagamento è confermato, la prepariamo e te la inviamo per email. ';
+    a.href = 'pagamento.html'; a.className = 'btn btn--primary'; a.textContent = 'Scegli il pacchetto';
+    $('esito').replaceChildren(p, a); $('esito').hidden = false;
+  }
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
     var link = $('a-link').value.trim(), email = $('a-email').value.trim();
@@ -47,7 +57,9 @@
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
       if (!x.ok) throw new Error(x.errore || '');
-      $('a-stato').textContent = ''; attese = 0; testo('Richiesta ricevuta.'); chiedi(x.codice);
+      $('a-stato').textContent = ''; attese = 0;
+      if (x.serve_pagamento) { servePagamento(x.codice, email); return; }
+      testo('Richiesta ricevuta.'); chiedi(x.codice);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });
   });
 })();

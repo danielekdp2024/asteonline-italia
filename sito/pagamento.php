@@ -5,7 +5,8 @@
  *   GET  ?listino=1          → {ok, prodotti:[{prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente}]}
  *   POST email, prodotto, fatturazione (JSON), consenso_recesso=1, richiesta (facoltativa), sito_web (trappola), secondi
  *                            → {ok, codice}
- *   GET  ?codice=…           → {ok, stato, url_checkout (solo quando pronta), saldo (solo dopo il pagamento), servizio_attivo}
+ *   GET  ?codice=…           → {ok, stato, url_checkout (solo quando pronta), saldo (solo dopo il pagamento), servizio_attivo,
+ *                               portale (link fisso del portale clienti di Stripe, se impostato: `url_portale_clienti`)}
  *
  * Questo file NON parla con Stripe e non conosce chiavi di Stripe: scrive la richiesta di pagamento nel database
  * (funzione pagamento_crea, migration 0016) e il servizio sul Mac mini crea la pagina di Stripe Checkout.
@@ -85,6 +86,8 @@ if ($metodo === 'GET') {
   if (is_array($r) && !empty($r['ok'])) {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo']));
     if (isset($r['url_checkout']) && !preg_match('~^https://checkout\.stripe\.com/~', (string) $r['url_checkout'])) unset($r['url_checkout']);
+    $portale = (string) ($imp['url_portale_clienti'] ?? '');
+    if (($r['stato'] ?? '') === 'pagato' && preg_match('~^https://billing\.stripe\.com/p/login/[A-Za-z0-9_]+$~', $portale)) $r['portale'] = $portale;
   }
   risposta_funzione($r);
 }

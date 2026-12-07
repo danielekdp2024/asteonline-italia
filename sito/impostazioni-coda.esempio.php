@@ -14,6 +14,10 @@ return [
   'anon_key' => 'eyJ…',
   // sale per l'impronta dell'IP salvata nel database (una stringa a caso, mai cambiarla dopo)
   'sale_ip' => 'cambia-questa-stringa',
+  // pagamento.php: link fisso del portale clienti di Stripe («Gestisci o disdici l'abbonamento»), lo stesso delle mail.
+  // È quello stampato da `python -m servizio.pagamenti --portale` sul Mac mini. In prova inizia con
+  // https://billing.stripe.com/p/login/test_… ; alla messa in linea va sostituito con quello della modalità reale.
+  // 'url_portale_clienti' => 'https://billing.stripe.com/p/login/…',
   // cartella scrivibile per il limite di richieste all'ora (di default la cartella temporanea del server)
   // 'cartella_limiti' => '/percorso/scrivibile',
 ];

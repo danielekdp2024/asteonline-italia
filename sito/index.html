@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20261207">
 <link rel="stylesheet" href="assets/kit/motion/motion.css">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -32,7 +32,7 @@
   1. Tipo: servizio (page-type service, site-kind other). Si vende: ricerca di aste immobiliari giudiziarie e accompagnamento in asta. Azione principale: "Richiedi consulenza" (la prima consulenza è sempre gratuita).
   2. Palette Ardesia e font Space Grotesk + Inter tenuti per scelta del cliente (nessun deal.mjs); logo invariato.
      Hero: ricerca in primo piano, testo a sinistra (6 colonne) e strumento di ricerca a destra (6 colonne), linea di divisione 6/6.
-     Ritmo: fasce Giorno/Notte dell'HANDOFF. Pulsanti: solid (rosso pieno + contorno). Chiusura: richiedi consulenza (dal 16/11/2026 niente «salva la ricerca»: ogni dubbio porta alla consulenza), piè di pagina in una fascia propria perla (Giorno) / blu (Notte), come da HANDOFF.
+     Ritmo: fasce Chiaro/Scuro dell'HANDOFF. Pulsanti: solid (rosso pieno + contorno). Chiusura: richiedi consulenza (dal 16/11/2026 niente «salva la ricerca»: ogni dubbio porta alla consulenza), piè di pagina in una fascia propria perla (Giorno) / blu (Notte), come da HANDOFF.
      Moment (moments.mjs): pinned-chapters in "Come funziona" (i tre passi accanto allo strumento vero) e word-highlight nella frase del Metodo.
   Sezioni: hero 1 · occasioni 1 · come 2 (pinned-chapters) · metodo 1 · chi 1 · libro 1 · faq 1 · chiusura 1.
 -->
@@ -53,7 +53,7 @@
     </nav>
     <div class="comandi">
       <a class="btn btn--primary nav-cta-m" href="#consulenza">Richiedi consulenza</a>
-      <button class="tema" type="button" id="tema" aria-label="Passa allo sfondo notte" title="Giorno / Notte">
+      <button class="tema" type="button" id="tema" aria-label="Passa allo sfondo scuro" title="Chiaro / Scuro">
         <svg id="ico-luna" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg id="ico-sole" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
@@ -67,7 +67,7 @@
 
 <!-- ============ HOME ============ -->
 <main id="vista-home">
-  <section class="hero" id="home" data-enter data-day="bianco" data-night="blu" aria-labelledby="h-hero" style="--h:1">
+  <section class="hero" id="home" data-enter data-day="bianco" data-night="notte" aria-labelledby="h-hero" style="--h:1">
     <div class="wrap">
       <div class="hero-text">
         <p class="avviso-dati">Dati dal Portale Vendite Pubbliche, aggiornati ogni notte</p>
@@ -133,7 +133,7 @@
     </div>
   </section>
 
-  <section id="occasioni" data-day="blu" data-night="graf" aria-labelledby="h-occ" style="--h:1">
+  <section id="occasioni" data-day="blu" data-night="blu" aria-labelledby="h-occ" style="--h:1">
     <div class="wrap">
       <div class="testa">
         <div><h2 id="h-occ">Occasioni della settimana <span id="occ-prov">in provincia di Viterbo</span></h2><p class="muted">Tre aste selezionate per te nella provincia che scegli.</p></div>
@@ -145,7 +145,7 @@
   </section>
 
   <!-- pinned-chapters: i tre passi tengono la sezione sullo schermo mentre a destra cambia lo strumento vero di ogni passo -->
-  <section id="come" data-moment="pinned-chapters" data-day="perla" data-night="blu" aria-labelledby="h-come" style="--h:2">
+  <section id="come" data-moment="pinned-chapters" data-day="perla" data-night="notte" aria-labelledby="h-come" style="--h:2">
     <div class="wrap mo-pc__grid">
       <div class="mo-pc__text">
         <h2 id="h-come">Come funziona</h2>
@@ -194,7 +194,7 @@
     </div>
   </section>
 
-  <section id="metodo" data-day="graf" data-night="graf" aria-labelledby="h-metodo" style="--h:1">
+  <section id="metodo" data-day="blu" data-night="blu" aria-labelledby="h-metodo" style="--h:1">
     <div class="wrap">
       <h2 id="h-metodo">Il metodo C.A.S.A.</h2>
       <!-- word-highlight: la frase del metodo si accende parola per parola mentre attraversa lo schermo -->
@@ -208,7 +208,7 @@
     </div>
   </section>
 
-  <section id="chi" data-day="bianco" data-night="blu" aria-labelledby="h-chi" style="--h:1">
+  <section id="chi" data-day="bianco" data-night="notte" aria-labelledby="h-chi" style="--h:1">
     <div class="wrap">
       <div class="testa">
         <h2 id="h-chi">Chi ti segue</h2>
@@ -237,7 +237,7 @@
     </div>
   </section>
 
-  <section class="libro" id="libro" data-day="blu" data-night="graf" aria-labelledby="h-libro" style="--h:1">
+  <section class="libro" id="libro" data-day="blu" data-night="blu" aria-labelledby="h-libro" style="--h:1">
     <div class="wrap">
       <div class="libro-testo">
         <span class="occhiello">Il libro</span>
@@ -259,7 +259,7 @@
     </div>
   </section>
 
-  <section class="faq" id="faq" data-day="perla" data-night="blu" aria-labelledby="h-faq" style="--h:1">
+  <section class="faq" id="faq" data-day="perla" data-night="notte" aria-labelledby="h-faq" style="--h:1">
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
@@ -275,7 +275,7 @@
 
 <!-- ============ SCHEDA ASTA ============ -->
 <main id="vista-risultati" hidden>
-  <section class="risultati" id="risultati" data-day="perla" data-night="blu" aria-labelledby="h-ris">
+  <section class="risultati" id="risultati" data-day="perla" data-night="notte" aria-labelledby="h-ris">
     <div class="wrap">
       <nav class="briciole" aria-label="Percorso"><a href="#home">Home</a><span aria-hidden="true">›</span><span>Risultati</span></nav>
       <div class="ris-testa">
@@ -302,7 +302,7 @@
 </main>
 
 <main id="vista-scheda" hidden>
-  <section class="scheda" id="scheda" data-day="perla" data-night="blu" aria-labelledby="h-scheda">
+  <section class="scheda" id="scheda" data-day="perla" data-night="notte" aria-labelledby="h-scheda">
     <div class="wrap">
       <nav class="briciole" aria-label="Percorso"><a href="#home">Home</a><span aria-hidden="true">›</span><a id="sc-zona" href="#cerca">Aste</a><span aria-hidden="true">›</span><span id="sc-n">Asta</span></nav>
       <p class="avviso" id="sc-errore" hidden role="status"></p>
@@ -329,7 +329,7 @@
             <p class="m" id="sc-descr-fonte"></p>
             <p class="m" id="sc-descr-pvp" hidden style="line-height:1.6"></p>
           </section>
-          <section class="analisi" data-day="blu" data-night="graf" aria-labelledby="h-analisi">
+          <section class="analisi" data-day="blu" data-night="blu" aria-labelledby="h-analisi">
             <div class="titolo">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
               <h2 id="h-analisi">Analisi AsteOnline</h2>
@@ -388,7 +388,7 @@
     </div>
   </div>
   </div>
-  <div class="fascia-piede" data-day="perla" data-night="blu">
+  <div class="fascia-piede" data-day="perla" data-night="notte">
   <div class="wrap">
     <div class="piede">
       <div class="legale">
@@ -406,7 +406,7 @@
 </footer>
 
 
-<script src="app.js"></script>
+<script src="app.js?v=20261207"></script>
 <script type="module" src="assets/kit/motion/motion.js"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

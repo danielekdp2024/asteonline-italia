@@ -51,7 +51,7 @@ Due "viste" nello stesso file, gestite con l'hash dell'URL:
 ### Home, dall'alto in basso
 | Sezione | id | Contenuto |
 |---|---|---|
-| Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Giorno/Notte, pulsante "Richiedi consulenza". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
+| Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Chiaro/Scuro, pulsante "Richiedi consulenza". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
 | Ricerca | `#h-hero` | tre schede per intenzione: **Cerco un immobile** (zona, tipologia, "Offerta minima fino a…" + descrizione libera per la ricerca AI con esempi cliccabili), **Ho visto un annuncio** (link o testo dell'annuncio), **Conosco la procedura** (tribunale, numero/anno RGE, lotto, ID PVP). Sotto: tre contatori [N]. |
 | Occasioni della settimana | `#occasioni` | scelta della provincia (datalist con tutte le province italiane), titolo dinamico, tre card d'asta. Riga "Criterio di selezione: [da definire]". |
 | Come funziona | `#come` | tre passi. |
@@ -75,7 +75,8 @@ Percorso (breadcrumb), etichette (Ribassata, n° tentativo, tipologia), titolo, 
 | Nome | Hex | Uso |
 |---|---|---|
 | Blu logo | `#0C2A52` | fasce scure, testo su chiaro, pulsanti secondari |
-| Grafite | `#20262E` | fasce scure alternate, intestazione |
+| Navy profondo | `#071A33` | sfondo del tema Scuro |
+| Blu card scuro | `#12355F` | card, riquadri e campi nel tema Scuro |
 | Bianco | `#FFFFFF` | fasce chiare, **tutte le card** |
 | Perla | `#ECEEF1` | fasce chiare alternate |
 | Rosso logo | `#E34B2F` | solo nel logo e nei focus |
@@ -86,30 +87,45 @@ Testo secondario: `#44546B` su chiaro, `#CDD3DC` su scuro.
 Colori di stato (fuori palette per scelta, servono a segnalare): verde `#E3F2E8`/`#1D5B33` (Libero, nessuna difformità), rosso chiaro `#FBE5E0`/`#8A2A1C` (Occupato, difformità segnalate), giallo `#FFF1D6`/`#6B4A0B` (da verificare).
 
 **Regole**:
-- Nessun altro blu oltre al blu del logo: il contrasto tra fasce viene dall'alternanza con grafite e neutri.
-- Mai due fasce scure attaccate in modalità Giorno.
+- Nel tema Chiaro il contrasto tra fasce viene dall'alternanza tra blu navy e neutri; nel tema Scuro tra il navy profondo `#071A33` e il navy `#0C2A52`.
+- Mai due fasce scure attaccate nel tema Chiaro.
 - Sulle fasce scure gli accenti sono **bianchi**, non rosa o salmone. Il rosso solo su pulsanti ed etichette a fondo pieno.
 
-### Giorno / Notte
-Ogni fascia ha `data-day` e `data-night`. Lo script applica la classe `t-blu | t-graf | t-bianco | t-perla`, che imposta le variabili CSS (`--ink`, `--muted`, `--line`, `--link`, `--chip`, `--btn`…). La scelta si ricorda in `localStorage` (`aoi-tema`).
+### Chiaro / Scuro (dal 7/12/2026 niente più grafite)
+Ogni fascia ha `data-day` (tema Chiaro) e `data-night` (tema Scuro): sono nomi interni, il cliente vede solo «Chiaro» e «Scuro».
+Lo script applica la classe `t-blu | t-notte | t-bianco | t-perla` e, nel tema Scuro, la classe `scuro` sul body. Le classi impostano le variabili CSS (`--ink`, `--muted`, `--line`, `--link`, `--chip`…).
+La scelta si ricorda in `localStorage` (`aoi-tema`).
 
-| Sezione | Giorno | Notte |
+- **Chiaro**:
+  - sfondo bianco/perla;
+  - le sezioni scure (intestazione, fasce, metodo, consulenza, analisi) in blu navy `#0C2A52`.
+- **Scuro**: tutta la pagina in blu.
+  - sfondo `#071A33`;
+  - sezioni e fasce `#0C2A52`;
+  - card, riquadri e campi del modulo `#12355F`;
+  - testi chiari: `#F2F5FA`, secondari `#C3CEDD`;
+  - link e accenti nelle card in rosso chiaro `#FF9A85`;
+  - contrasto almeno AA.
+
+| Sezione | Chiaro | Scuro |
 |---|---|---|
-| Intestazione | grafite | grafite |
-| Ricerca | bianco | blu |
-| Occasioni | blu | grafite |
-| Come funziona | perla | blu |
-| Metodo | grafite | grafite |
-| Chi ti segue | bianco | blu |
-| Libro | blu | grafite |
-| FAQ | perla | blu |
-| Salva ricerca | grafite | grafite |
-| Piè di pagina | perla | blu |
-| Scheda (fondo) | perla | blu |
-| Analisi AsteOnline | blu | grafite |
-| Modulo consulenza | grafite | grafite |
+| Intestazione | blu | blu |
+| Ricerca | bianco | navy profondo |
+| Occasioni | blu | blu |
+| Come funziona | perla | navy profondo |
+| Metodo | blu | blu |
+| Chi ti segue | bianco | navy profondo |
+| Libro | blu | blu |
+| FAQ | perla | navy profondo |
+| Risultati | perla | navy profondo |
+| Scheda (fondo) | perla | navy profondo |
+| Analisi AsteOnline | blu | blu |
+| Modulo consulenza | blu | blu |
+| Fascia «Non hai trovato…» | blu | blu |
+| Piè di pagina | perla | navy profondo |
 
-La Notte è una versione scura vera (solo blu e grafite, card bianche). L'interruttore è una piccola icona discreta (luna/sole).
+`theme-color` è `#0C2A52` in entrambi i temi, come la barra in alto. L'interruttore è una piccola icona (luna/sole): «Passa allo sfondo scuro» / «Passa allo sfondo chiaro».
+I file collegati hanno il numero di versione (`styles.css?v=AAAAMMGG`, `app.js?v=AAAAMMGG`): va aggiornato a ogni modifica, così i browser non usano la copia vecchia.
 
 ## 5. Decisioni prese con Daniele (non rimettere in discussione)
 
@@ -131,7 +147,7 @@ Funziona (solo lato browser):
 - cambio scheda di ricerca, esempi che riempiono il campo AI;
 - scelta provincia che aggiorna il titolo;
 - navigazione home ↔ scheda via hash;
-- Giorno/Notte con memoria;
+- Chiaro/Scuro con memoria;
 - menu mobile;
 - "Segui questa asta" come interruttore;
 - validazione dei moduli (email valida, recapito, consenso privacy).
@@ -153,7 +169,7 @@ Priorità alta:
    - "un protocollo sperimentato e validato negli anni".
    Daniele ha scelto di tenerle per ora: non cambiarle senza il suo via libera.
 3. **Informativa privacy e consenso** dei moduli: testo provvisorio, va allineato a quello del legale (lavoro GDPR in corso).
-4. **Piè di pagina**: fatto (6/12): «Casa Enza S.r.l. · P.IVA 02436090563». La fascia «Non hai trovato quello che cerchi?» è blu navy in Giorno e Notte.
+4. **Piè di pagina**: fatto (6/12): «Casa Enza S.r.l. · P.IVA 02436090563». La fascia «Non hai trovato quello che cerchi?» è blu navy nei temi Chiaro e Scuro.
 
 Da completare:
 5. Copertina vera del libro nella sezione `#libro` (ora è un riquadro segnaposto).

@@ -45,7 +45,14 @@
 (function(){
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), q = new URLSearchParams(location.search);
   function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
-  function esito(t, nascondiForm){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren(p); $('esito').hidden = false; if (nascondiForm) $('f').hidden = true; }
+  function esito(t, nascondiForm, extra){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren.apply($('esito'), [p].concat(extra || [])); $('esito').hidden = false; if (nascondiForm) $('f').hidden = true; }
+  // abbonamento: link fisso del portale clienti di Stripe (disdetta a fine periodo, carta, pagamenti)
+  function portale(url){
+    var p = document.createElement('p'), a = document.createElement('a'), n = document.createElement('p');
+    p.style.margin = '16px 0 8px'; a.href = url; a.rel = 'noopener'; a.className = 'btn btn--primary'; a.textContent = 'Gestisci o disdici l\u2019abbonamento'; p.append(a);
+    n.className = 'muted'; n.textContent = 'Puoi disdirlo quando vuoi: resta attivo fino alla fine del mese già pagato e poi non si rinnova. Si entra con l\u2019email dell\u2019abbonamento: Stripe ti manda un codice di accesso. Lo stesso link è nella mail di conferma.';
+    return [p, n];
+  }
   function euro(c){ return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
   function tipo(){ return document.querySelector('input[name=tipo]:checked').value; }
 
@@ -74,8 +81,10 @@
       if (!x.ok) { esito(x.errore || 'Non riesco a leggere lo stato del pagamento.'); return; }
       if (vai && x.stato === 'in_checkout' && x.url_checkout) { location.href = x.url_checkout; return; }
       if (x.stato === 'pagato') {
-        esito('Pagamento ricevuto, grazie. Schede disponibili: ' + x.saldo + '. Se avevi una richiesta in attesa, è ripartita: la scheda ti arriva per email. ' +
-              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail nei prossimi giorni.', true); return; }
+        var abb = q.get('abbonamento') === '1';
+        esito((abb ? 'Abbonamento attivo, grazie.' : 'Pagamento ricevuto, grazie.') + ' Schede disponibili: ' + x.saldo + '. Se avevi una richiesta in attesa, è ripartita: la scheda ti arriva per email. ' +
+              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail nei prossimi giorni.', true,
+              abb && x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale) ? portale(x.portale) : []); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
       if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a info@asteonlineitalia.it.'); $('f').hidden = false; return; }
       if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }

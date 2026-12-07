@@ -8,11 +8,11 @@
     "Puglia",
     "Calabria",
     "Toscana",
-    "Marche"
+    "Marche",
+    "Campania"
   ],
-  "inCaricamento": "Campania",
+  "inCaricamento": "Veneto",
   "coda": [
-    "Veneto",
     "Emilia-Romagna",
     "Sardegna",
     "Umbria",
@@ -25,5 +25,5 @@
     "Valle d'Aosta"
   ],
   "completata": null,
-  "ultimoControllo": "2026-12-06"
+  "ultimoControllo": "2026-12-07"
 }

@@ -11,11 +11,11 @@
     "Marche",
     "Campania",
     "Veneto",
-    "Emilia-Romagna"
+    "Emilia-Romagna",
+    "Sardegna"
   ],
-  "inCaricamento": "Sardegna",
+  "inCaricamento": "Umbria",
   "coda": [
-    "Umbria",
     "Friuli-Venezia Giulia",
     "Abruzzo",
     "Basilicata",

@@ -10,11 +10,11 @@
     "Toscana",
     "Marche",
     "Campania",
-    "Veneto"
+    "Veneto",
+    "Emilia-Romagna"
   ],
-  "inCaricamento": "Emilia-Romagna",
+  "inCaricamento": "Sardegna",
   "coda": [
-    "Sardegna",
     "Umbria",
     "Friuli-Venezia Giulia",
     "Abruzzo",
@@ -25,5 +25,5 @@
     "Valle d'Aosta"
   ],
   "completata": null,
-  "ultimoControllo": "2026-12-07"
+  "ultimoControllo": "2026-12-08"
 }

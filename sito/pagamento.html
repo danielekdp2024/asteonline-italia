@@ -36,7 +36,7 @@
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
   <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
-  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni. <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:info@asteonlineitalia.it">info@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice dal link «Gestisci o disdici l'abbonamento» che trovi nella mail di conferma.</span></p>
+  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni. <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice dal link «Gestisci o disdici l'abbonamento» che trovi nella mail di conferma.</span></p>
   <button class="btn btn--primary" type="submit">Vai al pagamento</button>
   <p class="form__status" role="status" id="p-stato"></p>
 </form>
@@ -86,7 +86,7 @@
               'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail entro 12 giorni.', true,
               abb && x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale) ? portale(x.portale) : []); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
-      if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a info@asteonlineitalia.it.'); $('f').hidden = false; return; }
+      if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a clienti@asteonlineitalia.it.'); $('f').hidden = false; return; }
       if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }
       if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
       setTimeout(function(){ segui(c, vai, giri + 1); }, 2000);

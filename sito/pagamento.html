@@ -34,9 +34,9 @@
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
+  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
-  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email nei giorni successivi. Per recedere scrivi a <a href="mailto:info@asteonlineitalia.it">info@asteonlineitalia.it</a>.</p>
+  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni. <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:info@asteonlineitalia.it">info@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice dal link «Gestisci o disdici l'abbonamento» che trovi nella mail di conferma.</span></p>
   <button class="btn btn--primary" type="submit">Vai al pagamento</button>
   <p class="form__status" role="status" id="p-stato"></p>
 </form>
@@ -83,7 +83,7 @@
       if (x.stato === 'pagato') {
         var abb = q.get('abbonamento') === '1';
         esito((abb ? 'Abbonamento attivo, grazie.' : 'Pagamento ricevuto, grazie.') + ' Schede disponibili: ' + x.saldo + '. Se avevi una richiesta in attesa, è ripartita: la scheda ti arriva per email. ' +
-              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail nei prossimi giorni.', true,
+              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail entro 12 giorni.', true,
               abb && x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale) ? portale(x.portale) : []); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
       if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a info@asteonlineitalia.it.'); $('f').hidden = false; return; }
@@ -91,6 +91,19 @@
       if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
       setTimeout(function(){ segui(c, vai, giri + 1); }, 2000);
     }).catch(function(){ setTimeout(function(){ segui(c, vai, giri + 1); }, 4000); });
+  }
+
+  // ── casella del recesso: il testo dipende dal prodotto (parere del legale, 8/12/2026) ──
+  var RECESSO = {
+    singola: 'Chiedo che il servizio inizi subito. So che con la consegna della scheda perdo il diritto di recesso.',
+    pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.',
+    abbonamento: 'Chiedo che il servizio inizi subito. So che l\'abbonamento non prevede il recesso: posso disdirlo quando voglio, resta attivo fino a fine mese e poi non si rinnova.'
+  };
+  function testoRecesso(p){
+    var k = p.ricorrente ? 'abbonamento' : (p.schede === 1 ? 'singola' : 'pacchetto');
+    if ($('p-recesso-l').dataset.tipo !== k) $('p-recesso').checked = false;   // nuovo testo: va rispuntata
+    $('p-recesso-l').dataset.tipo = k; $('p-recesso-l').textContent = RECESSO[k];
+    $('p-come-recedere').hidden = k === 'abbonamento'; $('p-come-disdire').hidden = k !== 'abbonamento';
   }
 
   // ── listino ──
@@ -102,6 +115,8 @@
       l.className = 'offerta'; i.type = 'radio'; i.name = 'prodotto'; i.value = p.prodotto; i.checked = p.prodotto === scelto;
       s.textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
       d.className = 'muted'; d.textContent = p.ricorrente ? 'fino a ' + p.schede + ' schede al mese, disdici quando vuoi' : (p.schede === 1 ? '1 scheda' : p.schede + ' schede') + ', valide ' + p.mesi_validita + ' mesi';
+      i.addEventListener('change', function(){ testoRecesso(p); });
+      if (i.checked) testoRecesso(p);
       l.append(i, document.createTextNode(p.nome), s, d); return l;
     }));
   }).catch(function(e){ $('offerte').textContent = (e && e.message) || 'Non riesco a caricare i prezzi. Riprova tra qualche minuto.'; });
@@ -127,7 +142,7 @@
     var e1 = err('p-prodotto-err', prod ? '' : 'Scegli uno dei pacchetti.');
     var e2 = err('p-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('p-email')) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('p-fattura-err', ef);
-    var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio e sul recesso.');
+    var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio.');
     if (e1 || e2 || e3 || e4) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
     var d = new FormData(), b = $('f').querySelector('button');
     d.append('email', v('p-email')); d.append('prodotto', prod.value); d.append('fatturazione', JSON.stringify(f));

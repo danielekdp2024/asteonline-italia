@@ -34,9 +34,9 @@
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso">Chiedo che il servizio sia eseguito subito e prendo atto che, una volta consegnata la scheda, perdo il diritto di recesso.</label></div>
+  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
-  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email nei giorni successivi.</p>
+  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email nei giorni successivi. Per recedere scrivi a <a href="mailto:info@asteonlineitalia.it">info@asteonlineitalia.it</a>.</p>
   <button class="btn btn--primary" type="submit">Vai al pagamento</button>
   <p class="form__status" role="status" id="p-stato"></p>
 </form>
@@ -127,7 +127,7 @@
     var e1 = err('p-prodotto-err', prod ? '' : 'Scegli uno dei pacchetti.');
     var e2 = err('p-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('p-email')) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('p-fattura-err', ef);
-    var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'esecuzione immediata del servizio.');
+    var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio e sul recesso.');
     if (e1 || e2 || e3 || e4) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
     var d = new FormData(), b = $('f').querySelector('button');
     d.append('email', v('p-email')); d.append('prodotto', prod.value); d.append('fatturazione', JSON.stringify(f));

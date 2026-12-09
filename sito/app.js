@@ -416,15 +416,17 @@
   var fc = $('consulenza');
   fc.addEventListener('submit', function(e){
     e.preventDefault();
-    var nome = $('c-nome'), rec = $('c-rec'), priv = $('c-priv');
+    var nome = $('c-nome'), rec = $('c-rec'), okEmail = $('c-ok-email'), okTel = $('c-ok-tel');
     var e1 = errore(nome, nome.value.trim() ? '' : 'Scrivi il tuo nome.');
     var e2 = errore(rec, rec.value.trim() ? '' : 'Scrivi un numero di telefono o un indirizzo email.');
-    var e3 = errore(priv, priv.checked ? '' : 'Per inviare la richiesta serve il consenso privacy.');
-    var n = [e1, e2, e3].filter(Boolean).length;
-    if (n) { stato(fc, n === 1 ? 'Un campo da correggere.' : n + ' campi da correggere.'); primoErrore([e1 && nome, e2 && rec, e3 && priv]); return; }
+    // parere del legale (7/12/2026): due consensi obbligatori, non preselezionati; senza entrambi la richiesta non parte
+    var e3 = errore(okEmail, okEmail.checked ? '' : 'Per la consulenza serve il consenso al contatto per email.');
+    var e4 = errore(okTel, okTel.checked ? '' : 'Per la consulenza serve il consenso al contatto per telefono.');
+    var n = [e1, e2, e3, e4].filter(Boolean).length;
+    if (n) { stato(fc, n === 1 ? 'Un campo da correggere.' : n + ' campi da correggere.'); primoErrore([e1 && nome, e2 && rec, e3 && okEmail, e4 && okTel]); return; }
     var invia = fc.querySelector('button[type="submit"]'), dati = new FormData();
     dati.append('nome', nome.value.trim()); dati.append('recapito', rec.value.trim());
-    dati.append('messaggio', $('c-msg').value.trim()); dati.append('privacy', '1');
+    dati.append('messaggio', $('c-msg').value.trim()); dati.append('consenso_email', '1'); dati.append('consenso_telefono', '1');
     dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
     dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
     invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');

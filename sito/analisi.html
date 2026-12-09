@@ -23,7 +23,9 @@
   var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la scheda…' };
   var TESTO_RITARDO = 'Stiamo preparando la tua scheda, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
   var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La scheda non ti è stata scalata: ti scriviamo entro 24 ore.';
-  var TESTO_NON_TROVATA = 'Non abbiamo trovato l\'asta di questo annuncio. Può succedere se l\'asta è già conclusa, se non è una vendita giudiziaria o se l\'annuncio riporta dati diversi da quelli ufficiali. La scheda non ti è stata scalata.';
+  // Esito unico (Daniele, 9/12 notte): annuncio rimosso, asta conclusa, asta non trovata. Non è un errore tecnico.
+  var TITOLO_NON_DISPONIBILE = 'Questa asta al momento non è disponibile.';
+  var TESTO_NON_DISPONIBILE = 'L\'annuncio potrebbe essere stato rimosso oppure riferirsi a una vendita già conclusa. La scheda non ti è stata scalata.';
   function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
   function el(tag, testo, cls){ var x = document.createElement(tag); if (testo) x.textContent = testo; if (cls) x.className = cls; return x; }
   function link(href, testo, cls){ var a = el('a', testo, cls); a.href = href; return a; }
@@ -59,9 +61,9 @@
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
     mostra(el('p', 'Scheda inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
   }
-  // 4. asta non trovata
+  // 4. asta non disponibile (annuncio rimosso, asta conclusa, asta non trovata)
   function nonTrovata(){
-    mostra(el('p', TESTO_NON_TROVATA), el('p', 'Vuoi che ci guardiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
+    mostra(el('p', TITOLO_NON_DISPONIBILE, 'titolo-esito'), el('p', TESTO_NON_DISPONIBILE), el('p', 'Vuoi che verifichiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
   }
   function nuovo(){
     chiudi(); codice = null; saldoInvio = null; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;

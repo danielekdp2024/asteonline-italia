@@ -125,6 +125,15 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
     ),
   spese_condominiali_annue_euro: n,
   millesimi: s.describe("millesimi di proprietà, se indicati"),
+  valore_mercato_euro: n.describe(
+    "valore di mercato del lotto PRIMA degli abbattimenti (costi di regolarizzazione, stato d'uso, assenza di garanzia per vizi, oneri); null se il perito indica un solo valore",
+  ),
+  classe_energetica: s.describe(
+    'classe energetica SOLO se risulta da un APE (attestato di prestazione energetica), es. "A4", "G". Se l\'APE manca o non è redigibile scrivi "APE assente" o "APE non redigibile", MAI una classe stimata o presunta dal perito',
+  ),
+  classe_energetica_stimata: s.describe(
+    'solo se l\'APE manca: la classe energetica che il perito stima o presume (es. "stima preliminare: classe G") come sola lettera e numero, es. "G"; null se il perito non ne indica una o se c\'è l\'APE',
+  ),
   dati_aggiornati: s.describe(
     'SOLO un elenco, MAI frasi: per ogni campo della scheda preso da un documento più recente (integrazione, chiarimento, perizia aggiornata) scrivi "NOME DEL CAMPO | gg/mm/aaaa" con la data di quel documento, separati da ";". Es. "valore di stima | 12/03/2026; conformità urbanistica | 12/03/2026; costi di regolarizzazione | 12/03/2026". null se nessun campo è cambiato',
   ),

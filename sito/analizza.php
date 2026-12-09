@@ -1,8 +1,13 @@
 <?php
 /**
- * AsteOnline Italia: richiesta di analisi da un link (Idealista / Immobiliare.it).
+ * AsteOnline Italia: richiesta di analisi dal link di un annuncio (portali letti: PORTALI_LETTI).
  *
- *   POST  link, email, contatto (facoltativo: 1 = vuole essere ricontattato), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
+ *   POST  link, email, consenso_scheda=1 (obbligatorio), contatto (facoltativo: 1 = vuole la consulenza, e allora servono
+ *         consenso_email=1 e consenso_telefono=1), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
+ *
+ * Consensi (parere del legale, 7/12/2026): caselle non preselezionate. Data e ora restano nel database:
+ * consenso_il (= invio della scheda per email, senza il quale la richiesta non si crea) e contatto_consenso_il
+ * (= consulenza per email e per telefono, solo se spuntati entrambi).
  *   GET   ?codice=…                                           → stato della richiesta {ok, stato, posizione, asta_trovata, email (mascherata), email_inviata, servizio_attivo}
  *
  * Consegna SOLO via mail (decisione di Daniele, 6/12/2026): il codice che torna al browser serve solo a seguire lo stato.
@@ -21,10 +26,14 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Robots-Tag: noindex');
 header('Cache-Control: no-store');
 
+date_default_timezone_set('Europe/Rome');
 const MAX_ORA = 5;
 const ERRORI = [
-  'link_non_valido' => [400, 'Incolla il link di un annuncio di Idealista o Immobiliare.it (deve cominciare con https://).'],
+  'link_non_valido' => [400, 'Incolla il link completo dell\'annuncio (deve cominciare con https://).'],
+  'portale_non_supportato' => [400, 'Questo annuncio viene da un portale che non riusciamo ancora a leggere. Scrivici a clienti@asteonlineitalia.it con il link e ti aiutiamo noi.'],
   'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
+  'consenso_scheda_mancante' => [400, 'Per ricevere la scheda devi accettare l\'invio per email della scheda e delle comunicazioni sulla richiesta.'],
+  'consensi_consulenza_mancanti' => [400, 'Per la consulenza servono entrambi i consensi: contatto per email e per telefono.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
   'coda_piena' => [503, 'In questo momento abbiamo molte richieste: riprova tra qualche ora.'],
   'non_trovata' => [404, 'Richiesta non trovata.'],
@@ -36,6 +45,15 @@ function rispondi(int $codice, array $dati): void {
   exit;
 }
 function errore(int $codice, string $testo): void { rispondi($codice, ['ok' => false, 'errore' => $testo]); }
+/** Una riga «AAAA-MM-GG HH:MM | dominio» nel registro, accanto a impostazioni-coda.php. Il file comincia con un blocco
+ *  PHP che termina subito: aperto dal browser non mostra nulla. Un errore di scrittura non blocca la risposta. */
+function registra_dominio(string $cartella, string $dominio): void {
+  $dominio = preg_replace('/[^a-z0-9.\-]/', '', mb_substr($dominio, 0, 100)) ?: 'link-senza-dominio';
+  $file = rtrim($cartella, '/') . '/' . REGISTRO_DOMINI;
+  $riga = date('Y-m-d H:i') . ' | ' . $dominio . "\n";
+  if (!@is_file($file)) $riga = "<?php http_response_code(404); exit; ?>\n" . $riga;
+  @file_put_contents($file, $riga, FILE_APPEND | LOCK_EX);
+}
 function campo(string $nome, int $max): string {
   $v = isset($_POST[$nome]) && is_string($_POST[$nome]) ? trim($_POST[$nome]) : '';
   $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '';
@@ -45,7 +63,8 @@ function campo(string $nome, int $max): string {
 // ── impostazioni ──
 $percorsi = array_filter([getenv('ANALISI_IMPOSTAZIONI') ?: null, dirname(__DIR__) . '/impostazioni-coda.php', __DIR__ . '/impostazioni-coda.php']);
 $imp = null;
-foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; break; } }
+$cartella_imp = null;
+foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; $cartella_imp = dirname($p); break; } }
 if (!is_array($imp) || empty($imp['supabase_url']) || empty($imp['anon_key']))
   errore(500, 'Il servizio non è ancora configurato. Riprova più tardi.');
 
@@ -96,8 +115,21 @@ if (campo('sito_web', 200) !== '') rispondi(200, ['ok' => true, 'codice' => str_
 if ((int) campo('secondi', 10) < 3) errore(400, 'Invio troppo rapido: attendi qualche secondo e riprova.');
 $link = campo('link', 500);
 $email = campo('email', 200);
-$contatto = campo('contatto', 5) === '1'; // casella FACOLTATIVA: la scheda si riceve anche senza
-if (!preg_match('~^https://(www\.)?(idealista\.it|immobiliare\.it)/[^\s]+$~i', $link)) errore(400, ERRORI['link_non_valido'][1]);
+$contatto = campo('contatto', 5) === '1'; // consulenza FACOLTATIVA: la scheda si riceve anche senza
+if (campo('consenso_scheda', 5) !== '1') errore(400, ERRORI['consenso_scheda_mancante'][1]);
+if ($contatto && (campo('consenso_email', 5) !== '1' || campo('consenso_telefono', 5) !== '1'))
+  errore(400, ERRORI['consensi_consulenza_mancanti'][1]);
+// Portali che il servizio sa leggere. Per gli altri: messaggio neutro e una riga nel registro dei domini rifiutati
+// (solo data e dominio, mai email, IP o link completo), per decidere quali portali aggiungere.
+const PORTALI_LETTI = ['idealista.it', 'immobiliare.it'];
+const REGISTRO_DOMINI = 'domini-rifiutati.php';
+if (!preg_match('~^https://[^\s/]+/?[^\s]*$~i', $link)) errore(400, ERRORI['link_non_valido'][1]);
+$dominio = strtolower((string) parse_url($link, PHP_URL_HOST));
+$dominio = preg_replace('/^(www|m)\./', '', $dominio) ?? $dominio;
+if (!in_array($dominio, PORTALI_LETTI, true) || !preg_match('~^https://(www\.)?(idealista\.it|immobiliare\.it)/[^\s]+$~i', $link)) {
+  registra_dominio($cartella_imp ?? __DIR__, $dominio);
+  errore(400, ERRORI['portale_non_supportato'][1]);
+}
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) errore(400, ERRORI['email_non_valida'][1]);
 
 // ── limite per IP (file) ──

@@ -20,7 +20,9 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Robots-Tag: noindex');
 header('Cache-Control: no-store');
 
-const CONSENSO = "Ho letto l'informativa privacy e acconsento a essere ricontattato.";
+// Testi delle due caselle obbligatorie (parere del legale, 7/12/2026): devono restare identici a quelli di index.html.
+const CONSENSO_EMAIL = 'Acconsento a essere contattato per email per la consulenza';
+const CONSENSO_TELEFONO = 'Acconsento a essere contattato per telefono per la consulenza';
 const MAX_ORA = 5;
 
 function rispondi(int $codice, array $dati): void {
@@ -55,14 +57,16 @@ if ($secondi < 3) errore(400, 'Invio troppo rapido: attendi qualche secondo e ri
 $nome = una_riga(campo('nome', 120));
 $recapito = una_riga(campo('recapito', 160));
 $messaggio = campo('messaggio', 2000);
-$privacy = campo('privacy', 5) === '1';
+$okEmail = campo('consenso_email', 5) === '1';
+$okTelefono = campo('consenso_telefono', 5) === '1';
 $astaId = preg_match('/^\d{1,12}$/', campo('asta', 12)) ? campo('asta', 12) : '';
 $pagina = una_riga(campo('pagina', 300));
 
 $mancano = [];
 if ($nome === '') $mancano[] = 'nome';
 if ($recapito === '') $mancano[] = 'telefono o email';
-if (!$privacy) $mancano[] = 'consenso privacy';
+if (!$okEmail) $mancano[] = 'consenso al contatto per email';
+if (!$okTelefono) $mancano[] = 'consenso al contatto per telefono';
 if ($mancano) errore(400, 'Mancano: ' . implode(', ', $mancano) . '.');
 $email = filter_var($recapito, FILTER_VALIDATE_EMAIL) ? $recapito : '';
 if ($email === '' && !preg_match('/^[+()\d][\d\s().\/-]{5,}$/', $recapito))
@@ -112,7 +116,9 @@ $corpo = implode("\n", array_merge(
   ['CHI SCRIVE', "  Nome: $nome", "  Recapito: $recapito", ''],
   ['MESSAGGIO', $messaggio !== '' ? '  ' . str_replace("\n", "\n  ", $messaggio) : '  (nessun messaggio)', ''],
   $righeAsta, [''],
-  ['CONSENSO PRIVACY', "  Accettato: «" . CONSENSO . "»", "  Data e ora: $quando", "  Indirizzo IP: $ip", "  Pagina: " . ($pagina !== '' ? $pagina : $base), ''],
+  ['CONSENSI (caselle obbligatorie, non preselezionate)', "  Accettato: «" . CONSENSO_EMAIL . "» il $quando",
+   "  Accettato: «" . CONSENSO_TELEFONO . "» il $quando", "  Informativa privacy: presa visione", "  Indirizzo IP: $ip",
+   "  Pagina: " . ($pagina !== '' ? $pagina : $base), ''],
   ['La prima consulenza è sempre gratuita: ricontattare nel più breve tempo possibile.']
 ));
 

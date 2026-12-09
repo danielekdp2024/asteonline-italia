@@ -1,14 +1,15 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Analizza un annuncio | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><link rel="stylesheet" href="styles.css">
-<style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem}</style></head><body>
+<style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem}.analisi .logo{display:inline-block;margin-bottom:1rem}.analisi .logo img{width:230px;height:auto}</style></head><body>
 <main class="analisi">
+<a class="logo" href="index.html"><img src="assets/logo-asteonline.svg" alt="ASTEONLINE ITALIA"></a>
 <h1>Analizza un annuncio</h1>
-<p>Incolla il link di un annuncio di asta su Idealista o Immobiliare.it: cerchiamo l'asta giudiziaria corrispondente e ti prepariamo la scheda con la perizia e te la inviamo per email.</p>
+<p>Incolla il link di un annuncio, relativo alla vendita in asta di un immobile che hai visto su un portale immobiliare.</p>
 <form id="f" novalidate>
-  <div class="campo"><label for="a-link">Link dell'annuncio</label><input id="a-link" type="url" placeholder="https://www.idealista.it/immobile/…" autocomplete="off"><p class="field__error" id="a-link-err" hidden></p></div>
+  <div class="campo"><label for="a-link">Link dell'annuncio</label><input id="a-link" type="url" placeholder="https://…" autocomplete="off"><p class="field__error" id="a-link-err" hidden></p></div>
   <div class="campo"><label for="a-email">La tua email</label><input id="a-email" type="email" autocomplete="email"><p class="field__error" id="a-email-err" hidden></p></div>
   <div class="trappola" aria-hidden="true"><label for="a-sito">Lascia vuoto questo campo</label><input id="a-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <div class="consenso"><input id="a-contatto" type="checkbox" aria-describedby="a-contatto-nota"><label for="a-contatto">Voglio essere ricontattato da Casa Enza S.r.l. per una consulenza gratuita sull'asta <span class="facoltativo">(facoltativo)</span></label></div>
-  <p class="muted" id="a-contatto-nota">La scheda la ricevi comunque, anche se non spunti la casella. Puoi cambiare idea in ogni momento scrivendo a clienti@asteonlineitalia.it.</p>
+  <div class="consenso"><input id="a-ok-scheda" type="checkbox" aria-describedby="a-ok-scheda-err"><label for="a-ok-scheda">Accetto di ricevere per email la scheda e le comunicazioni relative alla mia richiesta.</label></div>
+  <p class="field__error" id="a-ok-scheda-err" hidden></p>
   <p class="muted" id="a-info">Inviando la richiesta confermi di aver letto l'<a href="privacy.html#analisi" target="_blank" rel="noopener">informativa privacy</a>: Casa Enza S.r.l., titolare del trattamento, usa il link e la tua email per cercare l'asta, prepararti la scheda e inviartela.</p>
   <button class="btn btn--primary" type="submit">Analizza</button>
   <p class="form__status" role="status" id="a-stato"></p>
@@ -61,11 +62,13 @@
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
     var link = $('a-link').value.trim(), email = $('a-email').value.trim();
-    var e1 = err('a-link-err', /^https:\/\/(www\.)?(idealista\.it|immobiliare\.it)\//i.test(link) ? '' : 'Incolla il link di un annuncio di Idealista o Immobiliare.it.');
+    // quali portali si leggono lo decide analizza.php (messaggio neutro per gli altri): qui solo un link completo
+    var e1 = err('a-link-err', /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link) ? '' : 'Incolla il link completo dell\'annuncio (deve cominciare con https://).');
     var e2 = err('a-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
-      if (e1 || e2) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
+    var e3 = err('a-ok-scheda-err', $('a-ok-scheda').checked ? '' : 'Per ricevere la scheda spunta la casella sull\'invio per email.');
+    if (e1 || e2 || e3) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
     var b = $('f').querySelector('button'), d = new FormData();
-    d.append('link', link); d.append('email', email); d.append('contatto', $('a-contatto').checked ? '1' : '0'); d.append('sito_web', $('a-sito').value);
+    d.append('link', link); d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
     d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){

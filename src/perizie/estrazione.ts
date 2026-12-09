@@ -91,7 +91,9 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   superficie_utile_mq: n.describe("superficie utile netta / calpestabile del lotto"),
   superficie_lorda_mq: n.describe("superficie lorda, se la perizia la distingue dalla commerciale"),
   diritto: s.describe('diritto in vendita, es. "piena proprietà", "nuda proprietà", "usufrutto", "diritto di superficie"'),
-  quota: s.describe('quota in vendita, es. "1/1", "1/2"'),
+  quota: s.describe(
+    'quota IN VENDITA, es. "1/1", "1/2". Se si vende l\'intero scrivi solo "1/1", senza le quote dei singoli debitori, comproprietari o coniugi (NO "1/2 ciascuno")',
+  ),
   impianti: s.describe("stato e conformità degli impianti (elettrico, idrico, gas, riscaldamento), breve"),
   agibilita: s.describe("agibilità/abitabilità: presente, assente, non rilasciata…, breve"),
   dati_catastali: z.array(DatoCatastale).describe("una riga per ogni unità catastale del lotto"),
@@ -143,9 +145,11 @@ documento più recente lo chiarisce), espresso come ipotesi o dubbio dell'espert
 un dato incerto.
 Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
-Più file: leggili insieme come un'unica pratica, ricava la data di ciascun documento dal testo e ordinali per data. Se
-un'integrazione, un chiarimento o una perizia aggiornata corregge o aggiorna un dato, vale il dato del documento più
-recente: usalo nella scheda e annotalo in dati_aggiornati. I costi, le difformità e i dati superati dall'integrazione
+Più documenti: leggili TUTTI insieme come un'unica pratica, sia quando sono file separati sia quando sono uniti nello
+stesso file (es. la perizia seguita, nelle ultime pagine, da un'integrazione con la sua intestazione e la sua data).
+Ricava la data di ciascun documento dal testo e ordinali per data. Se un'integrazione, un chiarimento o una perizia
+aggiornata corregge o aggiorna un dato, vale il dato del documento più recente: usalo nella scheda e annotalo in
+dati_aggiornati. Nei campi di testo della scheda non scrivere la data della perizia né delle integrazioni. I costi, le difformità e i dati superati dall'integrazione
 (es. lavori poi eseguiti o regolarizzati) NON vanno riportati.
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;

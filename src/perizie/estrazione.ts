@@ -91,7 +91,9 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   superficie_utile_mq: n.describe("superficie utile netta / calpestabile del lotto"),
   superficie_lorda_mq: n.describe("superficie lorda, se la perizia la distingue dalla commerciale"),
   diritto: s.describe('diritto in vendita, es. "piena proprietà", "nuda proprietà", "usufrutto", "diritto di superficie"'),
-  quota: s.describe('quota in vendita, es. "1/1", "1/2"'),
+  quota: s.describe(
+    'quota IN VENDITA, es. "1/1", "1/2". Se si vende l\'intero scrivi solo "1/1", senza le quote dei singoli debitori, comproprietari o coniugi (NO "1/2 ciascuno")',
+  ),
   impianti: s.describe("stato e conformità degli impianti (elettrico, idrico, gas, riscaldamento), breve"),
   agibilita: s.describe("agibilità/abitabilità: presente, assente, non rilasciata…, breve"),
   dati_catastali: z.array(DatoCatastale).describe("una riga per ogni unità catastale del lotto"),

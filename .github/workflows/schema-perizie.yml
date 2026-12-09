@@ -1,0 +1,25 @@
+# Controllo automatico prima dell'unione: l'API deve accettare gli schemi della lettura perizie.
+# Il 9/12/2026 un campo in più (#59) ha fatto rifiutare lo schema esteso («compiled grammar is too large») e ogni
+# scheda dei clienti falliva (corretto con la #64). Spesa: meno di un centesimo a controllo.
+name: Schema perizie
+on:
+  pull_request:
+    paths:
+      - "src/perizie/estrazione.ts"
+      - "src/perizie/prova-schema-estesa.ts"
+      - "package.json"
+      - "package-lock.json"
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prova:schema-estesa
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -142,6 +142,14 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
 });
 export type SchedaPeriziaEstesa = z.infer<typeof SchedaPeriziaEstesa>;
 
+/**
+ * Schema mandato all'API per la scheda estesa: senza stato_occupazione_nota, che qui non serve (l'occupazione sta in
+ * occupazione_tipo e titolo_occupazione) e che leggiPerizia rimette a null. Con un campo facoltativo in più l'API
+ * rifiuta lo schema («compiled grammar is too large»): il 9/12/2026, dopo la #59, falliva ogni scheda dei clienti.
+ * A ogni modifica di SchedaPerizia o SchedaPeriziaEstesa lanciare `npm run prova:schema-estesa`.
+ */
+export const SchedaPeriziaEstesaApi = SchedaPeriziaEstesa.omit({ stato_occupazione_nota: true });
+
 const SISTEMA_ESTESA = `
 Compila TUTTI i campi che il documento riporta: composizione, superfici con il loro tipo, diritto e quota, classe
 energetica, stato e impianti, agibilità, ogni unità catastale (foglio, particella, subalterno, categoria, classe,
@@ -254,10 +262,11 @@ export async function leggiPerizia(
     max_tokens: 16000,
     system: sistema(o),
     messages: [{ role: "user", content: contenuto(annuncio, perizie, o) }],
-    output_config: { format: zodOutputFormat(o.schema === "estesa" ? SchedaPeriziaEstesa : SchedaPerizia) },
+    output_config: { format: zodOutputFormat(o.schema === "estesa" ? SchedaPeriziaEstesaApi : SchedaPerizia) },
   });
+  const letta = r.stop_reason === "end_turn" ? (r.parsed_output ?? null) : null;
   return {
-    scheda: r.stop_reason === "end_turn" ? (r.parsed_output ?? null) : null,
+    scheda: letta && !("stato_occupazione_nota" in letta) ? { stato_occupazione_nota: null, ...letta } : letta,
     stop: r.stop_reason,
     tokenIngresso: r.usage.input_tokens,
     tokenUscita: r.usage.output_tokens,

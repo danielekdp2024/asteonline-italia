@@ -18,12 +18,11 @@
     "Abruzzo",
     "Basilicata",
     "Liguria",
-    "Trentino-Alto Adige"
+    "Trentino-Alto Adige",
+    "Molise"
   ],
-  "inCaricamento": "Molise",
-  "coda": [
-    "Valle d'Aosta"
-  ],
+  "inCaricamento": "Valle d'Aosta",
+  "coda": [],
   "completata": null,
   "ultimoControllo": "2026-12-09"
 }

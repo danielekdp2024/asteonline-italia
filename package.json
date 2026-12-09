@@ -21,7 +21,8 @@
     "sito:esporta": "tsx src/sito/esporta.ts",
     "gestione:locale": "tsx scripts/gestione-locale.ts",
     "avanza": "tsx scripts/avanzamento.ts",
-    "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts"
+    "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts",
+    "sito:versioni": "tsx src/sito/versioni.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

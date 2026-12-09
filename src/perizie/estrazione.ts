@@ -141,9 +141,11 @@ restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il 
 paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
 Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
-Più file: leggili insieme come un'unica pratica, ricava la data di ciascun documento dal testo e ordinali per data. Se
-un'integrazione, un chiarimento o una perizia aggiornata corregge o aggiorna un dato, vale il dato del documento più
-recente: usalo nella scheda e annotalo in dati_aggiornati. I costi, le difformità e i dati superati dall'integrazione
+Più documenti: leggili TUTTI insieme come un'unica pratica, sia quando sono file separati sia quando sono uniti nello
+stesso file (es. la perizia seguita, nelle ultime pagine, da un'integrazione con la sua intestazione e la sua data).
+Ricava la data di ciascun documento dal testo e ordinali per data. Se un'integrazione, un chiarimento o una perizia
+aggiornata corregge o aggiorna un dato, vale il dato del documento più recente: usalo nella scheda e annotalo in
+dati_aggiornati. Nei campi di testo della scheda non scrivere la data della perizia né delle integrazioni. I costi, le difformità e i dati superati dall'integrazione
 (es. lavori poi eseguiti o regolarizzati) NON vanno riportati.
 Classe energetica: se l'APE manca o non è redigibile scrivilo in classe_energetica (es. "APE non redigibile").
 Mai nomi, codici fiscali o dati personali di debitori, occupanti, creditori o professionisti.`;

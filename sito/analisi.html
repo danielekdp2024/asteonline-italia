@@ -1,9 +1,9 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Analizza un annuncio | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><link rel="stylesheet" href="styles.css">
-<style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem}.analisi .logo{display:inline-block;margin-bottom:1rem}.analisi .logo img{width:230px;height:auto}</style></head><body>
+<style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem;padding:0}.analisi .titolo-esito{font-weight:600;font-size:1.15rem}.analisi .avanzamento{margin-top:1.25rem;padding:.75rem 1rem;border-left:3px solid currentColor;opacity:.85}.analisi .azioni{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}.analisi .logo{display:inline-block;margin-bottom:1rem}.analisi .logo img{width:230px;height:auto}</style></head><body>
 <main class="analisi">
 <a class="logo" href="index.html"><img src="assets/logo-asteonline.svg" alt="ASTEONLINE ITALIA"></a>
 <h1>Analizza un annuncio</h1>
-<p>Incolla il link di un annuncio, relativo alla vendita in asta di un immobile che hai visto su un portale immobiliare.</p>
+<p id="intro">Incolla il link di un annuncio, relativo alla vendita in asta di un immobile che hai visto su un portale immobiliare.</p>
 <form id="f" novalidate>
   <div class="campo"><label for="a-link">Link dell'annuncio</label><input id="a-link" type="url" placeholder="https://…" autocomplete="off"><p class="field__error" id="a-link-err" hidden></p></div>
   <div class="campo"><label for="a-email">La tua email</label><input id="a-email" type="email" autocomplete="email"><p class="field__error" id="a-email-err" hidden></p></div>
@@ -18,64 +18,97 @@
 </main>
 <script>
 (function(){
-  var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, attese = 0;
-  var TESTI = { in_coda: 'Richiesta ricevuta: sei in coda.', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la scheda, te la invieremo per email.' };
-  function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
-  function testo(t){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren(p); $('esito').hidden = false; }
-  function chiedi(codice){
-    fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
-      if (!x.ok) { testo(x.errore || 'Non riesco a leggere lo stato della richiesta.'); return; }
-      if (x.stato === 'pronta') { chiudi(); var dove = x.email || 'l\'indirizzo che hai indicato';
-        testo(x.email_inviata ? 'Ti abbiamo inviato la scheda a ' + dove + '. Controlla la posta, anche nello spam.'
-                              : 'La scheda è pronta: la stiamo inviando a ' + dove + '. Controlla la posta nei prossimi minuti, anche nello spam.'); return; }
-      if (x.stato === 'attesa_pagamento') { servePagamento(codice, $('a-email').value.trim()); return; }
-      // Testi distinti (Daniele, 9/12/2026): asta non trovata davvero / problema tecnico. In nessuno dei due casi la scheda è scalata.
-      if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
-      if (x.stato === 'errore') { chiudi(); testo(TESTO_TECNICO); return; }
-      if (x.servizio_attivo === false) { chiudi(); testo('In questo momento il servizio automatico non è disponibile: ti scriviamo entro 24 ore.'); return; }
-      testo((TESTI[x.stato] || 'Richiesta in lavorazione…') + (x.stato === 'in_coda' && x.posizione > 1 ? ' Davanti a te: ' + (x.posizione - 1) + '.' : ''));
-      if (++attese > 60) { testo(TESTO_ATTESA); }                     // oltre 5 minuti: messaggio onesto, si continua a controllare
-      if (attese > 360) { chiudi(); testo(TESTO_ATTESA); return; }      // dopo 30 minuti si smette: la scheda arriva per email
-      timer = setTimeout(function(){ chiedi(codice); }, 5000);
-    }).catch(function(){ timer = setTimeout(function(){ chiedi(codice); }, 10000); });
-  }
-  function chiudi(){ if (timer) clearTimeout(timer); timer = null; }
-  var TESTO_ATTESA = 'Stiamo preparando la tua scheda, ti arriverà entro 24 ore.';
+  // Percorso del cliente dopo «Analizza» (testi esatti di Daniele, 9/12/2026). Nessun nome di portale.
+  var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, giri = 0, codice = null, emailCliente = '', saldoInvio = null;
+  var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la scheda…' };
+  var TESTO_RITARDO = 'Stiamo preparando la tua scheda, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
   var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La scheda non ti è stata scalata: ti scriviamo entro 24 ore.';
-  function nonTrovata(){
-    var p = document.createElement('p'), a = document.createElement('a'), m = document.createElement('a');
-    p.append('Non abbiamo trovato l\'asta di questo annuncio tra quelle pubblicate sul Portale delle Vendite Pubbliche. La scheda non ti è stata scalata. Scrivici a ');
-    m.href = 'mailto:clienti@asteonlineitalia.it'; m.textContent = 'clienti@asteonlineitalia.it';
-    p.append(m, ' con il link dell\'annuncio, oppure chiedi la consulenza gratuita: la cerchiamo noi. ');
-    a.href = 'index.html#consulenza'; a.className = 'btn btn--primary'; a.textContent = 'Chiedi la consulenza gratuita';
-    $('esito').replaceChildren(p, a); $('esito').hidden = false;
+  var TESTO_NON_TROVATA = 'Non abbiamo trovato l\'asta di questo annuncio. Può succedere se l\'asta è già conclusa, se non è una vendita giudiziaria o se l\'annuncio riporta dati diversi da quelli ufficiali. La scheda non ti è stata scalata.';
+  function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
+  function el(tag, testo, cls){ var x = document.createElement(tag); if (testo) x.textContent = testo; if (cls) x.className = cls; return x; }
+  function link(href, testo, cls){ var a = el('a', testo, cls); a.href = href; return a; }
+  // es. daniele962@gmail.com → d••••••••2@gmail.com
+  function maschera(e){ var i = e.indexOf('@'); if (i < 1) return e; var u = e.slice(0, i);
+    return u.length < 3 ? u.charAt(0) + '•••' + e.slice(i) : u.charAt(0) + new Array(Math.max(u.length - 1, 4)).join('•') + u.charAt(u.length - 1) + e.slice(i); }
+  function mostra(){ $('esito').replaceChildren.apply($('esito'), arguments); $('esito').hidden = false; }
+  function avanzamento(t){ var a = $('avanzamento'); if (a) { a.textContent = t; a.hidden = !t; } }
+  function chiudi(){ if (timer) clearTimeout(timer); timer = null; }
+  function resta(n, uno, piu){ return n === 1 ? 'Ti resta 1 ' + uno + '.' : 'Ti restano ' + n + ' ' + piu + '.'; }
+  function pulsanteConsulenza(){ return link('index.html#consulenza', 'Richiedi una consulenza gratuita', 'btn btn--primary'); }
+
+  // 1. subito dopo l'invio il modulo lascia il posto alla conferma; sotto, l'avanzamento
+  function ricevuta(){
+    $('f').hidden = true; $('intro').hidden = true;
+    var p = el('p'); p.append('Stiamo cercando l\'asta e preparando la tua scheda: te la mandiamo a ', el('strong', maschera(emailCliente)),
+      ', di solito entro 15 minuti. Puoi chiudere questa pagina.');
+    var av = el('p', '', 'avanzamento'); av.id = 'avanzamento'; av.hidden = true;
+    mostra(el('p', 'Richiesta ricevuta.', 'titolo-esito'), p, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), av);
   }
-  // Schede gratuite finite: la richiesta resta in attesa e riparte da sola dopo il pagamento (migration 0016).
-  function servePagamento(codice, email){
+  // 3. scheda inviata
+  function inviata(x){
+    var dove = maschera(emailCliente) || x.email || 'la tua email', g = x.schede_gratuite, pg = x.schede_pagate, saldo = el('p');
+    if (typeof g === 'number' && typeof pg === 'number') {
+      if (pg > 0) saldo.textContent = resta(g + pg, 'scheda', 'schede');
+      else if (g > 0) saldo.textContent = resta(g, 'scheda gratuita', 'schede gratuite');
+      else saldo.append('Hai usato le tue schede gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
+    } else if (typeof saldoInvio === 'number') {           // database senza la migration 0017: solo il totale
+      if (saldoInvio > 0) saldo.textContent = resta(saldoInvio, 'scheda', 'schede');
+      else saldo.append('Hai usato le tue schede gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
+    }
+    var altro = el('button', 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
+    var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
+    mostra(el('p', 'Scheda inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
+  }
+  // 4. asta non trovata
+  function nonTrovata(){
+    mostra(el('p', TESTO_NON_TROVATA), el('p', 'Vuoi che ci guardiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
+  }
+  function nuovo(){
+    chiudi(); codice = null; saldoInvio = null; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;
+    $('esito').hidden = true; $('esito').replaceChildren(); $('a-link').focus();
+  }
+  function chiedi(){
+    if (!codice) return;
+    fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
+      if (!x.ok) { avanzamento(''); return attendi(30000); }
+      if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
+      if (x.stato === 'attesa_pagamento') { servePagamento(); return; }
+      if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
+      if (x.stato === 'errore') { chiudi(); mostra(el('p', TESTO_TECNICO), pulsanteConsulenza()); return; }
+      // 5. oltre 15 minuti (errori temporanei o servizio fermo): messaggio onesto, si continua a controllare più piano
+      var lento = (x.minuti >= 15) || (x.attesa_tecnica && Date.now() - avvio > 15 * 60000) || x.servizio_attivo === false;
+      avanzamento(lento ? TESTO_RITARDO : (AVANZAMENTO[x.stato] || AVANZAMENTO.in_ricerca_perizia));
+      if (x.minuti >= 60) { chiudi(); return; }                 // dopo un'ora si smette di controllare: la scheda arriva per email
+      attendi(lento ? 30000 : 5000);
+    }).catch(function(){ attendi(15000); });
+  }
+  function attendi(ms){ chiudi(); if (++giri < 600) timer = setTimeout(chiedi, ms); }
+  // Schede finite: la richiesta resta in attesa e riparte da sola dopo il pagamento (migration 0016).
+  function servePagamento(){
     chiudi();
-    try { sessionStorage.setItem('aoi-attesa', JSON.stringify({ codice: codice, email: email })); } catch (e) {}
-    var p = document.createElement('p'), a = document.createElement('a');
-    p.textContent = 'Hai già usato le 2 schede gratuite. La tua richiesta è salvata: scegli un pacchetto e, appena il pagamento è confermato, la prepariamo e te la inviamo per email. ';
-    a.href = 'pagamento.html'; a.className = 'btn btn--primary'; a.textContent = 'Scegli il pacchetto';
-    $('esito').replaceChildren(p, a); $('esito').hidden = false;
+    try { sessionStorage.setItem('aoi-attesa', JSON.stringify({ codice: codice, email: emailCliente })); } catch (e) {}
+    $('f').hidden = true; $('intro').hidden = true;
+    mostra(el('p', 'Hai usato le tue schede gratuite. La tua richiesta è salvata: scegli un pacchetto e, appena il pagamento è confermato, la prepariamo e te la inviamo per email.'),
+           link('pagamento.html', 'Scegli il pacchetto', 'btn btn--primary'));
   }
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
-    var link = $('a-link').value.trim(), email = $('a-email').value.trim();
+    var link_ = $('a-link').value.trim(), email = $('a-email').value.trim();
     // quali portali si leggono lo decide analizza.php (messaggio neutro per gli altri): qui solo un link completo
-    var e1 = err('a-link-err', /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link) ? '' : 'Incolla il link completo dell\'annuncio (deve cominciare con https://).');
+    var e1 = err('a-link-err', /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link_) ? '' : 'Incolla il link completo dell\'annuncio (deve cominciare con https://).');
     var e2 = err('a-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('a-ok-scheda-err', $('a-ok-scheda').checked ? '' : 'Per ricevere la scheda spunta la casella sull\'invio per email.');
     if (e1 || e2 || e3) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
-    var b = $('f').querySelector('button'), d = new FormData();
-    d.append('link', link); d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
+    var b = $('f').querySelector('button[type=submit]'), d = new FormData();
+    d.append('link', link_); d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
     d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
       if (!x.ok) throw new Error(x.errore || '');
-      $('a-stato').textContent = ''; attese = 0;
-      if (x.serve_pagamento) { servePagamento(x.codice, email); return; }
-      testo('Richiesta ricevuta.'); chiedi(x.codice);
+      $('a-stato').textContent = ''; giri = 0; avvio = Date.now(); codice = x.codice; emailCliente = email;
+      saldoInvio = typeof x.saldo === 'number' ? x.saldo : null;
+      if (x.serve_pagamento) { servePagamento(); return; }
+      ricevuta(); attendi(3000);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });
   });
 })();

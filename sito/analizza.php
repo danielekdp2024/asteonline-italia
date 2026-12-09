@@ -103,7 +103,8 @@ if ($metodo === 'GET') {
   // Consegna solo via mail: allo schermo arrivano solo stato, posizione, asta trovata sì/no ed email mascherata.
   // Mai l'esito, la scheda o il suo link, anche se il database ne restituisse di più (migration 0015 non ancora applicata).
   if (is_array($r) && !empty($r['ok'])) {
-    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo']));
+    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo',
+      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate']));
     if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
   }
   risposta_funzione($r);

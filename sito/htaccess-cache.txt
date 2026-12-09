@@ -2,14 +2,13 @@
 # Da AGGIUNGERE in cima al .htaccess esistente, in /prova/ e (al lancio) nella cartella principale.
 # Non sostituisce il file: le altre regole (https, reindirizzamenti, protezioni) restano com'erano.
 #
-# - pagine .html e .php, e i dati .json: il browser ricontrolla sempre col server (no-cache); se il file non è
+# - tutto il resto (pagine .html e .php, la cartella «/», i dati .json): il browser ricontrolla sempre col server (no-cache); se il file non è
 #   cambiato il server risponde «304, non cambiato» e la pagina si apre comunque subito.
 # - css, js, svg, pdf, immagini, font: cache normale (7 giorni). Le pagine li chiamano con ?v=<impronta del file>
 #   (npm run sito:versioni), quindi quando un file cambia cambia anche il link e il browser lo riscarica.
 <IfModule mod_headers.c>
-  <FilesMatch "\.(html?|php|json)$">
-    Header set Cache-Control "no-cache"
-  </FilesMatch>
+  # Regola generale: anche l'indirizzo della cartella (/, /prova/), che non ha un nome di file e sfuggiva a FilesMatch
+  Header set Cache-Control "no-cache"
   <FilesMatch "\.(css|js|mjs|svg|pdf|png|jpe?g|webp|gif|ico|woff2?)$">
     Header set Cache-Control "public, max-age=604800"
   </FilesMatch>

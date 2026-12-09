@@ -20,7 +20,8 @@
     "db:pulizia": "tsx scripts/pulizia-richieste.ts",
     "sito:esporta": "tsx src/sito/esporta.ts",
     "gestione:locale": "tsx scripts/gestione-locale.ts",
-    "avanza": "tsx scripts/avanzamento.ts"
+    "avanza": "tsx scripts/avanzamento.ts",
+    "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

@@ -138,7 +138,11 @@ Compila TUTTI i campi che il documento riporta: composizione, superfici con il l
 energetica, stato e impianti, agibilità, ogni unità catastale (foglio, particella, subalterno, categoria, classe,
 consistenza, rendita), conformità catastale e urbanistica con i costi di sanatoria, occupazione e titolo, formalità che
 restano dopo la vendita, spese condominiali, valore di stima. Cerca in tutto il documento: questi dati stanno spesso nei
-paragrafi delle risposte ai quesiti del giudice. null solo se il documento davvero non li riporta.
+paragrafi delle risposte ai quesiti del giudice. null se il documento non li riporta.
+SOLO DATI CERTI: scrivi un dato solo se il documento lo afferma in modo chiaro. Se è confuso, contraddittorio (e nessun
+documento più recente lo chiarisce), espresso come ipotesi o dubbio dell'esperto ("presumibilmente", "sembrerebbe",
+"non è stato possibile verificare") o ricavato da te per deduzione, NON scriverlo: metti null. Meglio un campo vuoto che
+un dato incerto.
 Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
 risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
 Più documenti: leggili TUTTI insieme come un'unica pratica, sia quando sono file separati sia quando sono uniti nello

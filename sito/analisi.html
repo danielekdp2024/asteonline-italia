@@ -28,14 +28,27 @@
         testo(x.email_inviata ? 'Ti abbiamo inviato la scheda a ' + dove + '. Controlla la posta, anche nello spam.'
                               : 'La scheda è pronta: la stiamo inviando a ' + dove + '. Controlla la posta nei prossimi minuti, anche nello spam.'); return; }
       if (x.stato === 'attesa_pagamento') { servePagamento(codice, $('a-email').value.trim()); return; }
-      if (x.stato === 'non_trovata' || x.stato === 'errore') { chiudi(); testo('Non siamo riusciti a trovare l\'asta di questo annuncio: ti scriviamo entro 24 ore con l\'esito.'); return; }
+      // Testi distinti (Daniele, 9/12/2026): asta non trovata davvero / problema tecnico. In nessuno dei due casi la scheda è scalata.
+      if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
+      if (x.stato === 'errore') { chiudi(); testo(TESTO_TECNICO); return; }
       if (x.servizio_attivo === false) { chiudi(); testo('In questo momento il servizio automatico non è disponibile: ti scriviamo entro 24 ore.'); return; }
       testo((TESTI[x.stato] || 'Richiesta in lavorazione…') + (x.stato === 'in_coda' && x.posizione > 1 ? ' Davanti a te: ' + (x.posizione - 1) + '.' : ''));
-      if (++attese > 120) { chiudi(); testo('Sta richiedendo più tempo del previsto: ti scriviamo per email appena è pronta.'); return; }
+      if (++attese > 60) { testo(TESTO_ATTESA); }                     // oltre 5 minuti: messaggio onesto, si continua a controllare
+      if (attese > 360) { chiudi(); testo(TESTO_ATTESA); return; }      // dopo 30 minuti si smette: la scheda arriva per email
       timer = setTimeout(function(){ chiedi(codice); }, 5000);
     }).catch(function(){ timer = setTimeout(function(){ chiedi(codice); }, 10000); });
   }
   function chiudi(){ if (timer) clearTimeout(timer); timer = null; }
+  var TESTO_ATTESA = 'Stiamo preparando la tua scheda, ti arriverà entro 24 ore.';
+  var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La scheda non ti è stata scalata: ti scriviamo entro 24 ore.';
+  function nonTrovata(){
+    var p = document.createElement('p'), a = document.createElement('a'), m = document.createElement('a');
+    p.append('Non abbiamo trovato l\'asta di questo annuncio tra quelle pubblicate sul Portale delle Vendite Pubbliche. La scheda non ti è stata scalata. Scrivici a ');
+    m.href = 'mailto:clienti@asteonlineitalia.it'; m.textContent = 'clienti@asteonlineitalia.it';
+    p.append(m, ' con il link dell\'annuncio, oppure chiedi la consulenza gratuita: la cerchiamo noi. ');
+    a.href = 'index.html#consulenza'; a.className = 'btn btn--primary'; a.textContent = 'Chiedi la consulenza gratuita';
+    $('esito').replaceChildren(p, a); $('esito').hidden = false;
+  }
   // Schede gratuite finite: la richiesta resta in attesa e riparte da sola dopo il pagamento (migration 0016).
   function servePagamento(codice, email){
     chiudi();

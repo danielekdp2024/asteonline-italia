@@ -84,7 +84,9 @@ if ($metodo === 'GET') {
   if (!preg_match('/^[a-f0-9]{32}$/', $codice)) errore(400, 'Codice non valido.');
   $r = rpc($imp, 'pagamento_stato', ['p_codice' => $codice]);
   if (is_array($r) && !empty($r['ok'])) {
-    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo']));
+    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo', 'omaggio']));
+    // ordine a 0 € con codice omaggio (CLUB2026): solo codice, numero di schede e scadenza
+    if (isset($r['omaggio'])) $r['omaggio'] = is_array($r['omaggio']) ? array_intersect_key($r['omaggio'], array_flip(['codice', 'schede', 'scade_il'])) : null;
     if (isset($r['url_checkout']) && !preg_match('~^https://checkout\.stripe\.com/~', (string) $r['url_checkout'])) unset($r['url_checkout']);
     $portale = (string) ($imp['url_portale_clienti'] ?? '');
     if (($r['stato'] ?? '') === 'pagato' && preg_match('~^https://billing\.stripe\.com/p/login/[A-Za-z0-9_]+$~', $portale)) $r['portale'] = $portale;

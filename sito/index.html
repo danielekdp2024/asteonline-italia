@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css?v=a800cea0">
+<link rel="stylesheet" href="styles.css?v=7856cafd">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -90,7 +90,7 @@
 
         <form class="pannello" id="p-cerco" role="tabpanel" aria-labelledby="tab-cerco" data-cerca>
           <div class="griglia-filtri">
-            <div class="campo"><label for="f-zona">Zona</label><input id="f-zona" placeholder="Comune o provincia"></div>
+            <div class="campo zona"><label for="f-zona">Zona</label><input id="f-zona" placeholder="Comune o provincia" data-zona><p class="field__error" id="f-zona-err" hidden></p></div>
             <div class="campo"><label for="f-tipo">Tipologia</label><select id="f-tipo"><option>Tutte</option><option>Residenziale</option><option>Commerciale</option><option>Terreno</option><option>Box auto</option></select></div>
             <div class="campo"><label for="f-budget">Offerta minima fino a</label><select id="f-budget"><option>Qualsiasi</option><option>50.000 €</option><option>100.000 €</option><option>150.000 €</option><option>200.000 €</option><option>300.000 €</option><option>500.000 €</option></select></div>
           </div>
@@ -283,7 +283,7 @@
         <p class="muted" id="ris-sintesi" role="status"></p>
       </div>
       <form class="ris-filtri" id="ris-filtri">
-        <div class="campo"><label for="r-zona">Zona</label><input id="r-zona" placeholder="Comune o provincia"></div>
+        <div class="campo zona"><label for="r-zona">Zona</label><input id="r-zona" placeholder="Comune o provincia" data-zona><p class="field__error" id="r-zona-err" hidden></p></div>
         <div class="campo"><label for="r-tipo">Tipologia</label><select id="r-tipo"><option value="">Tutte</option><option value="residenziale">Residenziale</option><option value="commerciale">Commerciale</option><option value="terreni">Terreno</option><option value="box">Box auto</option></select></div>
         <div class="campo"><label for="r-max">Offerta minima fino a</label><select id="r-max"><option value="">Qualsiasi</option><option value="50000">50.000 €</option><option value="100000">100.000 €</option><option value="150000">150.000 €</option><option value="200000">200.000 €</option><option value="300000">300.000 €</option><option value="500000">500.000 €</option></select></div>
         <div class="campo"><label for="r-camere">Camere da letto</label><select id="r-camere"><option value="">Qualsiasi</option><option value="1">almeno 1</option><option value="2">almeno 2</option><option value="3">almeno 3</option><option value="4">almeno 4</option></select></div>
@@ -401,7 +401,7 @@
 </footer>
 
 
-<script src="app.js?v=b47aaa31"></script>
+<script src="app.js?v=fe892aab"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

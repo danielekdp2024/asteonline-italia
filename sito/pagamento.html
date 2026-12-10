@@ -4,11 +4,44 @@
 .pag .offerta input{margin-right:.4rem}.pag .offerta strong{display:block;font-size:1.3rem;margin-top:.3rem}.pag .offerta:has(input:checked){border-color:#0C2A52;box-shadow:0 0 0 2px #0C2A52}
 .pag fieldset{border:0;padding:0;margin:1rem 0}.pag .riga{display:grid;gap:.6rem;grid-template-columns:1fr 1fr}.pag .riga3{display:grid;gap:.6rem;grid-template-columns:2fr 1fr 1fr}
 .pag .trappola{position:absolute;left:-9999px}.pag .consenso{display:flex;gap:.6rem;align-items:flex-start;margin:1rem 0}.pag .consenso input{margin-top:.3rem}
-@media(max-width:30rem){.pag .riga,.pag .riga3{grid-template-columns:1fr}}</style></head><body>
+@media(max-width:30rem){.pag .riga,.pag .riga3{grid-template-columns:1fr}}
+.pag-testa{background:var(--blu);border-bottom:1px solid rgba(255,255,255,.12)}.pag-testa>div{max-width:42rem;margin:auto;padding:14px 1rem;line-height:0}.pag-testa img{height:52px;width:auto}
+.pag .grazie{display:grid;gap:var(--s-4);align-content:start;min-height:0;padding:0;margin:0}#g-titolo:focus{outline:none}.g-card{background:var(--sfondo-card);color:var(--testo-card);border:1px solid var(--bordi);border-radius:var(--r-lg);padding:var(--s-5);box-shadow:0 1px 2px rgba(12,42,82,.06),0 8px 24px rgba(12,42,82,.08)}
+.g-card h2{font-size:1.25rem;margin:0 0 var(--s-3)}.g-ok{display:flex;gap:var(--s-4);align-items:center}.g-ok h1{font-size:clamp(1.6rem,5vw,2.1rem);line-height:1.15}.g-ok p{margin:.35rem 0 0}
+.g-spunta{flex:0 0 auto;width:56px;height:56px;border-radius:50%;background:#1E8E4E;color:#fff;display:grid;place-items:center}.g-spunta svg{width:30px;height:30px}
+.g-riep{margin:0;display:grid}.g-riep>div{display:flex;justify-content:space-between;gap:var(--s-4);padding:var(--s-3) 0;border-top:1px solid var(--bordi)}.g-riep>div:first-child{border-top:0;padding-top:0}
+.g-riep dt{color:var(--muted-card)}.g-riep dd{margin:0;font-weight:600;text-align:right}.g-saldo{font-size:1.2rem}
+.g-card p{margin:0 0 var(--s-3)}.g-nota{font-size:14px;line-height:1.6;margin:0}.g-nota a{color:inherit}
+@media(max-width:30rem){.g-card{padding:var(--s-4)}.g-ok{align-items:flex-start}.g-spunta{width:44px;height:44px}.g-spunta svg{width:24px;height:24px}}
+@media(prefers-color-scheme:dark){.pag-testa{background:var(--blu)}}</style></head><body>
+<header class="pag-testa"><div><a href="index.html"><img src="assets/logo-asteonline-bianco.svg?v=b8648b51" alt="ASTEONLINE ITALIA, torna alla home"></a></div></header>
 <main class="pag">
-<h1>Acquista le schede</h1>
+<h1 id="titolo">Acquista le schede</h1>
 <p id="intro">Ogni scheda è l'analisi completa di un'asta: la ricevi per email con la perizia letta e riassunta. Prezzi IVA inclusa.</p>
 <section id="esito" role="status" aria-live="polite" hidden></section>
+<section id="grazie" class="grazie" hidden>
+  <div class="g-card g-ok" role="status">
+    <span class="g-spunta" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <div><h1 id="g-titolo">Pagamento ricevuto, grazie!</h1><p class="muted">Ti abbiamo inviato la conferma per email.</p></div>
+  </div>
+  <div class="g-card">
+    <h2>Riepilogo</h2>
+    <dl class="g-riep">
+      <div id="g-r-pacchetto" hidden><dt>Pacchetto</dt><dd id="g-pacchetto"></dd></div>
+      <div id="g-r-importo" hidden><dt>Importo (IVA inclusa)</dt><dd id="g-importo"></dd></div>
+      <div><dt>Schede disponibili adesso</dt><dd id="g-saldo" class="g-saldo"></dd></div>
+      <div id="g-r-validita"><dt id="g-validita-t">Validità</dt><dd id="g-validita">12 mesi</dd></div>
+    </dl>
+  </div>
+  <div class="g-card">
+    <h2>E adesso?</h2>
+    <p id="g-attesa" hidden>La scheda dell'annuncio che avevi chiesto ti arriva per email entro pochi minuti. Se non la trovi, controlla anche nella cartella Spam.</p>
+    <p id="g-vuoto">Puoi usare subito le tue schede: incolla il link di un annuncio oppure cerca tra le aste in programma.</p>
+    <div class="btn-row" id="g-azioni"><a class="btn btn--primary" href="analisi.html">Analizza un annuncio</a><a class="btn btn--secondary" href="index.html">Cerca un'asta</a></div>
+    <div id="g-portale"></div>
+  </div>
+  <p class="g-nota muted">La fattura ti arriverà per email entro 12 giorni. <span id="g-recesso">Recesso e rimborsi sono spiegati nelle</span> <a href="condizioni-di-vendita.html">condizioni di vendita</a>. Per qualsiasi domanda scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</p>
+</section>
 <form id="f" novalidate>
   <div class="offerte" id="offerte" role="radiogroup" aria-label="Pacchetti"><p class="muted">Carico i prezzi…</p></div>
   <p class="field__error" id="p-prodotto-err" hidden></p>
@@ -69,10 +102,21 @@
   }
 
   // ── ritorno da Stripe ──
-  var codice = q.get('p');
+  var ritorno = null;
+  try {
+    if (q.get('p')) {
+      ritorno = { p: q.get('p'), esito: q.get('esito'), abb: q.get('abbonamento') === '1', t: Date.now() };
+      sessionStorage.setItem('aoi-ritorno', JSON.stringify(ritorno));
+      history.replaceState(null, '', location.pathname);   // nell'indirizzo non resta niente
+    } else {
+      ritorno = JSON.parse(sessionStorage.getItem('aoi-ritorno') || 'null');
+      if (ritorno && Date.now() - ritorno.t > 30 * 60000) { sessionStorage.removeItem('aoi-ritorno'); ritorno = null; }
+    }
+  } catch (e) { ritorno = q.get('p') ? { p: q.get('p'), esito: q.get('esito'), abb: q.get('abbonamento') === '1' } : null; }
+  var codice = ritorno && ritorno.p;
   if (codice && /^[a-f0-9]{32}$/.test(codice)) {
     $('intro').hidden = true;
-    if (q.get('esito') === 'annullato') { esito('Pagamento annullato: non ti è stato addebitato nulla. Puoi riprovare qui sotto.'); }
+    if (ritorno.esito === 'annullato') { try { sessionStorage.removeItem('aoi-ritorno'); } catch (e) {} esito('Pagamento annullato: non ti è stato addebitato nulla. Puoi riprovare qui sotto.'); }
     else { $('f').hidden = true; esito('Sto verificando il pagamento…'); segui(codice, false); }
   }
   function segui(c, vai, giri){
@@ -81,16 +125,45 @@
       if (!x.ok) { esito(x.errore || 'Non riesco a leggere lo stato del pagamento.'); return; }
       if (vai && x.stato === 'in_checkout' && x.url_checkout) { location.href = x.url_checkout; return; }
       if (x.stato === 'pagato') {
-        var abb = q.get('abbonamento') === '1';
-        esito((abb ? 'Abbonamento attivo, grazie.' : 'Pagamento ricevuto, grazie.') + ' Schede disponibili: ' + x.saldo + '. Se avevi una richiesta in attesa, è ripartita: la scheda ti arriva per email. ' +
-              'Ti abbiamo inviato la conferma del pagamento; la fattura ti arriverà per mail entro 12 giorni.', true,
-              abb && x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale) ? portale(x.portale) : []); return; }
+        grazie(x, c); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
       if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a clienti@asteonlineitalia.it.'); $('f').hidden = false; return; }
       if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }
       if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
       setTimeout(function(){ segui(c, vai, giri + 1); }, 2000);
     }).catch(function(){ setTimeout(function(){ segui(c, vai, giri + 1); }, 4000); });
+  }
+
+  // ── pagina di ringraziamento (Daniele, 10/12). Pacchetto e richiesta in attesa li ricorda questa scheda del browser
+  //    (sessionStorage, salvati prima di andare su Stripe): nell'indirizzo c'è solo il codice casuale del pagamento, poi tolto.
+  function grazie(x, c){
+    var acq = null; try { acq = JSON.parse(sessionStorage.getItem('aoi-acquisto') || 'null'); } catch (e) {}
+    if (!acq || acq.codice !== c) acq = null;
+    var abb = !!(ritorno && ritorno.abb);
+    $('titolo').hidden = true; $('intro').hidden = true; $('esito').hidden = true; $('f').hidden = true;
+    if (abb) $('g-titolo').textContent = 'Abbonamento attivo, grazie!';
+    $('g-saldo').textContent = String(x.saldo);
+    var attesa = !!(acq && acq.richiesta);
+    $('g-attesa').hidden = !attesa; $('g-vuoto').hidden = attesa; $('g-azioni').hidden = attesa;
+    if (abb) {
+      $('g-validita-t').textContent = 'Rinnovo'; $('g-validita').textContent = 'ogni mese, disdici quando vuoi';
+      $('g-recesso').textContent = 'L\u2019abbonamento si disdice dal link nella mail di conferma. Le regole sono nelle';
+      if (x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale)) $('g-portale').replaceChildren.apply($('g-portale'), portale(x.portale));
+    }
+    $('grazie').hidden = false;
+    listino.then(function(l){
+      var p = acq && l.prodotti.filter(function(p){ return p.prodotto === acq.prodotto; })[0];
+      if (!p) return;
+      $('g-pacchetto').textContent = p.nome + (p.ricorrente || /\d|singola/i.test(p.nome) ? '' : ' \u00b7 ' + p.schede + ' schede');
+      $('g-importo').textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
+      $('g-r-pacchetto').hidden = false; $('g-r-importo').hidden = false;
+      if (!p.ricorrente) {
+        $('g-validita').textContent = p.mesi_validita + ' mesi';
+        $('g-recesso').textContent = p.schede === 1 ? 'Con la consegna della scheda il diritto di recesso si perde. I dettagli sono nelle'
+          : 'Puoi recedere entro 14 giorni con rimborso completo se hai usato al massimo una scheda, scrivendo a clienti@asteonlineitalia.it. I dettagli sono nelle';
+      }
+    }).catch(function(){});
+    $('g-titolo').setAttribute('tabindex', '-1'); $('g-titolo').focus();
   }
 
   // ── casella del recesso: il testo dipende dal prodotto (parere del legale, 8/12/2026) ──
@@ -107,8 +180,8 @@
   }
 
   // ── listino ──
-  fetch('pagamento.php?listino=1').then(function(r){ return r.json(); }).then(function(x){
-    if (!x.ok) throw new Error(x.errore);
+  var listino = fetch('pagamento.php?listino=1').then(function(r){ return r.json(); }).then(function(x){ if (!x.ok) throw new Error(x.errore); return x; });
+  listino.then(function(x){
     var scelto = q.get('prodotto') || '1';
     $('offerte').replaceChildren.apply($('offerte'), x.prodotti.map(function(p){
       var l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('strong'), d = document.createElement('span');
@@ -151,7 +224,10 @@
     b.disabled = true; $('p-stato').textContent = 'Preparo la pagina di pagamento…';
     fetch('pagamento.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
       if (!x.ok) throw new Error(x.errore || '');
-      try { sessionStorage.removeItem('aoi-attesa'); } catch (er) {}
+      try {
+        sessionStorage.setItem('aoi-acquisto', JSON.stringify({ codice: x.codice, prodotto: prod.value, richiesta: d.has('richiesta') }));
+        sessionStorage.removeItem('aoi-attesa'); sessionStorage.removeItem('aoi-ritorno');
+      } catch (er) {}
       segui(x.codice, true);
     }).catch(function(er){ $('p-stato').textContent = er.message || 'Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto.'; b.disabled = false; });
   });

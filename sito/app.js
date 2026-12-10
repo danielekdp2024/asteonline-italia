@@ -423,7 +423,7 @@
     $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita sul PVP.';
-    $('sc-descr-fonte').textContent = a.descrAi ? 'Descrizione ricavata dalla perizia.' : '';
+    $('sc-descr-fonte').textContent = a.descrAi ? 'Descrizione ricavata dalla perizia.' : a.descr ? 'Descrizione dall\'avviso di vendita.' : '';
     $('sc-off').textContent = euro(a.off);
     $('sc-base').textContent = 'Prezzo base ' + euro(a.base);
     var diff = a.stima && a.off && a.stima > a.off ? Math.round((1 - a.off / a.stima) * 100) : 0;

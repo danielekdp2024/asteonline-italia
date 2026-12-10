@@ -568,36 +568,14 @@
     if (!rge && !$('f-trib').value.trim()) { avviso(f, 'Scrivi il numero RGE (es. 429/2022) oppure l\'ID PVP.'); return; }
     location.hash = hashCerca({ trib: $('f-trib').value.trim(), rge: rge, lotto: $('f-lotto').value.trim() });
   });
+  // «Ho visto un annuncio» (Daniele, 10/12): porta al percorso vero di analisi.html (lettura dell'annuncio dal link, email,
+  // scheda). Niente più ricerca nel browser: l'esito, anche negativo, lo dà il servizio («Questa asta al momento non è disponibile…»).
   $('p-annuncio').addEventListener('submit', function(e){
     e.preventDefault();
-    var f = this, t = $('f-link').value;
+    var f = this, t = $('f-link').value.trim();
     avviso(f, '');
-    carica().then(function(d){
-      var m = t.match(/idAnnuncio=(\d+)/i) || t.match(/\b(\d{7})\b/);
-      if (m && d.aste.some(function(a){ return String(a.id) === m[1]; })) { location.hash = '#asta/' + m[1]; return; }
-      var r = t.match(/\b(\d{1,5})\s*\/\s*(\d{4})\b/), tr = t.match(/tribunale\s+(?:ordinario\s+)?di\s+([A-Za-zÀ-ÿ' ]+?)(?:[,.;\n]|\s{2}|$)/i);
-      if (r) {
-        var p = { rge: r[1] + '/' + r[2], trib: tr ? tr[1].trim() : '' };
-        if (filtra(d.aste, p).length) { location.hash = hashCerca(p); return; }
-      }
-      // senza dati della procedura: comune + prezzo (base o offerta minima, entro il 2%)
-      var prezzi = [];
-      (t.match(/(?:€\s*)?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?(?:\s*(?:€|euro))?|(?:€\s*)\d{4,}|\d{4,}\s*(?:€|euro)/gi) || []).forEach(function(x){
-        var n = parseInt(x.replace(/,\d+/, '').replace(/\D/g, ''), 10); if (n >= 1000) prezzi.push(n);
-      });
-      var luogo = capisci(t, d.aste).zona;
-      if (prezzi.length) {
-        var trovate = d.aste.filter(function(a){
-          if (luogo && norm(a.com) !== luogo && norm(a.prov) !== luogo) return false;
-          return prezzi.some(function(n){ return [a.base, a.off].some(function(v){ return v && Math.abs(v - n) / n <= 0.02; }); });
-        });
-        if (trovate.length === 1) { location.hash = '#asta/' + trovate[0].id; return; }
-        if (trovate.length > 1 && trovate.length <= 20) { location.hash = hashCerca({ ids: trovate.map(function(a){ return a.id; }).join(',') }); return; }
-      }
-      avviso(f, /^\s*https?:\/\/\S+\s*$/.test(t)
-        ? 'Dal solo link non riusciamo a leggere l\'annuncio: i portali immobiliari non lo permettono. Incolla anche il testo dell\'annuncio (comune e prezzo bastano), oppure mandacelo con «Richiedi consulenza» (la prima è sempre gratuita).'
-        : 'Non riconosciamo questo annuncio tra le aste in programma. Controlla che ci siano comune e prezzo, oppure mandacelo con «Richiedi consulenza» e lo verifichiamo noi: la prima consulenza è sempre gratuita.');
-    });
+    if (!/^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(t)) { avviso(f, 'Incolla il link completo dell\'annuncio (deve cominciare con https://).'); $('f-link').focus(); return; }
+    location.href = 'analisi.html?link=' + encodeURIComponent(t);
   });
 
   window.addEventListener('hashchange', vista);

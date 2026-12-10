@@ -113,5 +113,14 @@
       ricevuta(); attendi(3000);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });
   });
+  // arrivo dalla home («Ho visto un annuncio»): link già compilato, si continua dall'email; il link esce dall'indirizzo
+  try {
+    var daHome = new URLSearchParams(location.search).get('link');
+    if (daHome && !$('f').hidden) {
+      $('a-link').value = daHome.slice(0, 500);
+      history.replaceState(null, '', location.pathname);
+      $('a-email').focus();
+    }
+  } catch (e) {}
 })();
 </script></body></html>

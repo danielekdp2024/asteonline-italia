@@ -7,6 +7,9 @@ import { EndpointPvp as EndpointSchema } from "../pvp/discovery.js";
 import type { Anagrafica } from "../normalizza/geografia.js";
 import { slug } from "../normalizza/geografia.js";
 
+/** Sotto questa soglia di richieste al PVP un'esecuzione è un giro breve (prova o --limite), non la raccolta del giorno. */
+export const RICHIESTE_RACCOLTA_VERA = 200;
+
 export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 
 /** Connessione a Supabase/Postgres da DATABASE_URL. */
@@ -414,10 +417,12 @@ export class Repo {
    * partita oggi (ora italiana) dopo le 03:00? Serve perché GitHub può ritardare
    * l'avvio anche di ore: la raccolta deve girare UNA volta al giorno, non a un'ora esatta.
    */
+  /** La raccolta di oggi è già fatta? Conta solo una raccolta vera: un giro breve a mano («--limite 1», ~25 richieste al PVP)
+   *  non basta (10/12: il giro breve delle 09:13 avrebbe fatto uscire subito la raccolta pianificata arrivata in ritardo). */
   async esecuzioneGiaFattaOggi(): Promise<boolean> {
     const r = await this.q<{ n: number }>(
       `select count(*)::int as n from esecuzioni
-       where stato in ('ok', 'in_corso')
+       where (stato = 'in_corso' or (stato = 'ok' and richieste >= ${RICHIESTE_RACCOLTA_VERA}))
          and (inizio at time zone 'Europe/Rome')::date = (now() at time zone 'Europe/Rome')::date
          and (inizio at time zone 'Europe/Rome')::time >= time '03:00'`,
     );

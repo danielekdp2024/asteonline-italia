@@ -188,7 +188,7 @@
       var com = d.c.map(function(c){ return { t: 'comune', nome: c[0], pr: c[1], cap: !!c[2], k: chiaveZ(c[0]) }; });
       var prov = Object.keys(d.p).map(function(s){ return { t: 'provincia', nome: d.p[s][0], pr: s, k: chiaveZ(d.p[s][0]), ks: chiaveZ(sig(s)) }; });
       var reg = {}; Object.keys(d.p).forEach(function(s){ reg[d.p[s][1]] = 1; });
-      return { com: com, prov: prov, perSigla: prov.reduce(function(m, x){ m[x.pr] = x; return m; }, {}),
+      return { trib: (d.t || []).map(function(t){ return { nome: t, k: chiaveZ(t) }; }), com: com, prov: prov, perSigla: prov.reduce(function(m, x){ m[x.pr] = x; return m; }, {}),
                reg: Object.keys(reg).map(function(n){ return { t: 'regione', nome: n, k: chiaveZ(n) }; }) };
     }).catch(function(e){ comuniP = null; throw e; }));
   }
@@ -240,10 +240,13 @@
     inp.setAttribute('aria-invalid', 'true');
     return false;
   }
-  function comboZona(inp, dopoScelta){
+  // cfg (facoltativo): { cerca(q, d) → voci, etichetta(voce), scegli(voce), nome } per usare lo stesso menu su altri campi
+  function comboZona(inp, dopoScelta, cfg){
+    cfg = cfg || {};
+    var cercaV = cfg.cerca || cercaZona, etichettaV = cfg.etichetta || etichetta;
     var lista = document.createElement('ul'), voci = [], attiva = -1, n = inp.id;
     lista.className = 'zona-lista'; lista.id = n + '-lista'; lista.setAttribute('role', 'listbox'); lista.hidden = true;
-    lista.setAttribute('aria-label', 'Comuni e province');
+    lista.setAttribute('aria-label', cfg.nome || 'Comuni e province');
     inp.insertAdjacentElement('afterend', lista);
     inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
     inp.setAttribute('aria-controls', lista.id); inp.setAttribute('autocomplete', 'off');
@@ -257,6 +260,7 @@
     }
     function scegli(i){
       var x = voci[i]; if (!x) return;
+      if (cfg.scegli) { cfg.scegli(x); chiudi(); if (dopoScelta) dopoScelta(); return; }
       var p = { zona: x.nome, pr: x.t === 'regione' ? '' : x.pr, ambito: x.t };
       zonaImposta(inp, p); inp.removeAttribute('aria-invalid'); chiudi();
       if (dopoScelta) dopoScelta();
@@ -265,8 +269,8 @@
       var q = inp.value;
       caricaComuni().then(function(d){
         if (inp.value !== q) return;
-        voci = cercaZona(q, d);
-        lista.innerHTML = voci.map(function(x, i){ return '<li role="option" id="' + n + '-v' + i + '" aria-selected="false">' + esc(etichetta(x)) + '</li>'; }).join('');
+        voci = cercaV(q, d);
+        lista.innerHTML = voci.map(function(x, i){ return '<li role="option" id="' + n + '-v' + i + '" aria-selected="false">' + esc(etichettaV(x)) + '</li>'; }).join('');
         if (!voci.length) { chiudi(); return; }
         lista.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px'; // sotto il campo (la .campo è il riferimento)
         lista.hidden = false; inp.setAttribute('aria-expanded', 'true'); evidenzia(-1);
@@ -346,6 +350,16 @@
   });
   $('ris-filtri').addEventListener('submit', function(e){ e.preventDefault(); $('ris-filtri').dispatchEvent(new Event('change')); });
   comboZona($('f-zona'));
+  // «Conosco la procedura»: tribunali dall'elenco (vit → Viterbo); il testo libero resta valido (filtro per inizio del nome)
+  comboZona($('f-trib'), null, { nome: 'Tribunali',
+    cerca: function(q, d){
+      var k = chiaveZ(q); if (k.length < 2) return [];
+      var a = d.trib.filter(function(t){ return t.k.indexOf(k) === 0; }), b = d.trib.filter(function(t){ return t.k.indexOf(k) > 0; });
+      a.sort(function(x, y){ return x.k.length - y.k.length; }); // prima «Viterbo», poi «… ex Tribunale di …»
+      return a.concat(b).slice(0, MAX_VOCI);
+    },
+    etichetta: function(t){ return t.nome; },
+    scegli: function(t){ $('f-trib').value = t.nome; } });
   comboZona($('r-zona'), function(){ $('ris-filtri').dispatchEvent(new Event('change')); }); // nei risultati la scelta si applica subito
 
   var astaCorrente = null;
@@ -522,8 +536,7 @@
     t.addEventListener('click', function(){
       tabs.forEach(function(x){
         var on = x === t;
-        x.setAttribute('aria-selected', on ? 'true' : 'false');
-        x.tabIndex = on ? 0 : -1;
+        x.setAttribute('aria-selected', on ? 'true' : 'false'); // tutte raggiungibili con Tab; Invio e Spazio le scelgono (sono pulsanti)
         $(x.getAttribute('aria-controls')).hidden = !on;
       });
     });

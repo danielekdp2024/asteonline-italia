@@ -183,6 +183,8 @@
     $('vista-home').hidden = quale !== 'home';
     $('vista-risultati').hidden = quale !== 'risultati';
     $('vista-scheda').hidden = quale !== 'scheda';
+    // nella scheda dell'asta la consulenza si chiede solo dal pulsante sotto le foto e dal modulo (Daniele, 10/12)
+    document.body.classList.toggle('in-scheda', quale === 'scheda');
   }
 
   var PAGINA = 24, mostrate = PAGINA, ultimi = [];
@@ -285,7 +287,6 @@
     $('sc-descr-pvp').hidden = !(a.descrAi && a.descr);
     $('sc-descr-pvp').textContent = a.descrAi && a.descr ? 'Dall\'avviso di vendita sul PVP: ' + a.descr : '';
     $('sc-descr-fonte').textContent = a.descrAi ? 'Descrizione ricavata dalla perizia.' : '';
-    $('sc-pvp').href = a.pvp;
     $('sc-off').textContent = euro(a.off);
     $('sc-base').textContent = 'Prezzo base ' + euro(a.base);
     var diff = a.stima && a.off && a.stima > a.off ? Math.round((1 - a.off / a.stima) * 100) : 0;
@@ -310,6 +311,14 @@
     $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
     $('btn-consulenza-home').hidden = home;
   }
+
+  // pulsante della scheda: porta al modulo senza cambiare l'indirizzo, così l'asta resta nel link (e al ricaricare)
+  $('sc-vai-modulo').addEventListener('click', function(e){
+    e.preventDefault();
+    var f = $('consulenza'), ridotto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    f.scrollIntoView({ behavior: ridotto ? 'auto' : 'smooth', block: 'start' });
+    $('c-nome').focus({ preventScroll: true });
+  });
 
   function vista(){
     var h = decodeURIComponent(location.hash.replace(/^#/, ''));

@@ -152,33 +152,15 @@
     return p;
   }
 
-  // capoluoghi di provincia (Daniele, 10/12): «Viterbo (comune)» o «Viterbo (provincia)». Un comune è capoluogo se il nome
-  // della sua provincia comincia col suo nome (Viterbo, Pesaro e Urbino, Forlì-Cesena, Monza e della Brianza…) o è un'eccezione.
-  var CAPOLUOGO_ECCEZIONI = { verbania: 'verbano-cusio-ossola', carbonia: 'sud sardegna', andria: 'barletta-andria-trani', trani: 'barletta-andria-trani', cesena: 'forli-cesena', urbino: 'pesaro e urbino', iglesias: 'sud sardegna' };
-  var capCache = {};
-  function capoluogo(zona, aste){
-    var z = norm(zona); if (!z) return null;
-    if (z in capCache) return capCache[z];
-    var a = aste.find(function(x){ return norm(x.com) === z && x.prov; }), r = null;
-    if (a) { var pv = norm(a.prov); if (pv.indexOf(z) === 0 || CAPOLUOGO_ECCEZIONI[z] === pv) r = { com: a.com, prov: a.prov }; }
-    return (capCache[z] = r);
-  }
-  // mostra la tendina comune / provincia accanto al campo zona, solo per i capoluoghi
-  function tendinaAmbito(sel, zona, aste, scelto){
-    var c = capoluogo(zona, aste);
-    sel.hidden = !c;
-    if (!c) { sel.innerHTML = ''; return; }
-    sel.innerHTML = '<option value="comune">' + esc(c.com) + ' (comune)</option><option value="provincia">' + esc(c.com) + ' (provincia)</option>';
-    sel.value = scelto === 'provincia' ? 'provincia' : 'comune';
-  }
-
   function filtra(aste, p){
     var z = norm(p.zona), kw = p.kw ? p.kw.split(',') : [];
-    var cap = z && (p.ambito === 'comune' || p.ambito === 'provincia') ? capoluogo(p.zona, aste) : null;
-    var pvCap = cap && p.ambito === 'provincia' ? norm(cap.prov) : null;
+    // zona scelta dall'elenco dei comuni: comune esatto (con la sigla, per gli omonimi), tutta la provincia o la regione
+    var amb = p.ambito === 'comune' && p.pr ? 'comune' : p.ambito === 'provincia' && p.pr ? 'provincia' : p.ambito === 'regione' ? 'regione' : '';
     var rge = p.rge ? p.rge.replace(/\s/g, '') : '', trib = norm(p.trib), lotto = norm(p.lotto), ids = p.ids ? p.ids.split(',') : null;
     return aste.filter(function(a){
-      if (cap) { if (pvCap ? norm(a.prov) !== pvCap : norm(a.com) !== z) return false; }
+      if (amb === 'comune') { if (a.pr !== p.pr || norm(a.com) !== z) return false; }
+      else if (amb === 'provincia') { if (a.pr !== p.pr) return false; }
+      else if (amb === 'regione') { if (norm(a.reg) !== z) return false; }
       else if (z && !(norm(a.com) === z || norm(a.prov) === z || norm(a.reg) === z || (a.pr && a.pr.toLowerCase() === z) || norm(a.com).indexOf(z) === 0)) return false;
       if (p.tipo && a.cat !== p.tipo) return false;
       if (p.max && !(a.off && a.off <= +p.max)) return false;
@@ -191,6 +173,117 @@
       if (lotto && norm(a.lotto).replace(/^lotto\s*/, '') !== lotto.replace(/^lotto\s*/, '')) return false;
       return true;
     });
+  }
+
+  // ───────────── campo Zona: completamento automatico dai comuni italiani (Daniele, 10/12) ─────────────
+  // assets/comuni.json (anagrafica ISTAT del PVP): { p: { VT: [provincia, regione] }, c: [[comune, sigla, capoluogo]] }.
+  // Dalla 2ª lettera un menu con al massimo 8 voci; per un capoluogo due voci: «Viterbo — solo il comune» e
+  // «Provincia di Viterbo — tutti i comuni». Si può scrivere anche «provincia di …» o la sigla («VT»). Il filtro si applica
+  // solo dopo una scelta dal menu: testo non riconosciuto → «Scegli un comune dall'elenco».
+  var MAX_VOCI = 8, comuniP = null;
+  function chiaveZ(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+  function sig(pr){ return pr === '-' ? 'SU' : pr; } // il PVP scrive «-» per il Sud Sardegna
+  function caricaComuni(){
+    return comuniP || (comuniP = fetch('assets/comuni.json').then(function(r){ if (!r.ok) throw new Error('comuni'); return r.json(); }).then(function(d){
+      var com = d.c.map(function(c){ return { t: 'comune', nome: c[0], pr: c[1], cap: !!c[2], k: chiaveZ(c[0]) }; });
+      var prov = Object.keys(d.p).map(function(s){ return { t: 'provincia', nome: d.p[s][0], pr: s, k: chiaveZ(d.p[s][0]), ks: chiaveZ(sig(s)) }; });
+      var reg = {}; Object.keys(d.p).forEach(function(s){ reg[d.p[s][1]] = 1; });
+      return { com: com, prov: prov, perSigla: prov.reduce(function(m, x){ m[x.pr] = x; return m; }, {}),
+               reg: Object.keys(reg).map(function(n){ return { t: 'regione', nome: n, k: chiaveZ(n) }; }) };
+    }).catch(function(e){ comuniP = null; throw e; }));
+  }
+  function cercaZona(q, d){
+    var k = chiaveZ(q), soloProv = false;
+    if (k.indexOf('provinciadi') === 0) { k = k.slice(11); soloProv = true; }
+    else if (k.indexOf('provincia') === 0 && k.length <= 9) { k = ''; soloProv = true; }
+    if (k.length < 2 && !(soloProv && k.length)) return [];
+    var out = [], visti = {};
+    function metti(x){ var id = x.t + '|' + (x.pr || '') + '|' + x.nome; if (!visti[id] && out.length < MAX_VOCI) { visti[id] = 1; out.push(x); } }
+    // sigla in maiuscolo («VT»): la provincia per prima; in minuscolo («vi») solo se c'è posto
+    var perSigla = !soloProv && k.length === 2 ? d.prov.filter(function(p){ return p.ks === k; }) : [];
+    if (/^[A-Z]{2}$/.test(String(q).trim())) perSigla.forEach(metti);
+    var provInizio = d.prov.filter(function(p){ return p.k.indexOf(k) === 0; });
+    if (soloProv) { provInizio.forEach(metti); return out; }
+    var inizio = [], dentro = [];
+    d.com.forEach(function(c){ var i = c.k.indexOf(k); if (i === 0) inizio.push(c); else if (i > 0) dentro.push(c); });
+    var ord = function(a, b){ return (b.cap - a.cap) || (a.k.length - b.k.length) || a.nome.localeCompare(b.nome, 'it'); };
+    inizio.sort(ord); dentro.sort(ord);
+    var conProv = function(c){ metti(c); if (c.cap) metti(d.perSigla[c.pr]); }; // capoluogo: subito dopo, la sua provincia
+    inizio.forEach(conProv);
+    provInizio.forEach(metti);
+    d.reg.forEach(function(r){ if (r.k.indexOf(k) === 0) metti(r); });
+    dentro.forEach(conProv);
+    perSigla.forEach(metti);
+    return out;
+  }
+  function etichetta(x){
+    if (x.t === 'provincia') return 'Provincia di ' + x.nome + ' — tutti i comuni';
+    if (x.t === 'regione') return x.nome + ' — tutta la regione';
+    return x.cap ? x.nome + ' — solo il comune' : x.nome + ' (' + sig(x.pr) + ')';
+  }
+  function zonaTesto(p){ // testo nel campo dopo la scelta (e nel riepilogo dei criteri)
+    if (p.ambito === 'provincia') return 'Provincia di ' + p.zona;
+    if (p.ambito === 'comune' && p.pr) return p.zona + ' (' + sig(p.pr) + ')';
+    return (p.zona || '').replace(/(^|[\s'’-])(\S)/g, function(m, a, b){ return a + b.toUpperCase(); }); // zona da testo libero («roma» → «Roma»)
+  }
+  function zonaImposta(inp, p){
+    inp.value = p.zona ? zonaTesto(p) : '';
+    inp._scelta = p.zona ? { zona: p.zona, pr: p.pr || '', ambito: p.ambito || '', testo: inp.value } : null;
+    var e = $(inp.id + '-err'); if (e) e.hidden = true;
+  }
+  // false = testo scritto ma non scelto dall'elenco (mostra il messaggio); {} = nessuna zona
+  function zonaLeggi(inp){
+    var v = inp.value.trim(), e = $(inp.id + '-err');
+    if (!v) { inp._scelta = null; return {}; }
+    if (inp._scelta && inp._scelta.testo === v) { if (e) e.hidden = true; return { zona: inp._scelta.zona, pr: inp._scelta.pr, ambito: inp._scelta.ambito }; }
+    if (e) { e.textContent = 'Scegli un comune dall\'elenco'; e.hidden = false; }
+    inp.setAttribute('aria-invalid', 'true');
+    return false;
+  }
+  function comboZona(inp, dopoScelta){
+    var lista = document.createElement('ul'), voci = [], attiva = -1, n = inp.id;
+    lista.className = 'zona-lista'; lista.id = n + '-lista'; lista.setAttribute('role', 'listbox'); lista.hidden = true;
+    lista.setAttribute('aria-label', 'Comuni e province');
+    inp.insertAdjacentElement('afterend', lista);
+    inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
+    inp.setAttribute('aria-controls', lista.id); inp.setAttribute('autocomplete', 'off');
+    var err = $(n + '-err'); if (err) inp.setAttribute('aria-describedby', err.id);
+    function chiudi(){ lista.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); attiva = -1; }
+    function evidenzia(i){
+      attiva = i;
+      [].forEach.call(lista.children, function(li, j){ li.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      if (i >= 0) { inp.setAttribute('aria-activedescendant', n + '-v' + i); lista.children[i].scrollIntoView({ block: 'nearest' }); }
+      else inp.removeAttribute('aria-activedescendant');
+    }
+    function scegli(i){
+      var x = voci[i]; if (!x) return;
+      var p = { zona: x.nome, pr: x.t === 'regione' ? '' : x.pr, ambito: x.t };
+      zonaImposta(inp, p); inp.removeAttribute('aria-invalid'); chiudi();
+      if (dopoScelta) dopoScelta();
+    }
+    function disegna(){
+      var q = inp.value;
+      caricaComuni().then(function(d){
+        if (inp.value !== q) return;
+        voci = cercaZona(q, d);
+        lista.innerHTML = voci.map(function(x, i){ return '<li role="option" id="' + n + '-v' + i + '" aria-selected="false">' + esc(etichetta(x)) + '</li>'; }).join('');
+        if (!voci.length) { chiudi(); return; }
+        lista.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px'; // sotto il campo (la .campo è il riferimento)
+        lista.hidden = false; inp.setAttribute('aria-expanded', 'true'); evidenzia(-1);
+      }).catch(function(){ chiudi(); });
+    }
+    inp.addEventListener('input', function(){ inp._scelta = null; inp.removeAttribute('aria-invalid'); if (err) err.hidden = true; disegna(); });
+    inp.addEventListener('focus', function(){ caricaComuni().catch(function(){}); });
+    inp.addEventListener('keydown', function(e){
+      var aperta = !lista.hidden && voci.length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!aperta) { disegna(); return; } evidenzia((attiva + 1) % voci.length); }
+      else if (e.key === 'ArrowUp' && aperta) { e.preventDefault(); evidenzia(attiva <= 0 ? voci.length - 1 : attiva - 1); }
+      else if (e.key === 'Enter' && aperta) { e.preventDefault(); e.stopPropagation(); scegli(attiva >= 0 ? attiva : 0); }
+      else if (e.key === 'Escape' && !lista.hidden) { e.preventDefault(); e.stopPropagation(); chiudi(); }
+    });
+    lista.addEventListener('mousedown', function(e){ e.preventDefault(); }); // il campo non perde il fuoco
+    lista.addEventListener('click', function(e){ var li = e.target.closest('li'); if (li) scegli([].indexOf.call(lista.children, li)); });
+    inp.addEventListener('blur', function(){ setTimeout(chiudi, 120); });
   }
 
   // ───────────── viste ─────────────
@@ -215,11 +308,10 @@
     mostra('risultati');
     carica().then(function(d){
       if (p.q) { var c = capisci(p.q, d.aste); p = { q: p.q, ord: p.ord }; Object.keys(c).forEach(function(k){ p[k] = c[k]; }); }
-      if (p.zona && !p.ambito && capoluogo(p.zona, d.aste)) p.ambito = /provincia/i.test(p.q || '') ? 'provincia' : 'comune';
-      $('r-zona').value = p.zona || ''; $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
-      tendinaAmbito($('r-ambito'), p.zona, d.aste, p.ambito);
+      zonaImposta($('r-zona'), p);
+      $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
       $('r-camere').value = p.camere || ''; $('r-ord').value = p.ord || 'data';
-      var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); }) + (p.ambito === 'provincia' ? ' (provincia)' : p.ambito === 'comune' ? ' (comune)' : '') : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
+      var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? (p.ambito ? zonaTesto(p) : p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); })) : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
         p.camere ? 'almeno ' + p.camere + (p.camere == 1 ? ' camera' : ' camere') : '', p.libero ? 'libero' : '', p.kw ? 'con ' + p.kw.replace(/,/g, ', ') : '',
         p.ids ? 'aste con comune e prezzo dell\'annuncio' : '', p.trib ? 'Tribunale di ' + p.trib : '', p.rge ? 'RGE ' + p.rge : '', p.lotto ? 'lotto ' + p.lotto : ''].filter(Boolean);
       var boxParole = $('ris-parole');
@@ -244,13 +336,17 @@
   $('ris-altre').addEventListener('click', function(){ mostrate += PAGINA; disegnaRisultati(); });
   $('ris-filtri').addEventListener('change', function(){
     var p = parametri(location.hash);
-    var zonaPrima = p.zona;
-    p.zona = $('r-zona').value.trim(); p.tipo = $('r-tipo').value;
-    if (!$('r-ambito').hidden && p.zona === zonaPrima) p.ambito = $('r-ambito').value; else delete p.ambito; // zona nuova: la tendina si riprepara p.max = $('r-max').value; p.camere = $('r-camere').value; p.ord = $('r-ord').value;
+    var zs = zonaLeggi($('r-zona'));
+    if (zs === false) return; // testo non scelto dall'elenco: resta il messaggio, i risultati non cambiano
+    delete p.zona; delete p.pr; delete p.ambito;
+    Object.keys(zs).forEach(function(k){ if (zs[k]) p[k] = zs[k]; });
+    p.tipo = $('r-tipo').value; p.max = $('r-max').value; p.camere = $('r-camere').value; p.ord = $('r-ord').value;
     delete p.q;
     location.hash = hashCerca(p);
   });
   $('ris-filtri').addEventListener('submit', function(e){ e.preventDefault(); $('ris-filtri').dispatchEvent(new Event('change')); });
+  comboZona($('f-zona'));
+  comboZona($('r-zona'), function(){ $('ris-filtri').dispatchEvent(new Event('change')); }); // nei risultati la scelta si applica subito
 
   var astaCorrente = null;
   function scheda(id, alModulo){
@@ -269,7 +365,7 @@
   function disegnaScheda(a, d){
     astaCorrente = a;
     document.title = a.tip + ' a ' + (a.com || '') + ' · AsteOnline Italia';
-    $('sc-zona').href = hashCerca({ zona: a.com || a.prov }); $('sc-zona').textContent = 'Aste a ' + (a.com || a.prov);
+    $('sc-zona').href = a.com && a.pr ? hashCerca({ zona: a.com, pr: a.pr, ambito: 'comune' }) : hashCerca({ zona: a.com || a.prov }); $('sc-zona').textContent = 'Aste a ' + (a.com || a.prov);
     $('sc-n').textContent = 'Asta n. ' + a.id;
     $('sc-etichette').innerHTML = (a.fl === 'nuova' ? '<span class="et rosso">Nuova</span>' : a.fl === 'scadenza' ? '<span class="et rosso">In scadenza</span>' : '') + '<span class="et">' + esc(CAT[a.cat] || 'Immobile') + '</span>' + (a.mod ? '<span class="et">' + esc(a.mod) + '</span>' : '');
     $('h-scheda').textContent = a.tip + ' a ' + (a.com || '') + (a.pr ? ' (' + a.pr + ')' : '');
@@ -441,13 +537,9 @@
   $('p-cerco').addEventListener('submit', function(e){
     e.preventDefault();
     var b = $('f-budget').value.replace(/\D/g, '');
-    location.hash = hashCerca({ zona: $('f-zona').value.trim(), ambito: $('f-ambito').hidden ? '' : $('f-ambito').value, tipo: TIPI[$('f-tipo').value] || '', max: b, q: $('ai-q').value.trim() });
-  });
-  // home: la tendina comune / provincia compare appena la zona scritta è un capoluogo
-  var tAmbito = null;
-  $('f-zona').addEventListener('input', function(){
-    clearTimeout(tAmbito);
-    tAmbito = setTimeout(function(){ carica().then(function(d){ tendinaAmbito($('f-ambito'), $('f-zona').value, d.aste, $('f-ambito').value); }); }, 250);
+    var zs = zonaLeggi($('f-zona'));
+    if (zs === false) { $('f-zona').focus(); return; }
+    location.hash = hashCerca({ zona: zs.zona, pr: zs.pr, ambito: zs.ambito, tipo: TIPI[$('f-tipo').value] || '', max: b, q: $('ai-q').value.trim() });
   });
   $('p-procedura').addEventListener('submit', function(e){
     e.preventDefault();

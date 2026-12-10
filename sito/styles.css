@@ -450,3 +450,5 @@ html.lb-aperta{overflow:hidden}
 .lb__succ{right:12px;top:50%;transform:translateY(-50%)}
 .lb__conta{position:absolute;bottom:14px;left:0;right:0;margin:0;text-align:center;color:#fff;font:500 15px var(--f-body);font-variant-numeric:tabular-nums}
 @media (max-width:639px){ .lb__foto{padding:60px 8px} .lb__prec,.lb__succ{top:auto;bottom:6px;transform:none} }
+/* tendina comune / provincia sotto il campo zona, per i capoluoghi (10/12) */
+.campo .ambito{margin-top:6px}

@@ -152,11 +152,34 @@
     return p;
   }
 
+  // capoluoghi di provincia (Daniele, 10/12): «Viterbo (comune)» o «Viterbo (provincia)». Un comune è capoluogo se il nome
+  // della sua provincia comincia col suo nome (Viterbo, Pesaro e Urbino, Forlì-Cesena, Monza e della Brianza…) o è un'eccezione.
+  var CAPOLUOGO_ECCEZIONI = { verbania: 'verbano-cusio-ossola', carbonia: 'sud sardegna', andria: 'barletta-andria-trani', trani: 'barletta-andria-trani', cesena: 'forli-cesena', urbino: 'pesaro e urbino', iglesias: 'sud sardegna' };
+  var capCache = {};
+  function capoluogo(zona, aste){
+    var z = norm(zona); if (!z) return null;
+    if (z in capCache) return capCache[z];
+    var a = aste.find(function(x){ return norm(x.com) === z && x.prov; }), r = null;
+    if (a) { var pv = norm(a.prov); if (pv.indexOf(z) === 0 || CAPOLUOGO_ECCEZIONI[z] === pv) r = { com: a.com, prov: a.prov }; }
+    return (capCache[z] = r);
+  }
+  // mostra la tendina comune / provincia accanto al campo zona, solo per i capoluoghi
+  function tendinaAmbito(sel, zona, aste, scelto){
+    var c = capoluogo(zona, aste);
+    sel.hidden = !c;
+    if (!c) { sel.innerHTML = ''; return; }
+    sel.innerHTML = '<option value="comune">' + esc(c.com) + ' (comune)</option><option value="provincia">' + esc(c.com) + ' (provincia)</option>';
+    sel.value = scelto === 'provincia' ? 'provincia' : 'comune';
+  }
+
   function filtra(aste, p){
     var z = norm(p.zona), kw = p.kw ? p.kw.split(',') : [];
+    var cap = z && (p.ambito === 'comune' || p.ambito === 'provincia') ? capoluogo(p.zona, aste) : null;
+    var pvCap = cap && p.ambito === 'provincia' ? norm(cap.prov) : null;
     var rge = p.rge ? p.rge.replace(/\s/g, '') : '', trib = norm(p.trib), lotto = norm(p.lotto), ids = p.ids ? p.ids.split(',') : null;
     return aste.filter(function(a){
-      if (z && !(norm(a.com) === z || norm(a.prov) === z || norm(a.reg) === z || (a.pr && a.pr.toLowerCase() === z) || norm(a.com).indexOf(z) === 0)) return false;
+      if (cap) { if (pvCap ? norm(a.prov) !== pvCap : norm(a.com) !== z) return false; }
+      else if (z && !(norm(a.com) === z || norm(a.prov) === z || norm(a.reg) === z || (a.pr && a.pr.toLowerCase() === z) || norm(a.com).indexOf(z) === 0)) return false;
       if (p.tipo && a.cat !== p.tipo) return false;
       if (p.max && !(a.off && a.off <= +p.max)) return false;
       if (p.camere && !(a.cam >= +p.camere)) return false;
@@ -192,9 +215,11 @@
     mostra('risultati');
     carica().then(function(d){
       if (p.q) { var c = capisci(p.q, d.aste); p = { q: p.q, ord: p.ord }; Object.keys(c).forEach(function(k){ p[k] = c[k]; }); }
+      if (p.zona && !p.ambito && capoluogo(p.zona, d.aste)) p.ambito = /provincia/i.test(p.q || '') ? 'provincia' : 'comune';
       $('r-zona').value = p.zona || ''; $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
+      tendinaAmbito($('r-ambito'), p.zona, d.aste, p.ambito);
       $('r-camere').value = p.camere || ''; $('r-ord').value = p.ord || 'data';
-      var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); }) : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
+      var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); }) + (p.ambito === 'provincia' ? ' (provincia)' : p.ambito === 'comune' ? ' (comune)' : '') : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
         p.camere ? 'almeno ' + p.camere + (p.camere == 1 ? ' camera' : ' camere') : '', p.libero ? 'libero' : '', p.kw ? 'con ' + p.kw.replace(/,/g, ', ') : '',
         p.ids ? 'aste con comune e prezzo dell\'annuncio' : '', p.trib ? 'Tribunale di ' + p.trib : '', p.rge ? 'RGE ' + p.rge : '', p.lotto ? 'lotto ' + p.lotto : ''].filter(Boolean);
       var boxParole = $('ris-parole');
@@ -219,7 +244,9 @@
   $('ris-altre').addEventListener('click', function(){ mostrate += PAGINA; disegnaRisultati(); });
   $('ris-filtri').addEventListener('change', function(){
     var p = parametri(location.hash);
-    p.zona = $('r-zona').value.trim(); p.tipo = $('r-tipo').value; p.max = $('r-max').value; p.camere = $('r-camere').value; p.ord = $('r-ord').value;
+    var zonaPrima = p.zona;
+    p.zona = $('r-zona').value.trim(); p.tipo = $('r-tipo').value;
+    if (!$('r-ambito').hidden && p.zona === zonaPrima) p.ambito = $('r-ambito').value; else delete p.ambito; // zona nuova: la tendina si riprepara p.max = $('r-max').value; p.camere = $('r-camere').value; p.ord = $('r-ord').value;
     delete p.q;
     location.hash = hashCerca(p);
   });
@@ -414,7 +441,13 @@
   $('p-cerco').addEventListener('submit', function(e){
     e.preventDefault();
     var b = $('f-budget').value.replace(/\D/g, '');
-    location.hash = hashCerca({ zona: $('f-zona').value.trim(), tipo: TIPI[$('f-tipo').value] || '', max: b, q: $('ai-q').value.trim() });
+    location.hash = hashCerca({ zona: $('f-zona').value.trim(), ambito: $('f-ambito').hidden ? '' : $('f-ambito').value, tipo: TIPI[$('f-tipo').value] || '', max: b, q: $('ai-q').value.trim() });
+  });
+  // home: la tendina comune / provincia compare appena la zona scritta è un capoluogo
+  var tAmbito = null;
+  $('f-zona').addEventListener('input', function(){
+    clearTimeout(tAmbito);
+    tAmbito = setTimeout(function(){ carica().then(function(d){ tendinaAmbito($('f-ambito'), $('f-zona').value, d.aste, $('f-ambito').value); }); }, 250);
   });
   $('p-procedura').addEventListener('submit', function(e){
     e.preventDefault();

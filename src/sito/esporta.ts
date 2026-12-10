@@ -20,7 +20,7 @@ import sharp from "sharp";
 import { connettiPostgres } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
+import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
 import { Pubblicazione } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -168,7 +168,7 @@ async function main() {
 
     const scheda = {
       ...breve,
-      descr: r.descrizione?.trim() ?? null,
+      descr: senzaNomi(r.descrizione?.trim()), // nomi e recapiti di periti, delegati, custodi: via (10/12)
       rialzo: num(r.rialzo_minimo),
       mod: modalita(r.modalita_vendita),
       tipoVendita: r.tipo_vendita,
@@ -185,7 +185,7 @@ async function main() {
       unita: r.unita,
       risc: r.riscaldamento,
       pianiEd: r.piani_edificio,
-      descrAi: r.descrizione_ai,
+      descrAi: senzaNomi(r.descrizione_ai),
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
       perEst: r.esito === "ok" && !!r.perizia_esterna, // perizia presa da un sito di pubblicità (non dal PVP)
       noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)

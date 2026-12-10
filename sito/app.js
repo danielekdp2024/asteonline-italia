@@ -250,8 +250,9 @@
     // galleria
     var g = '';
     if (a.foto) {
-      for (var i = 1; i <= Math.min(a.foto, 4); i++) g += '<a class="' + (i === 1 ? 'grande' : '') + '" href="dati/foto/' + a.id + '/' + i + '.webp" target="_blank" rel="noopener">' + CASA + '<img src="dati/foto/' + a.id + '/' + i + '.webp" alt="Foto ' + i + ' dell\'immobile" loading="' + (i === 1 ? 'eager' : 'lazy') + '" onerror="this.remove()"></a>';
-      if (a.foto > 4) g += '<a class="tutte" href="dati/foto/' + a.id + '/5.webp" target="_blank" rel="noopener">Altre foto (' + (a.foto - 4) + ')</a>';
+      // le foto si aprono nella galleria dentro la pagina (data-foto = numero della foto); il link resta per chi non ha JavaScript
+      for (var i = 1; i <= Math.min(a.foto, 4); i++) g += '<a class="' + (i === 1 ? 'grande' : '') + '" href="dati/foto/' + a.id + '/' + i + '.webp" data-foto="' + i + '" aria-label="Apri la foto ' + i + ' di ' + a.foto + '">' + CASA + '<img src="dati/foto/' + a.id + '/' + i + '.webp" alt="" loading="' + (i === 1 ? 'eager' : 'lazy') + '" onerror="this.remove()"></a>';
+      if (a.foto > 4) g += '<a class="tutte" href="dati/foto/' + a.id + '/5.webp" data-foto="5">Altre foto (' + (a.foto - 4) + ')</a>';
     } else g = '<div class="grande">' + CASA + '</div><div class="senza-foto">Foto non pubblicate sul PVP</div>';
     $('sc-galleria').innerHTML = g;
     $('sc-galleria').classList.toggle('galleria--vuota', !a.foto);
@@ -311,6 +312,59 @@
     $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
     $('btn-consulenza-home').hidden = home;
   }
+
+  // ───────────── galleria delle foto (lightbox) ─────────────
+  // Un'asta ha a.foto foto in dati/foto/{id}/{n}.webp. Si apre dal clic su una foto; frecce e tasti ← →, dito su telefono,
+  // contatore «3 di 12», chiusura con X, Esc o clic fuori dalla foto. Il fuoco resta dentro e torna alla foto cliccata.
+  var lb = $('lb'), lbImg = $('lb-img'), lbN = 0, lbI = 1, lbId = '', lbDa = null, lbX = null, lbY = null;
+  function lbUrl(i){ return 'dati/foto/' + lbId + '/' + i + '.webp'; }
+  function lbMostra(i){
+    lbI = (i - 1 + lbN) % lbN + 1;
+    $('lb-manca').hidden = true; lbImg.hidden = false;
+    lbImg.alt = 'Foto ' + lbI + ' di ' + lbN + ' dell\'immobile';
+    lbImg.src = lbUrl(lbI);
+    $('lb-conta').textContent = lbI + ' di ' + lbN;
+    var uno = lbN < 2; $('lb-prec').hidden = uno; $('lb-succ').hidden = uno;
+    if (!uno) { new Image().src = lbUrl(lbI % lbN + 1); new Image().src = lbUrl((lbI - 2 + lbN) % lbN + 1); }
+  }
+  lbImg.addEventListener('error', function(){ lbImg.hidden = true; $('lb-manca').hidden = false; });
+  function lbApri(i, da){
+    var a = astaCorrente; if (!a || !a.foto) return;
+    lbId = a.id; lbN = a.foto; lbDa = da || document.activeElement;
+    lb.hidden = false; document.documentElement.classList.add('lb-aperta');
+    lbMostra(i); $('lb-chiudi').focus();
+  }
+  function lbChiudi(){
+    if (lb.hidden) return;
+    lb.hidden = true; document.documentElement.classList.remove('lb-aperta'); lbImg.removeAttribute('src');
+    if (lbDa && lbDa.focus) lbDa.focus();
+  }
+  $('sc-galleria').addEventListener('click', function(e){
+    var el = e.target.closest('[data-foto]'); if (!el) return;
+    e.preventDefault(); lbApri(+el.getAttribute('data-foto'), el);
+  });
+  $('lb-chiudi').addEventListener('click', lbChiudi);
+  $('lb-prec').addEventListener('click', function(){ lbMostra(lbI - 1); });
+  $('lb-succ').addEventListener('click', function(){ lbMostra(lbI + 1); });
+  lb.addEventListener('click', function(e){ if (e.target === lb || e.target === $('lb-foto')) lbChiudi(); }); // clic fuori dalla foto
+  document.addEventListener('keydown', function(e){
+    if (lb.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); lbChiudi(); }
+    else if (e.key === 'ArrowLeft' && lbN > 1) { e.preventDefault(); lbMostra(lbI - 1); }
+    else if (e.key === 'ArrowRight' && lbN > 1) { e.preventDefault(); lbMostra(lbI + 1); }
+    else if (e.key === 'Tab') { // il fuoco gira solo tra i pulsanti della galleria
+      var b = [$('lb-chiudi'), $('lb-prec'), $('lb-succ')].filter(function(x){ return !x.hidden; });
+      var k = b.indexOf(document.activeElement);
+      e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus();
+    }
+  });
+  lb.addEventListener('touchstart', function(e){ if (e.touches.length === 1) { lbX = e.touches[0].clientX; lbY = e.touches[0].clientY; } }, { passive: true });
+  lb.addEventListener('touchend', function(e){
+    if (lbX == null) return;
+    var dx = e.changedTouches[0].clientX - lbX, dy = e.changedTouches[0].clientY - lbY; lbX = null;
+    if (lbN > 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) lbMostra(lbI + (dx < 0 ? 1 : -1));
+  });
+  window.addEventListener('hashchange', lbChiudi);
 
   // pulsante della scheda: porta al modulo senza cambiare l'indirizzo, così l'asta resta nel link (e al ricaricare)
   $('sc-vai-modulo').addEventListener('click', function(e){

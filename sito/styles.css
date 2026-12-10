@@ -326,6 +326,11 @@ main > section.scheda{padding-top:calc(var(--nav) + var(--s-6));padding-bottom:v
 .principale{grid-column:1 / span 8;min-width:0;display:flex;flex-direction:column;gap:var(--s-5)}
 .laterale{grid-column:9 / span 4;min-width:0;display:flex;flex-direction:column;gap:var(--s-5)}
 @media (max-width:1023px){ .principale,.laterale{grid-column:1 / -1} }
+/* telefono e tablet: prezzo e pulsante subito sotto le foto, il modulo dopo la descrizione (Daniele, 10/12) */
+@media (max-width:1023px){ .laterale{display:contents} .laterale > *{grid-column:1 / -1;min-width:0} .prezzo-box{order:-1} .principale{order:0} .laterale .modulo{order:1} .laterale .aggiornato{order:2} }
+/* nella scheda dell'asta niente altri «Richiedi consulenza»: solo il pulsante sotto le foto e il modulo */
+.in-scheda .nav-cta,.in-scheda .nav-cta-m,.in-scheda .chiusura-consulenza{display:none !important}
+#consulenza{scroll-margin-top:calc(var(--nav, 72px) + 16px)}
 .box{border:1px solid var(--bordi);border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:var(--s-4)}
 .box h2{font-size:22px}
 .box .m{color:var(--muted-card);font-size:var(--t-small)}

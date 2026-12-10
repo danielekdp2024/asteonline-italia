@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css?v=db10d5df">
+<link rel="stylesheet" href="styles.css?v=4a1d8673">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -49,7 +49,7 @@
       <a href="#metodo">Metodo C.A.S.A.</a>
       <a href="#chi">Chi siamo</a>
       <a href="#faq">Domande</a>
-      <a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a>
+      <a class="btn btn--primary nav-cta" href="#consulenza">Richiedi consulenza</a>
     </nav>
     <div class="comandi">
       <a class="btn btn--primary nav-cta-m" href="#consulenza">Richiedi consulenza</a>
@@ -329,32 +329,16 @@
             <p class="m" id="sc-descr-fonte"></p>
             <p class="m" id="sc-descr-pvp" hidden style="line-height:1.6"></p>
           </section>
-          <section class="analisi" data-day="blu" data-night="blu" aria-labelledby="h-analisi">
-            <div class="titolo">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-              <h2 id="h-analisi">Analisi AsteOnline</h2>
-            </div>
-            <div class="sfocati" aria-hidden="true"><div></div><div></div><div></div></div>
-            <ul>
-              <li>Valore di mercato della zona e margine reale sul prezzo d'asta</li>
-              <li>Costo complessivo dell'operazione: imposte, sanatoria, spese condominiali, lavori</li>
-              <li>Criticità della perizia e verifiche da fare prima dell'offerta</li>
-              <li>Strategia di offerta secondo il metodo C.A.S.A.</li>
-            </ul>
-            <p class="m">La prima consulenza è sempre gratuita.</p>
-            <div class="btn-row"><a class="btn btn--primary" href="#consulenza">Richiedi consulenza su questa asta</a></div>
-          </section>
           <section class="box" aria-labelledby="h-doc">
             <h2 id="h-doc">Documenti ufficiali</h2>
-            <p class="m">Avviso di vendita, perizia e ordinanza sono pubblicati sul Portale Vendite Pubbliche del Ministero della Giustizia.</p>
-            <p><a class="link" id="sc-pvp" href="https://pvp.giustizia.it/pvp/" target="_blank" rel="noopener">Apri l'asta sul PVP ↗</a></p>
+            <p class="m">Avviso di vendita, perizia e ordinanza sono pubblicati sul Portale delle Vendite Pubbliche del Ministero della Giustizia.</p>
           </section>
         </div>
         <aside class="laterale" aria-label="Offerta e contatto">
           <div class="box prezzo-box">
             <div><span class="m">Offerta minima</span><br><strong id="sc-off">€ –</strong><br><span class="m" id="sc-base"></span><br><span class="m" id="sc-stima" hidden></span></div>
             <div class="data-box"><div><span class="m">Data vendita</span><br><b id="sc-data"></b></div><div class="giorni"><b id="sc-giorni"></b>giorni</div></div>
-            <a class="btn btn--primary" href="#consulenza">Richiedi consulenza</a>
+            <a class="btn btn--primary" id="sc-vai-modulo" href="#consulenza">Richiedi consulenza</a>
           </div>
           <form class="modulo" id="consulenza" data-day="blu" data-night="blu" novalidate aria-labelledby="h-modulo">
             <h2 id="h-modulo">Richiedi consulenza su questa asta</h2>
@@ -409,7 +393,7 @@
 </footer>
 
 
-<script src="app.js?v=4f5a8db2"></script>
+<script src="app.js?v=6ab326d4"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

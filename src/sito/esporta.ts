@@ -8,6 +8,7 @@
  *   npm run sito:esporta                 → dati + foto in sito/dati
  *   npm run sito:esporta -- --senza-foto → solo i dati
  *   npm run sito:esporta -- --pubblica   → e poi carica su Aruba (FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA)
+ *   npm run sito:esporta -- --pubblica --solo-dati → carica solo dati/ (i file del sito sul server restano come sono)
  *
  * Con --pubblica le foto già presenti sul sito non si rigenerano (elenco in dati/manifest.json sul server):
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
@@ -17,7 +18,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import { connettiPostgres } from "../db/repo.js";
+import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole } from "./dati.js";
@@ -104,7 +105,7 @@ async function main() {
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
             (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
             exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
-                      and (l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)')) ha_perizia,
+                      and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
      from aste a
@@ -215,7 +216,7 @@ async function main() {
       `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove}` : ""}`,
   );
   await conn.chiudi();
-  if (pub) await pub.carica(USCITA, tutte);
+  if (pub) await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));
 }
 
 /** Foto ridotte in webp: solo quelle che mancano (le foto di un annuncio non cambiano). */

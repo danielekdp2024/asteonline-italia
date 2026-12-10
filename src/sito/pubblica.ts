@@ -65,10 +65,14 @@ export class Pubblicazione {
     return new Pubblicazione(ftp, cartella, manifest);
   }
 
-  async carica(dirDati: string, asteVive: number[]) {
+  /**
+   * soloDati: carica solo dati/ (indice, schede, foto) e lascia com'è tutto il resto del server, anche i file del sito
+   * caricati a mano (es. su /prova/ prima dell'unione: Daniele 10/12). Senza, carica anche i FILE_SITO cambiati.
+   */
+  async carica(dirDati: string, asteVive: number[], soloDati = false) {
     const vive = new Set(asteVive);
     const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
-    for (const f of FILE_SITO) {
+    for (const f of soloDati ? [] : FILE_SITO) {
       const p = join(SITO, f);
       if (!existsSync(p)) continue;
       for (const file of await elenca(p)) locali.set(relative(SITO, file).split("\\").join("/"), file);
@@ -116,6 +120,10 @@ export class Pubblicazione {
     let tolti = 0;
     for (const remoto of Object.keys(this.manifest.file)) {
       if (remoto in nuovo.file) continue;
+      if (soloDati && !remoto.startsWith("dati/")) {
+        nuovo.file[remoto] = this.manifest.file[remoto]; // file del sito: non si tocca
+        continue;
+      }
       if (remoto.startsWith("dati/foto/") && vive.has(Number(remoto.split("/")[2]))) {
         nuovo.file[remoto] = this.manifest.file[remoto]; // foto già online di un'asta viva
         continue;

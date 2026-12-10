@@ -41,14 +41,27 @@ export async function connettiPglite(dir?: string): Promise<{ q: Query; chiudi: 
 
 const CHIAVE_FUORI_ZONA = "fuori_zona";
 
-/**
- * Quali allegati sono perizie: tipo PERIZ, ma anche STIMA e gli allegati generici (ALTRO o senza tipo)
- * con "perizia", "stima" o "CTU" nel nome (alcuni tribunali li classificano così).
- */
 /** File davvero scaricato su Drive: esclude NULL e il segnaposto "non-disponibile" (file rimosso o abbandonato). */
 const E_SCARICATO = `(drive_file_id is not null and drive_file_id <> 'non-disponibile')`;
 
-const E_PERIZIA = `(tipo in ('PERIZ', 'STIMA') or (coalesce(tipo, 'ALTRO') = 'ALTRO' and nome_file ~* '(perizi|stima|\\mctu\\M)'))`;
+/**
+ * Nomi di file che sono perizie anche se il PVP le classifica con un altro tipo (es. avviso di vendita: asta 4655417,
+ * «11 RELAZIONE PERITALE in forma riservata.pdf» caricata come AVEND; Daniele 10/12). Valgono per qualsiasi tipo,
+ * purché il nome non sia di un altro documento (avviso, ordinanza, foto, planimetrie…).
+ */
+export const NOME_PERIZIA =
+  "(perizi|perital|stima|\\mctu\\M|c\\.t\\.u|consulenza[ _.-]*tecnica|relazione[ _.-]*tecnica|valutazion|elaborato[ _.-]*perital)";
+export const NOME_NON_PERIZIA =
+  "(avviso|ordinanz|foto|planimetri|decreto|bando|istanza|verbale|elaborato[ _.-]*grafic|catast|visura)";
+
+/**
+ * Quali allegati sono perizie: tipo PERIZ o STIMA; gli allegati generici (ALTRO o senza tipo) con "perizia", "stima"
+ * o "CTU" nel nome (regola storica, invariata); e qualsiasi allegato con un nome da perizia (NOME_PERIZIA) che non sia
+ * di un altro documento (NOME_NON_PERIZIA). Le colonne sono quelle di `allegati`, senza alias.
+ */
+export const E_PERIZIA =
+  `(tipo in ('PERIZ', 'STIMA') or (coalesce(tipo, 'ALTRO') = 'ALTRO' and nome_file ~* '(perizi|stima|\\mctu\\M)')` +
+  ` or (nome_file ~* '${NOME_PERIZIA}' and nome_file !~* '${NOME_NON_PERIZIA}'))`;
 
 export class Repo {
   constructor(private q: Query) {}

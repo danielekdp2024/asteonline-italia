@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css?v=7856cafd">
+<link rel="stylesheet" href="styles.css?v=52a255f7">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -82,10 +82,11 @@
       </div>
 
       <div class="cerca hero__media" data-ui data-enter-media>
-        <div class="tabs" role="tablist" aria-label="Modi di ricerca">
-          <button class="tab" role="tab" id="tab-cerco" aria-selected="true" aria-controls="p-cerco">Cerco un immobile</button>
-          <button class="tab" role="tab" id="tab-annuncio" aria-selected="false" aria-controls="p-annuncio" tabindex="-1">Ho visto un annuncio</button>
-          <button class="tab" role="tab" id="tab-procedura" aria-selected="false" aria-controls="p-procedura" tabindex="-1">Conosco la procedura</button>
+        <p class="tabs-titolo" id="tabs-titolo">Scegli come vuoi cercare:</p>
+        <div class="tabs" role="tablist" aria-labelledby="tabs-titolo">
+          <button class="tab" type="button" role="tab" id="tab-cerco" aria-selected="true" aria-controls="p-cerco">Cerco un immobile</button>
+          <button class="tab" type="button" role="tab" id="tab-annuncio" aria-selected="false" aria-controls="p-annuncio">Ho visto un annuncio</button>
+          <button class="tab" type="button" role="tab" id="tab-procedura" aria-selected="false" aria-controls="p-procedura">Conosco la procedura</button>
         </div>
 
         <form class="pannello" id="p-cerco" role="tabpanel" aria-labelledby="tab-cerco" data-cerca>
@@ -121,7 +122,7 @@
 
         <form class="pannello" id="p-procedura" role="tabpanel" aria-labelledby="tab-procedura" hidden data-cerca>
           <div class="griglia-filtri">
-            <div class="campo"><label for="f-trib">Tribunale</label><input id="f-trib" placeholder="Es. Viterbo"></div>
+            <div class="campo zona"><label for="f-trib">Tribunale</label><input id="f-trib" placeholder="Es. Viterbo"></div>
             <div class="campo"><label for="f-rge">Numero/anno (RGE)</label><input id="f-rge" placeholder="Es. 429/2022"></div>
             <div class="campo"><label for="f-lotto">Lotto (facoltativo)</label><input id="f-lotto" placeholder="Es. 1" inputmode="numeric"></div>
             <div class="campo"><label for="f-idpvp">oppure ID PVP</label><input id="f-idpvp" placeholder="Es. 4600698" inputmode="numeric"></div>
@@ -401,7 +402,7 @@
 </footer>
 
 
-<script src="app.js?v=fe892aab"></script>
+<script src="app.js?v=60802692"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

@@ -34,7 +34,8 @@ const ERRORI = [
   'richiesta_non_trovata' => [400, 'Non troviamo la richiesta da sbloccare con questa email: usa la stessa email della richiesta.'],
   'troppe_richieste' => [429, 'Troppi tentativi: riprova tra un\'ora.'],
   'non_trovato' => [404, 'Pagamento non trovato.'],
-  'codice_non_valido' => [400, 'Il codice promozionale non è valido per questo pacchetto: controllalo o lascia vuoto il campo.'],
+  'codice_non_valido' => [400, 'Il codice promozionale non è valido o è scaduto: controllalo o lascia vuoto il campo.'],
+  'codice_solo_pacchetti' => [400, 'Il codice promozionale vale solo per i pacchetti di schede, non per l\'abbonamento.'],
 ];
 const CAMPI_FATTURA = ['tipo', 'nome', 'cognome', 'codice_fiscale', 'ragione_sociale', 'partita_iva', 'sdi', 'pec',
                        'indirizzo', 'cap', 'comune', 'provincia', 'nazione'];
@@ -81,6 +82,14 @@ if ($metodo === 'GET') {
     if (!is_array($l)) errore(502, 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.');
     rispondi(200, ['ok' => true, 'prodotti' => $l]);
   }
+  // codice omaggio: il modulo chiede se vale, per nascondere i dati di fatturazione (totale 0 €)
+  if (isset($_GET['promo'])) {
+    $promo = is_string($_GET['promo']) ? strtoupper(str_replace(' ', '', $_GET['promo'])) : '';
+    if (!preg_match('/^[A-Z0-9]{3,30}$/', $promo)) rispondi(200, ['ok' => true, 'valido' => false]);
+    $o = rpc($imp, 'omaggio_info', ['p_codice' => $promo]);
+    if (!is_array($o)) errore(502, 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.');
+    rispondi(200, array_intersect_key($o, array_flip(['ok', 'valido', 'codice', 'schede', 'scade_il'])));
+  }
   $codice = isset($_GET['codice']) && is_string($_GET['codice']) ? $_GET['codice'] : '';
   if (!preg_match('/^[a-f0-9]{32}$/', $codice)) errore(400, 'Codice non valido.');
   $r = rpc($imp, 'pagamento_stato', ['p_codice' => $codice]);
@@ -103,8 +112,8 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) errore(400, ERRORI['email_non_va
 $prodotto = campo('prodotto', 30);
 $consenso = campo('consenso_recesso', 5) === '1';   // casella NON preselezionata: deve spuntarla il cliente
 if (!$consenso) errore(400, ERRORI['consenso_recesso_mancante'][1]);
-$grezzo = json_decode(campo('fatturazione', 4000), true);
-if (!is_array($grezzo)) errore(400, ERRORI['tipo_mancante'][1]);
+$grezzo = json_decode(campo('fatturazione', 4000) ?: '{}', true);
+if (!is_array($grezzo)) $grezzo = [];
 $fattura = [];
 foreach (CAMPI_FATTURA as $k) {
   $v = pulisci($grezzo[$k] ?? '', 200);

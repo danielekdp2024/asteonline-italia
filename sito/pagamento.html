@@ -26,6 +26,7 @@
   </div>
   <div class="g-card">
     <h2>Riepilogo</h2>
+    <p id="g-omaggio" hidden></p>
     <dl class="g-riep">
       <div id="g-r-pacchetto" hidden><dt>Pacchetto</dt><dd id="g-pacchetto"></dd></div>
       <div id="g-r-importo" hidden><dt>Importo (IVA inclusa)</dt><dd id="g-importo"></dd></div>
@@ -40,7 +41,7 @@
     <div class="btn-row" id="g-azioni"><a class="btn btn--primary" href="analisi.html">Analizza un annuncio</a><a class="btn btn--secondary" href="index.html">Cerca un'asta</a></div>
     <div id="g-portale"></div>
   </div>
-  <p class="g-nota muted">La fattura ti arriverà per email entro 12 giorni. <span id="g-recesso">Recesso e rimborsi sono spiegati nelle</span> <a href="condizioni-di-vendita.html">condizioni di vendita</a>. Per qualsiasi domanda scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</p>
+  <p class="g-nota muted"><span id="g-nota-pag">La fattura ti arriverà per email entro 12 giorni. <span id="g-recesso">Recesso e rimborsi sono spiegati nelle</span> <a href="condizioni-di-vendita.html">condizioni di vendita</a>. </span>Per qualsiasi domanda scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</p>
 </section>
 <form id="f" novalidate>
   <div class="offerte" id="offerte" role="radiogroup" aria-label="Pacchetti"><p class="muted">Carico i prezzi…</p></div>
@@ -150,13 +151,26 @@
       $('g-recesso').textContent = 'L\u2019abbonamento si disdice dal link nella mail di conferma. Le regole sono nelle';
       if (x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale)) $('g-portale').replaceChildren.apply($('g-portale'), portale(x.portale));
     }
+    // ordine a 0 € con un codice omaggio (CLUB2026, Daniele 10/12): niente importo, fattura né recesso
+    var om = x.omaggio && typeof x.omaggio === 'object' ? x.omaggio : null;
+    if (om) {
+      var n = Number(om.schede) || 0, cod = String(om.codice || ''), fino = om.scade_il ? new Date(om.scade_il).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+      $('g-titolo').textContent = n ? 'Schede attivate, grazie!' : 'Codice gi\u00e0 usato';
+      $('g-omaggio').textContent = n ? 'Hai attivato ' + (n === 1 ? '1 scheda' : n + ' schede') + ' con il codice ' + cod + ', ' + (n === 1 ? 'valida' : 'valide') + ' fino al ' + fino + '.'
+        : 'Il codice ' + cod + ' \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuove schede.';
+      $('g-omaggio').hidden = false;
+      $('g-validita').textContent = fino ? 'fino al ' + fino : '';
+      $('g-nota-pag').hidden = true;
+    }
     $('grazie').hidden = false;
     listino.then(function(l){
       var p = acq && l.prodotti.filter(function(p){ return p.prodotto === acq.prodotto; })[0];
       if (!p) return;
       $('g-pacchetto').textContent = p.nome + (p.ricorrente || /\d|singola/i.test(p.nome) ? '' : ' \u00b7 ' + p.schede + ' schede');
+      $('g-r-pacchetto').hidden = false;
+      if (om) return;
       $('g-importo').textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
-      $('g-r-pacchetto').hidden = false; $('g-r-importo').hidden = false;
+      $('g-r-importo').hidden = false;
       if (!p.ricorrente) {
         $('g-validita').textContent = p.mesi_validita + ' mesi';
         $('g-recesso').textContent = p.schede === 1 ? 'Con la consegna della scheda il diritto di recesso si perde. I dettagli sono nelle'

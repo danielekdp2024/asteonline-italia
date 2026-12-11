@@ -21,6 +21,19 @@ const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richie
 interface Manifest {
   file: Record<string, string>; // percorso relativo → impronta
   foto: number[]; // aste con le foto già online
+  cartella?: string; // cartella del server per cui vale il manifest
+}
+
+/**
+ * Manifest letto da una cartella diversa da quella per cui è stato scritto (es. dati/ spostata da /prova alla cartella
+ * principale al lancio, Daniele 11/12): i dati/ restano validi, i file del sito no (nella cartella nuova non ci sono),
+ * quindi si tolgono dal manifest e il giro li ricarica.
+ */
+export function adattaManifest(m: Manifest, cartella: string): Manifest {
+  if (m.cartella === cartella) return m;
+  const file: Record<string, string> = {};
+  for (const [k, v] of Object.entries(m.file)) if (k.startsWith("dati/")) file[k] = v;
+  return { file, foto: m.foto, cartella };
 }
 
 export class Pubblicazione {
@@ -53,11 +66,13 @@ export class Pubblicazione {
       console.log(`🌐 Pubblicazione: cartelle sul server ${JSON.stringify(radice)} → uso ${cartella}`);
     }
     await ftp.ensureDir(cartella);
-    let manifest: Manifest = { file: {}, foto: [] };
+    let manifest: Manifest = { file: {}, foto: [], cartella };
     try {
       const pezzi: Buffer[] = [];
       await ftp.downloadTo(new Writable({ write(c, _e, cb) { pezzi.push(c); cb(); } }), `${cartella}/dati/manifest.json`);
-      manifest = JSON.parse(Buffer.concat(pezzi).toString("utf8"));
+      const letto: Manifest = JSON.parse(Buffer.concat(pezzi).toString("utf8"));
+      manifest = adattaManifest(letto, cartella);
+      if (manifest !== letto) console.log(`🌐 Pubblicazione: manifest di un'altra cartella (${letto.cartella ?? "senza nome"}): ricarico i file del sito in ${cartella}.`);
     } catch {
       console.log("🌐 Pubblicazione: primo caricamento (nessun manifest sul server).");
     }
@@ -93,7 +108,7 @@ export class Pubblicazione {
 
     this.ftp = await Pubblicazione.collega();
     let caricati = 0;
-    const nuovo: Manifest = { file: {}, foto: [] };
+    const nuovo: Manifest = { file: {}, foto: [], cartella: this.cartella };
     let dirCorrente = "";
     for (const [remoto, locale] of locali) {
       const impronta = createHash("sha1").update(await readFile(locale)).digest("hex").slice(0, 16);
@@ -109,7 +124,7 @@ export class Pubblicazione {
       if (caricati % 200 === 0) console.log(`   caricati ${caricati} file…`);
       // ogni 1000 file un manifest parziale: se il caricamento si interrompe, si riparte da qui
       if (caricati % 1000 === 0) {
-        const parziale: Manifest = { file: { ...this.manifest.file }, foto: this.manifest.foto };
+        const parziale: Manifest = { file: { ...this.manifest.file }, foto: this.manifest.foto, cartella: this.cartella };
         for (const [r] of locali) if (r in nuovo.file) parziale.file[r] = nuovo.file[r];
         await this.ftp.ensureDir(`${this.cartella}/dati`);
         await this.ftp.uploadFrom(Readable.from([JSON.stringify(parziale)]), `${this.cartella}/dati/manifest.json`);

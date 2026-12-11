@@ -30,7 +30,19 @@ export function versiona(html: string, cartella = SITO): { html: string; mancant
     if (!existsSync(f)) { mancanti.push(percorso); return tutto; }
     return `${attr}="${percorso}?v=${impronta(f)}"`;
   });
-  return { html: nuovo, mancanti };
+  // srcset="a.webp 400w, b.webp 800w" (copertina del libro, 11/12): ogni immagine con la sua versione
+  const conSrcset = nuovo.replace(/\bsrcset="([^"]+)"/g, (_t, elenco: string) => {
+    const voci = elenco.split(",").map((voce) => {
+      const [url, ...descr] = voce.trim().split(/\s+/);
+      const percorso = url.replace(/\?v=.*$/, "");
+      if (/^(https?:|\/\/|data:)/.test(percorso) || !/\.(png|jpe?g|webp|svg)$/.test(percorso)) return voce.trim();
+      const f = join(cartella, percorso);
+      if (!existsSync(f)) { mancanti.push(percorso); return voce.trim(); }
+      return [`${percorso}?v=${impronta(f)}`, ...descr].join(" ");
+    });
+    return `srcset="${voci.join(", ")}"`;
+  });
+  return { html: conSrcset, mancanti };
 }
 
 export function pagine(cartella = SITO): string[] {

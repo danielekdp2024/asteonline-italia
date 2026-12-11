@@ -28,4 +28,13 @@ describe("versioni nei link del sito (cache)", () => {
     expect(v2).not.toEqual(v1);
     expect(v2).toContain('href="https://e.it/b.pdf"');
   });
+  it("srcset: ogni immagine con la sua versione, i descrittori restano", () => {
+    const d = mkdtempSync(join(tmpdir(), "v-"));
+    writeFileSync(join(d, "a.webp"), "x");
+    writeFileSync(join(d, "b.webp"), "y");
+    const v = versiona('<source srcset="a.webp 400w, b.webp?v=0 800w"><img srcset="https://e.it/c.jpg 1x">', d);
+    expect(v.html).toMatch(/srcset="a\.webp\?v=[0-9a-f]{8} 400w, b\.webp\?v=[0-9a-f]{8} 800w"/);
+    expect(v.html).toContain('srcset="https://e.it/c.jpg 1x"');
+    expect(versiona('<img srcset="manca.jpg 1x">', d).mancanti).toEqual(["manca.jpg"]);
+  });
 });

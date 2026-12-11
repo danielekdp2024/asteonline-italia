@@ -34,6 +34,7 @@ const ERRORI = [
   'richiesta_non_trovata' => [400, 'Non troviamo la richiesta da sbloccare con questa email: usa la stessa email della richiesta.'],
   'troppe_richieste' => [429, 'Troppi tentativi: riprova tra un\'ora.'],
   'non_trovato' => [404, 'Pagamento non trovato.'],
+  'codice_non_valido' => [400, 'Il codice promozionale non è valido per questo pacchetto: controllalo o lascia vuoto il campo.'],
 ];
 const CAMPI_FATTURA = ['tipo', 'nome', 'cognome', 'codice_fiscale', 'ragione_sociale', 'partita_iva', 'sdi', 'pec',
                        'indirizzo', 'cap', 'comune', 'provincia', 'nazione'];
@@ -84,7 +85,7 @@ if ($metodo === 'GET') {
   if (!preg_match('/^[a-f0-9]{32}$/', $codice)) errore(400, 'Codice non valido.');
   $r = rpc($imp, 'pagamento_stato', ['p_codice' => $codice]);
   if (is_array($r) && !empty($r['ok'])) {
-    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo', 'omaggio']));
+    $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo', 'omaggio', 'motivo']));
     // ordine a 0 € con codice omaggio (CLUB2026): solo codice, numero di schede e scadenza
     if (isset($r['omaggio'])) $r['omaggio'] = is_array($r['omaggio']) ? array_intersect_key($r['omaggio'], array_flip(['codice', 'schede', 'scade_il'])) : null;
     if (isset($r['url_checkout']) && !preg_match('~^https://checkout\.stripe\.com/~', (string) $r['url_checkout'])) unset($r['url_checkout']);
@@ -109,6 +110,9 @@ foreach (CAMPI_FATTURA as $k) {
   $v = pulisci($grezzo[$k] ?? '', 200);
   if ($v !== '') $fattura[$k] = in_array($k, ['codice_fiscale', 'partita_iva', 'sdi', 'provincia'], true) ? strtoupper(str_replace(' ', '', $v)) : $v;
 }
+// codice omaggio (CLUB2026, Daniele 11/12): lo controlla e lo applica il servizio, senza passare da Stripe
+$codicePromo = strtoupper(str_replace(' ', '', campo('codice_promo', 40)));
+if ($codicePromo !== '' && !preg_match('/^[A-Z0-9]{3,30}$/', $codicePromo)) errore(400, ERRORI['codice_non_valido'][1]);
 $richiesta = campo('richiesta', 40);
 if ($richiesta !== '' && !preg_match('/^[a-f0-9]{32}$/', $richiesta)) $richiesta = '';
 
@@ -124,6 +128,7 @@ $r = rpc($imp, 'pagamento_crea', [
   'p_email' => $email, 'p_prodotto' => $prodotto, 'p_fatturazione' => $fattura, 'p_consenso_recesso' => true,
   'p_richiesta_codice' => $richiesta !== '' ? $richiesta : null,
   'p_ip_hash' => hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi')),
+  'p_codice_promo' => $codicePromo !== '' ? $codicePromo : null,
 ]);
 if (is_array($r) && !empty($r['ok'])) { $invii[] = $adesso; @file_put_contents($fileLimite, json_encode($invii), LOCK_EX); }
 risposta_funzione($r);

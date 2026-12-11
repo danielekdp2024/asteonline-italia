@@ -1,0 +1,59 @@
+# Caricamento d'emergenza dei dati del sito (Daniele, 11/12/2026, lancio): invece di 17.000 file uno per uno
+# carica su Aruba uno zip con le schede, lo scompatta sul server con un PHP usa-e-getta protetto da un codice casuale
+# (che poi si cancella da solo), carica indice.json e i file del sito di main.
+name: Carica dati (zip)
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag della release con schede.zip e indice.json"
+        default: "dati-lancio-2026-12-11"
+jobs:
+  carica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Scarica zip e indice
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ github.event.inputs.release }}" -R "${{ github.repository }}" -D rel
+      - name: Carica su Aruba e scompatta
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: |
+          set -eu
+          K=$(openssl rand -hex 24)
+          N="_scompatta_$(openssl rand -hex 8).php"
+          cat > "$N" <<PHP
+          <?php
+          if (!hash_equals('$K', (string)(\$_GET['k'] ?? ''))) { http_response_code(404); exit; }
+          set_time_limit(600);
+          \$dir = __DIR__ . '/dati/'; @mkdir(\$dir . 'aste', 0755, true);
+          \$zip = __DIR__ . '/dati/_schede.zip'; \$n = 0; \$err = '';
+          if (class_exists('ZipArchive')) {
+            \$z = new ZipArchive(); if (\$z->open(\$zip) !== true) { \$err = 'open'; } else {
+              for (\$i = 0; \$i < \$z->numFiles; \$i++) { \$nome = \$z->getNameIndex(\$i);
+                if (!preg_match('~^aste/[0-9]+\.json\$~', \$nome)) continue;
+                file_put_contents(\$dir . \$nome, \$z->getFromIndex(\$i)); \$n++; }
+              \$z->close(); }
+          } else { \$err = 'noziparchive'; }
+          @unlink(\$zip); @unlink(__FILE__);
+          header('Content-Type: text/plain'); echo "estratti=\$n errore=\$err";
+          PHP
+          U="ftp://$FTP_HOST$CARTELLA"
+          up() { curl -sS --ssl-reqd --ftp-create-dirs --retry 3 --user "$FTP_UTENTE:$FTP_PASSWORD" -T "$1" "$U/$2"; }
+          up rel/schede.zip dati/_schede.zip
+          up "$N" "$N"
+          R=$(curl -sS --max-time 600 "https://www.asteonlineitalia.it/$N?k=$K"); echo "Scompattamento: $R"
+          echo "$R" | grep -q "errore=$" || { echo "::error::scompattamento non riuscito"; exit 1; }
+          up rel/indice.json dati/indice.json
+          for f in index.html app.js styles.css privacy.html analisi.html libro.html il-prezzo-basso-non-basta.html liste.css liste.js iscrizione.php disiscrizione.php pagamento.html condizioni-di-vendita.html assets/libro/copertina-400.jpg assets/libro/copertina-400.webp assets/libro/copertina-800.jpg assets/libro/copertina-800.webp; do
+            up "sito/$f" "$f"; echo "caricato $f"
+          done
+          curl -sS -o /dev/null -w "indice.json: %{http_code}\n" "https://www.asteonlineitalia.it/dati/indice.json"

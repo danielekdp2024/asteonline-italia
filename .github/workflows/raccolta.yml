@@ -13,6 +13,11 @@ on:
         description: "Opzioni aggiuntive (es. --limite 20)"
         required: false
         default: ""
+      notturna:
+        description: "Avvio della raccolta notturna dal Mac mini (se GitHub non l'ha avviata): parte solo se oggi non c'è già stata"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: raccolta-pvp
@@ -50,7 +55,7 @@ jobs:
           DRIVE_CARTELLA: AsteOnline Italia
           MINUTI_MAX: "330"
           OPZIONI: ${{ github.event.inputs.opzioni }}
-        run: npm run raccolta -- ${{ github.event_name == 'schedule' && '--notturna' || '' }} $OPZIONI
+        run: npm run raccolta -- ${{ (github.event_name == 'schedule' || github.event.inputs.notturna == 'true') && '--notturna' || '' }} $OPZIONI
 
       # Ciclo regione per regione: se la regione in caricamento è completa la pubblica e passa alla
       # successiva (config/regioni.json); prepara gli avvisi; dice se ripartire subito.

@@ -52,3 +52,37 @@ describe("CLUB2026", () => {
     await expect(q(`insert into crediti (email, origine, schede) values ('x@y.it', 'regalo', 1)`)).rejects.toThrow();
   });
 });
+
+// Codice scritto nel modulo del sito (migration 0020, 11/12): Stripe rifiuta i Checkout a 0 €, il servizio chiude l'omaggio
+describe("codice promozionale dal modulo", () => {
+  const fattura = { tipo: "privato", nome: "Prova", cognome: "Prova", codice_fiscale: "RSSMRA80A01H501U",
+                    indirizzo: "Via Roma 1", cap: "00100", comune: "Roma", provincia: "RM", nazione: "IT" };
+  const crea = async (promo: string | null, prodotto = "10") =>
+    (await q<{ r: any }>("select pagamento_crea($1, $2, $3::jsonb, true, null, null, $4) r",
+      ["promo@libero.it", prodotto, JSON.stringify(fattura), promo]))[0].r;
+
+  it("salva il codice normalizzato nel pagamento", async () => {
+    const r = await crea(" club2026 ");
+    expect(r.ok).toBe(true);
+    const [p] = await q<{ codice_promo: string }>("select codice_promo from pagamenti where codice = $1", [r.codice]);
+    expect(p.codice_promo).toBe("CLUB2026");
+    const senza = await crea(null);
+    const [p2] = await q<{ codice_promo: string | null }>("select codice_promo from pagamenti where codice = $1", [senza.codice]);
+    expect(p2.codice_promo).toBeNull();
+  });
+
+  it("rifiuta codici malformati e codici sull'abbonamento", async () => {
+    expect((await crea("CLUB-2026!")).errore).toBe("codice_non_valido");
+    await db.exec(`insert into listino (prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente, attivo)
+                   values ('abb', 'Abbonamento', 2900, 10, 1, true, true) on conflict do nothing`);
+    expect((await crea("CLUB2026", "abb")).errore).toBe("codice_non_valido");
+  });
+
+  it("pagamento_stato riporta il motivo solo per i codici rifiutati", async () => {
+    const r = await crea("CLUB2026");
+    await q("update pagamenti set stato = 'errore', errore = 'codice_gia_usato' where codice = $1", [r.codice]);
+    expect((await q<{ s: any }>("select pagamento_stato($1) s", [r.codice]))[0].s.motivo).toBe("codice_gia_usato");
+    await q("update pagamenti set errore = 'Stripe 400: dettaglio interno' where codice = $1", [r.codice]);
+    expect((await q<{ s: any }>("select pagamento_stato($1) s", [r.codice]))[0].s.motivo).toBeNull();
+  });
+});

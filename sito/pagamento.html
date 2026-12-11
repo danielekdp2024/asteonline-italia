@@ -67,6 +67,8 @@
     <div class="campo"><label for="p-prov">Provincia</label><input id="p-prov" type="text" maxlength="2" placeholder="es. RM" autocomplete="off"></div></div>
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
+  <div class="campo"><label for="p-promo">Codice promozionale (facoltativo)</label><input id="p-promo" type="text" autocomplete="off" maxlength="30" autocapitalize="characters" spellcheck="false"></div>
+  <p class="field__error" id="p-promo-err" hidden></p>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
   <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
@@ -128,6 +130,7 @@
       if (x.stato === 'pagato') {
         grazie(x, c); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
+      if (x.stato === 'errore' && x.motivo) { esito(x.motivo === 'codice_gia_usato' ? 'Questo codice promozionale \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuove schede.' : 'Il codice promozionale non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.'); $('f').hidden = false; $('f').querySelector('button').disabled = false; $('p-stato').textContent = ''; return; }
       if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a clienti@asteonlineitalia.it.'); $('f').hidden = false; return; }
       if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }
       if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
@@ -229,13 +232,16 @@
     var e1 = err('p-prodotto-err', prod ? '' : 'Scegli uno dei pacchetti.');
     var e2 = err('p-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('p-email')) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('p-fattura-err', ef);
+    var promo = v('p-promo').toUpperCase().replace(/\s/g, '');
+    var e5 = err('p-promo-err', !promo || /^[A-Z0-9]{3,30}$/.test(promo) ? '' : 'Il codice promozionale contiene caratteri non validi.');
     var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio.');
-    if (e1 || e2 || e3 || e4) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
+    if (e1 || e2 || e3 || e4 || e5) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
     var d = new FormData(), b = $('f').querySelector('button');
     d.append('email', v('p-email')); d.append('prodotto', prod.value); d.append('fatturazione', JSON.stringify(f));
+    if (promo) d.append('codice_promo', promo);
     d.append('consenso_recesso', '1'); d.append('sito_web', $('p-sito').value); d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     if (att && att.codice && att.email && att.email.toLowerCase() === v('p-email').toLowerCase()) d.append('richiesta', att.codice);
-    b.disabled = true; $('p-stato').textContent = 'Preparo la pagina di pagamento…';
+    b.disabled = true; $('p-stato').textContent = promo ? 'Controllo il codice promozionale…' : 'Preparo la pagina di pagamento…';
     fetch('pagamento.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
       if (!x.ok) throw new Error(x.errore || '');
       try {

@@ -48,6 +48,7 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     expect(c.p_origine).toBe("ebook_prezzo_basso");
     expect(c.p_consenso).toBe(true);
     expect(c.p_consulenza).toBe(false);                     // casella facoltativa non spuntata
+    expect(c.p_telefono).toBeNull();                        // telefono facoltativo non scritto
     expect(c.p_utm).toEqual({ utm_source: "facebook", utm_campaign: "ebook-dic" });
     expect(c.p_pagina).toBe("/il-prezzo-basso-non-basta.html");
     expect(c.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
@@ -58,6 +59,17 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     await invia({ lista: "libro", email: "ada@esempio.it", consulenza: "1" });
     expect(chiamate[0].corpo.p_origine).toBe("lista_libro");
     expect(chiamate[0].corpo.p_consulenza).toBe(true);
+  });
+
+  it("telefono facoltativo: italiano passa (senza spazi), straniero o sbagliato rifiutato senza chiamare il database", async () => {
+    chiamate.length = 0;
+    await invia({ email: "t@esempio.it", telefono: "333 123 4567" });
+    expect(chiamate[0].corpo.p_telefono).toBe("3331234567");
+    chiamate.length = 0;
+    const r = await invia({ email: "t@esempio.it", telefono: "+44 7700 900123" });
+    expect(r.http).toBe(400);
+    expect(r.j.errore).toMatch(/numero di telefono italiano/);
+    expect(chiamate.length).toBe(0);
   });
 
   it("campo nascosto compilato: finto successo, il database non viene chiamato", async () => {

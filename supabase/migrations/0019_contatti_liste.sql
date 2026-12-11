@@ -12,15 +12,18 @@
 -- Consensi (Daniele, 11/12, base giuridica: consenso): casella obbligatoria «lista» (avviso del libro / invio dell'ebook)
 -- e casella FACOLTATIVA, distinta, «consulenza» (comunicazioni sulla consulenza). Per ciascuna: data e ora, e ogni
 -- consenso dato o revocato finisce anche nel registro contatti_consensi (prova del consenso).
+-- Telefono: facoltativo (formato italiano), salvato solo se il contatto lo scrive; serve alla consulenza.
 -- Disiscrizione: ogni mail ha un link con il codice del contatto (disiscrizione.php → contatto_disiscrivi):
--- si tolgono TUTTE le liste di quell'email e il consenso alla consulenza; nessuna mail parte più.
--- Conservazione proposta: 24 mesi dall'ultima interazione (iscrizione, invio, disiscrizione), poi la riga si cancella
--- (contatti_pulizia, ogni giorno). Da confermare con il legale.
+-- si tolgono TUTTE le liste di quell'email e il consenso alla consulenza; nessuna mail parte più. Subito si cancellano
+-- nome, telefono, parametri della campagna, pagina e impronta IP: restano solo l'email e il registro dei consensi.
+-- Conservazione (approvata dal legale l'11/12): 24 mesi dall'ultima interazione (iscrizione, invio, disiscrizione),
+-- anche per la lista del libro; poi la riga e il suo registro si cancellano (contatti_pulizia, ogni giorno).
 
 create table if not exists contatti_liste (
   id              bigserial primary key,
   email           text not null,
-  nome            text not null,
+  nome            text,                                -- null dopo la cancellazione dalla lista
+  telefono        text,                                -- facoltativo, formato +39…; null dopo la cancellazione
   origine         text not null check (origine in ('lista_libro', 'ebook_prezzo_basso')),
   consenso_il     timestamptz not null,               -- casella obbligatoria «lista»: data e ora dell'ultimo consenso
   consenso_consulenza    boolean not null default false,  -- casella facoltativa «consulenza»
@@ -67,7 +70,8 @@ $$;
 
 create or replace function contatto_iscrivi(p_nome text, p_email text, p_origine text, p_consenso boolean,
                                             p_utm jsonb default '{}'::jsonb, p_pagina text default null,
-                                            p_ip_hash text default null, p_consulenza boolean default false)
+                                            p_ip_hash text default null, p_consulenza boolean default false,
+                                            p_telefono text default null)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_nome text := btrim(regexp_replace(coalesce(p_nome, ''), '[[:cntrl:]]', '', 'g'));
@@ -76,6 +80,7 @@ declare
   v_riga contatti_liste;
   v_consulenza boolean := coalesce(p_consulenza, false);
   v_pagina text := left(p_pagina, 200);
+  v_tel text := regexp_replace(coalesce(p_telefono, ''), '[\s.()/-]', '', 'g');
 begin
   if p_origine is null or p_origine not in ('lista_libro', 'ebook_prezzo_basso') then
     return jsonb_build_object('ok', false, 'errore', 'origine_non_valida');
@@ -85,6 +90,14 @@ begin
   end if;
   if length(v_email) > 200 or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
     return jsonb_build_object('ok', false, 'errore', 'email_non_valida');
+  end if;
+  -- telefono italiano: +39 / 0039 facoltativo, poi cellulare (3…, 9-10 cifre) o fisso (0…, 6-11 cifre)
+  if v_tel = '' then
+    v_tel := null;
+  elsif v_tel !~ '^(\+39|0039)?(3[0-9]{8,9}|0[0-9]{5,10})$' then
+    return jsonb_build_object('ok', false, 'errore', 'telefono_non_valido');
+  else
+    v_tel := '+39' || regexp_replace(v_tel, '^(\+39|0039)', '');
   end if;
   if not coalesce(p_consenso, false) then
     return jsonb_build_object('ok', false, 'errore', 'consenso_mancante');
@@ -96,9 +109,9 @@ begin
 
   select * into v_riga from contatti_liste where email = v_email and origine = p_origine for update;
   if not found then
-    insert into contatti_liste (email, nome, origine, consenso_il, consenso_consulenza, consenso_consulenza_il,
+    insert into contatti_liste (email, nome, telefono, origine, consenso_il, consenso_consulenza, consenso_consulenza_il,
                                 utm_primo, utm_ultimo, pagina, ip_hash)
-    values (v_email, v_nome, p_origine, now(), v_consulenza, case when v_consulenza then now() end,
+    values (v_email, v_nome, v_tel, p_origine, now(), v_consulenza, case when v_consulenza then now() end,
             v_utm, v_utm, v_pagina, p_ip_hash)
     returning * into v_riga;
     insert into contatti_consensi (contatto_id, casella, azione, pagina) values (v_riga.id, 'lista', 'dato', v_pagina);
@@ -110,7 +123,7 @@ begin
   -- già iscritto: si aggiorna la riga. La mail si rimanda (es. ebook perso), ma al massimo una ogni 10 minuti.
   -- La casella «consulenza» lasciata vuota NON revoca un consenso dato prima: si revoca con il link o scrivendo.
   update contatti_liste
-     set nome = v_nome, consenso_il = now(), aggiornato_il = now(), iscrizioni = iscrizioni + 1, disiscritto_il = null,
+     set nome = v_nome, telefono = coalesce(v_tel, telefono), consenso_il = now(), aggiornato_il = now(), iscrizioni = iscrizioni + 1, disiscritto_il = null,
          consenso_consulenza = consenso_consulenza or v_consulenza,
          consenso_consulenza_il = case when v_consulenza then now() else consenso_consulenza_il end,
          utm_ultimo = case when v_utm = '{}'::jsonb then utm_ultimo else v_utm end,
@@ -125,10 +138,11 @@ begin
   return jsonb_build_object('ok', true, 'nuovo', false);
 end $$;
 
-revoke all on function contatto_iscrivi(text, text, text, boolean, jsonb, text, text, boolean) from public;
-grant execute on function contatto_iscrivi(text, text, text, boolean, jsonb, text, text, boolean) to anon;
+revoke all on function contatto_iscrivi(text, text, text, boolean, jsonb, text, text, boolean, text) from public;
+grant execute on function contatto_iscrivi(text, text, text, boolean, jsonb, text, text, boolean, text) to anon;
 
--- Link «cancellati» delle mail (disiscrizione.php). Toglie tutte le liste di quell'email e il consenso alla consulenza.
+-- Link «cancellati» delle mail (disiscrizione.php). Toglie tutte le liste di quell'email e il consenso alla consulenza,
+-- e cancella subito nome, telefono, campagna, pagina e impronta IP (restano email e registro dei consensi).
 -- Risponde solo ok/no: non dice a chi appartiene il codice.
 create or replace function contatto_disiscrivi(p_token text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -150,8 +164,9 @@ begin
     end if;
   end loop;
   update contatti_liste
-     set disiscritto_il = now(), aggiornato_il = now(), consenso_consulenza = false, mail_da_inviare = false
-   where email = v_email and disiscritto_il is null;
+     set disiscritto_il = now(), aggiornato_il = now(), consenso_consulenza = false, mail_da_inviare = false,
+         nome = null, telefono = null, utm_primo = '{}'::jsonb, utm_ultimo = '{}'::jsonb, pagina = null, ip_hash = null
+   where email = v_email and (disiscritto_il is null or nome is not null);
   return jsonb_build_object('ok', true);
 end $$;
 revoke all on function contatto_disiscrivi(text) from public;

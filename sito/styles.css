@@ -125,8 +125,10 @@ nav.menu a:not(.btn):is(:hover,:focus-visible){background-size:100% 1px}
 /* ---------------------------------------------------------------- sezioni: una per schermata */
 main > section{position:relative;padding-top:var(--padt);padding-bottom:var(--padb)}
 main > section > .wrap{position:relative;z-index:1}
+/* altezza MINIMA, non fissa (Daniele, 11/12): una bio aperta («Leggi tutta la bio» in «Chi ti segue») fa crescere la sua
+   sezione e spinge giù «Il libro», senza uscire sopra la sezione successiva */
 @media (min-width:1024px) and (min-height:640px){
-  main > section{height:calc(var(--h, 1) * 100svh)}
+  main > section{min-height:calc(var(--h, 1) * 100svh)}
 }
 @media (max-width:1023px), (max-height:639px){
   main > section{min-height:calc(var(--h, 1) * 100svh)}

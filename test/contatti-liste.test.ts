@@ -8,10 +8,10 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto";
 
 let db: PGlite;
-const iscrivi = async (o: { nome?: string; email?: string; origine?: string; consenso?: boolean; utm?: object; ip?: string | null; consulenza?: boolean } = {}) =>
-  (await db.query<{ r: any }>("select contatto_iscrivi($1,$2,$3,$4,$5::jsonb,$6,$7,$8) as r", [
+const iscrivi = async (o: { nome?: string; email?: string; origine?: string; consenso?: boolean; utm?: object; ip?: string | null; consulenza?: boolean; telefono?: string | null } = {}) =>
+  (await db.query<{ r: any }>("select contatto_iscrivi($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) as r", [
     o.nome ?? "Mario", o.email ?? "mario@esempio.it", o.origine ?? "lista_libro", o.consenso ?? true,
-    JSON.stringify(o.utm ?? {}), "/libro.html", o.ip === undefined ? "ip1" : o.ip, o.consulenza ?? false])).rows[0].r;
+    JSON.stringify(o.utm ?? {}), "/libro.html", o.ip === undefined ? "ip1" : o.ip, o.consulenza ?? false, o.telefono ?? null])).rows[0].r;
 const registro = async () => (await db.query<any>("select casella, azione from contatti_consensi order by id")).rows
   .map((r) => `${r.casella}:${r.azione}`);
 const righe = async () => (await db.query<any>("select * from contatti_liste order by id")).rows;
@@ -36,6 +36,19 @@ describe("consensi e disiscrizione", () => {
     expect(await registro()).toEqual(["lista:dato", "lista:dato", "consulenza:dato"]);
   });
 
+  it("telefono facoltativo, formato italiano, salvato come +39…; non valido: rifiutato", async () => {
+    await iscrivi({ email: "a@esempio.it", telefono: "333 123 4567" });
+    await iscrivi({ email: "b@esempio.it", telefono: "+39 06 1234567" });
+    await iscrivi({ email: "c@esempio.it", telefono: "0039 347-1234567" });
+    await iscrivi({ email: "d@esempio.it" });
+    expect((await righe()).map((r) => r.telefono)).toEqual(["+393331234567", "+39061234567", "+393471234567", null]);
+    for (const t of ["12345", "+44 7700 900123", "333 12", "abc"])
+      expect((await iscrivi({ email: "e@esempio.it", telefono: t })).errore).toBe("telefono_non_valido");
+    // riiscrizione senza telefono: resta quello di prima
+    await iscrivi({ email: "a@esempio.it" });
+    expect((await righe())[0].telefono).toBe("+393331234567");
+  });
+
   it("riiscriversi senza la casella facoltativa non revoca il consenso alla consulenza dato prima", async () => {
     await iscrivi({ consulenza: true });
     await iscrivi();
@@ -43,7 +56,7 @@ describe("consensi e disiscrizione", () => {
   });
 
   it("il link della mail cancella tutte le liste di quell'email e la consulenza; niente più mail", async () => {
-    await iscrivi({ consulenza: true });
+    await iscrivi({ consulenza: true, telefono: "333 123 4567", utm: { utm_source: "facebook" } });
     await iscrivi({ origine: "ebook_prezzo_basso" });
     await iscrivi({ email: "altro@esempio.it" });
     const [r] = await righe();
@@ -54,6 +67,9 @@ describe("consensi e disiscrizione", () => {
     expect([x.disiscritto_il, y.disiscritto_il].every(Boolean)).toBe(true);
     expect(z.disiscritto_il).toBeNull();
     expect(x.consenso_consulenza).toBe(false);
+    // subito via nome, telefono e campagna: restano email e registro dei consensi
+    expect([x.nome, x.telefono, x.utm_primo, x.utm_ultimo, x.pagina, x.ip_hash]).toEqual([null, null, {}, {}, null, null]);
+    expect(x.email).toBe("mario@esempio.it");
     expect((await db.query<any>("select email from contatti_da_inviare(10)")).rows.map((q) => q.email)).toEqual(["altro@esempio.it"]);
     expect((await registro()).slice(-3)).toEqual(["lista:revocato", "consulenza:revocato", "lista:revocato"]);
     // codici sbagliati: solo «no», senza dire altro

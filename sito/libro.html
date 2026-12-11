@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#0C2A52">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css?v=cd2b4642"><link rel="stylesheet" href="liste.css?v=e8396e3a">
+<link rel="stylesheet" href="styles.css?v=1ca66f64"><link rel="stylesheet" href="liste.css?v=488e72c2">
 <link rel="preload" as="image" href="assets/libro/copertina-800.webp?v=a8170ba5" type="image/webp">
 </head><body class="pl">
 <header class="pl-testa"><a href="index.html"><img src="assets/logo-asteonline.svg?v=176233dc" alt="ASTEONLINE ITALIA" width="200" height="44"></a></header>
@@ -27,10 +27,11 @@
         <p class="muted">Lascia nome ed email: ti scriviamo il giorno dell’uscita.</p>
         <div class="campo"><label for="l-nome">Nome</label><input id="l-nome" type="text" autocomplete="given-name" maxlength="80"><p class="field__error" id="l-nome-err" hidden></p></div>
         <div class="campo"><label for="l-email">Email</label><input id="l-email" type="email" autocomplete="email" maxlength="200"><p class="field__error" id="l-email-err" hidden></p></div>
+        <div class="campo"><label for="l-tel">Telefono <span class="facoltativo-campo">(facoltativo)</span></label><input id="l-tel" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="Es. 333 123 4567" aria-describedby="l-tel-err"><p class="field__error" id="l-tel-err" hidden></p></div>
         <div class="trappola" aria-hidden="true"><label for="l-sito">Lascia vuoto questo campo</label><input id="l-sito" type="text" tabindex="-1" autocomplete="off"></div>
         <div class="consenso"><input id="l-ok" type="checkbox" required aria-describedby="l-ok-err"><label for="l-ok">Acconsento a ricevere per email l’avviso dell’uscita del libro. Titolare del trattamento è Casa Enza S.r.l.: leggi l’<a href="privacy.html#liste" target="_blank" rel="noopener">informativa privacy</a>.</label></div>
         <p class="field__error" id="l-ok-err" hidden></p>
-        <div class="consenso consenso--facoltativo"><input id="l-consulenza" type="checkbox"><label for="l-consulenza"><span class="facoltativo">Facoltativo:</span> acconsento a ricevere per email comunicazioni sulla consulenza di AsteOnline Italia.</label></div>
+        <div class="consenso consenso--facoltativo"><input id="l-consulenza" type="checkbox"><label for="l-consulenza"><span class="facoltativo">Facoltativo:</span> acconsento a ricevere comunicazioni sulla consulenza di AsteOnline Italia per email o telefono.</label></div>
         <p class="pl-nota">Puoi cancellarti in qualsiasi momento con il link che trovi in ogni email.</p>
         <button class="btn btn--primary" type="submit">Avvisami all’uscita</button>
         <p class="form__status" role="status" id="l-stato"></p>
@@ -43,5 +44,5 @@
   </div>
 </main>
 <footer class="pl-piede"><div><span>AsteOnline Italia · Casa Enza S.r.l. · P.IVA 02436090563 · Via dei Pini 29, 01015 Sutri (VT)</span><a href="privacy.html">Informativa privacy</a><a href="index.html">Torna al sito</a></div></footer>
-<script src="liste.js?v=00f2be47"></script>
+<script src="liste.js?v=b7e4e5bb"></script>
 </body></html>

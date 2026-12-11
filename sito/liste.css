@@ -24,12 +24,13 @@
 .pl-modulo h2{font-size:clamp(22px, .8vw + 19px, 28px);margin-bottom:4px}
 .pl-modulo .campo{margin:14px 0}
 .pl-modulo label{display:block;font-size:var(--t-small);font-weight:500;margin-bottom:6px}
-.pl-modulo input[type=text],.pl-modulo input[type=email]{width:100%;min-height:48px;padding:10px 12px;font:16px var(--f-body);color:var(--blu);background:#fff;border:1px solid var(--bordi);border-radius:var(--r-sm)}
+.pl-modulo input[type=text],.pl-modulo input[type=email],.pl-modulo input[type=tel]{width:100%;min-height:48px;padding:10px 12px;font:16px var(--f-body);color:var(--blu);background:#fff;border:1px solid var(--bordi);border-radius:var(--r-sm)}
 .pl-modulo input:focus-visible,.pl-modulo button:focus-visible,.pl a:focus-visible{outline:3px solid var(--rosso-logo);outline-offset:2px}
 .pl-modulo .consenso{margin:16px 0 6px}
 .pl-modulo .consenso label{display:inline;font-weight:400;margin:0}
 .pl-modulo .consenso--facoltativo{margin-top:12px}
 .pl-modulo .facoltativo{font-weight:500}
+.pl-modulo .facoltativo-campo{font-weight:400;color:var(--muted,#44546B)}
 .pl-nota{font-size:13px;color:var(--muted,#44546B);margin:10px 0 0}
 .pl-modulo .field__error{color:var(--ko);margin:6px 0 0}
 .pl-modulo .btn{width:100%;margin-top:12px;min-height:52px;font-size:17px}

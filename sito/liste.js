@@ -17,13 +17,16 @@
     return u.length < 3 ? u.charAt(0) + '•••' + e.slice(i) : u.charAt(0) + new Array(Math.max(u.length - 1, 4)).join('•') + u.charAt(u.length - 1) + e.slice(i); }
   f.addEventListener('submit', function(e){
     e.preventDefault();
-    var nome = $('l-nome').value.trim(), email = $('l-email').value.trim();
+    var nome = $('l-nome').value.trim(), email = $('l-email').value.trim(), tel = $('l-tel').value.trim();
     var e1 = err('l-nome-err', nome ? '' : 'Scrivi il tuo nome.');
     var e2 = err('l-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
+    // telefono facoltativo, italiano: +39 / 0039 facoltativo, poi cellulare (3…) o fisso (0…)
+    var t = tel.replace(/[\s.()\/-]/g, '');
+    var e4 = err('l-tel-err', !t || /^(\+39|0039)?(3\d{8,9}|0\d{5,10})$/.test(t) ? '' : 'Scrivi un numero italiano, per esempio 333 123 4567, oppure lascia vuoto.');
     var e3 = err('l-ok-err', $('l-ok').checked ? '' : 'Per continuare spunta la casella del consenso: è obbligatoria.');
-    if (e1 || e2 || e3) { $('l-stato').textContent = 'Controlla i campi indicati.'; (e1 ? $('l-nome') : e2 ? $('l-email') : $('l-ok')).focus(); return; }
+    if (e1 || e2 || e3 || e4) { $('l-stato').textContent = 'Controlla i campi indicati.'; (e1 ? $('l-nome') : e2 ? $('l-email') : e4 ? $('l-tel') : $('l-ok')).focus(); return; }
     var b = f.querySelector('button[type=submit]'), d = new FormData();
-    d.append('lista', f.getAttribute('data-lista')); d.append('nome', nome); d.append('email', email); d.append('consenso', '1'); if ($('l-consulenza').checked) d.append('consulenza', '1');
+    d.append('lista', f.getAttribute('data-lista')); d.append('nome', nome); d.append('email', email); if (t) d.append('telefono', t); d.append('consenso', '1'); if ($('l-consulenza').checked) d.append('consulenza', '1');
     d.append('sito_web', $('l-sito').value); d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     d.append('pagina', location.pathname.slice(0, 200));
     UTM.forEach(function(k){ if (utm[k]) d.append(k, utm[k]); });

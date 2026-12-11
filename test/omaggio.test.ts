@@ -75,7 +75,7 @@ describe("codice promozionale dal modulo", () => {
     expect((await crea("CLUB-2026!")).errore).toBe("codice_non_valido");
     await db.exec(`insert into listino (prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente, attivo)
                    values ('abb', 'Abbonamento', 2900, 10, 1, true, true) on conflict do nothing`);
-    expect((await crea("CLUB2026", "abb")).errore).toBe("codice_non_valido");
+    expect((await crea("CLUB2026", "abb")).errore).toBe("codice_solo_pacchetti");
   });
 
   it("pagamento_stato riporta il motivo solo per i codici rifiutati", async () => {
@@ -84,5 +84,39 @@ describe("codice promozionale dal modulo", () => {
     expect((await q<{ s: any }>("select pagamento_stato($1) s", [r.codice]))[0].s.motivo).toBe("codice_gia_usato");
     await q("update pagamenti set errore = 'Stripe 400: dettaglio interno' where codice = $1", [r.codice]);
     expect((await q<{ s: any }>("select pagamento_stato($1) s", [r.codice]))[0].s.motivo).toBeNull();
+  });
+});
+
+
+// Migration 0021 (11/12): codici nella tabella omaggi, al massimo 3 schede, niente fatturazione con un codice valido
+describe("omaggio senza fatturazione", () => {
+  const crea = async (promo: string | null, fatturazione: object, prodotto = "10") =>
+    (await q<{ r: any }>("select pagamento_crea($1, $2, $3::jsonb, true, null, null, $4) r",
+      ["senzafattura@libero.it", prodotto, JSON.stringify(fatturazione), promo]))[0].r;
+
+  it("omaggio_info: valido con schede e scadenza, poi non valido se sconosciuto o scaduto", async () => {
+    const [a] = await q<{ r: any }>("select omaggio_info('club2026') r");
+    expect(a.r).toMatchObject({ ok: true, valido: true, codice: "CLUB2026", schede: 3 });
+    expect(new Date(a.r.scade_il).toISOString()).toBe("2026-12-31T22:59:00.000Z");
+    expect((await q<{ r: any }>("select omaggio_info('NONESISTE') r"))[0].r).toEqual({ ok: true, valido: false });
+    await q("insert into omaggi (codice, schede, scade_il) values ('VECCHIO', 3, now() - interval '1 day')");
+    expect((await q<{ r: any }>("select omaggio_info('VECCHIO') r"))[0].r.valido).toBe(false);
+  });
+
+  it("con codice valido niente dati di fattura: importo 0 e fatturazione vuota", async () => {
+    const r = await crea("CLUB2026", {});
+    expect(r.ok).toBe(true);
+    const [p] = await q<{ importo_cent: number; fatturazione: object }>("select importo_cent, fatturazione from pagamenti where codice = $1", [r.codice]);
+    expect(p.importo_cent).toBe(0);
+    expect(p.fatturazione).toEqual({});
+    const conDati = await crea("CLUB2026", { tipo: "privato", nome: "Mario" });
+    const [p2] = await q<{ fatturazione: object }>("select fatturazione from pagamenti where codice = $1", [conDati.codice]);
+    expect(p2.fatturazione).toEqual({});
+  });
+
+  it("senza codice o con codice non valido la fatturazione resta obbligatoria", async () => {
+    expect((await crea(null, {})).ok).toBe(false);
+    expect((await crea("VECCHIO", {})).errore).toBe("codice_non_valido");
+    expect((await crea("SCONOSCIUTO", {})).errore).toBe("codice_non_valido");
   });
 });

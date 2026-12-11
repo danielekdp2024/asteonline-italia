@@ -46,8 +46,11 @@
 <form id="f" novalidate>
   <div class="offerte" id="offerte" role="radiogroup" aria-label="Pacchetti"><p class="muted">Carico i prezzi…</p></div>
   <p class="field__error" id="p-prodotto-err" hidden></p>
+  <div class="campo"><label for="p-promo">Codice promozionale (facoltativo)</label><input id="p-promo" type="text" autocomplete="off" maxlength="30" autocapitalize="characters" spellcheck="false" aria-describedby="p-promo-nota"></div>
+  <p class="muted" id="p-promo-nota" role="status" hidden></p>
+  <p class="field__error" id="p-promo-err" hidden></p>
   <div class="campo"><label for="p-email">La tua email (la stessa della richiesta)</label><input id="p-email" type="email" autocomplete="email"><p class="field__error" id="p-email-err" hidden></p></div>
-  <fieldset><legend>Dati per la fattura</legend>
+  <fieldset id="p-fattura"><legend>Dati per la fattura</legend>
     <label><input type="radio" name="tipo" value="privato" checked> Privato</label>&nbsp;&nbsp;
     <label><input type="radio" name="tipo" value="azienda"> Azienda o professionista con partita IVA</label>
     <div id="privato">
@@ -67,8 +70,6 @@
     <div class="campo"><label for="p-prov">Provincia</label><input id="p-prov" type="text" maxlength="2" placeholder="es. RM" autocomplete="off"></div></div>
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
-  <div class="campo"><label for="p-promo">Codice promozionale (facoltativo)</label><input id="p-promo" type="text" autocomplete="off" maxlength="30" autocapitalize="characters" spellcheck="false"></div>
-  <p class="field__error" id="p-promo-err" hidden></p>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
   <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
@@ -162,13 +163,14 @@
       $('g-omaggio').textContent = n ? 'Hai attivato ' + (n === 1 ? '1 scheda' : n + ' schede') + ' con il codice ' + cod + ', ' + (n === 1 ? 'valida' : 'valide') + ' fino al ' + fino + '.'
         : 'Il codice ' + cod + ' \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuove schede.';
       $('g-omaggio').hidden = false;
+      $('g-pacchetto').textContent = 'Codice ' + cod + (n ? ' \u00b7 ' + n + ' schede omaggio' : ''); $('g-r-pacchetto').hidden = false;
       $('g-validita').textContent = fino ? 'fino al ' + fino : '';
       $('g-nota-pag').hidden = true;
     }
     $('grazie').hidden = false;
     listino.then(function(l){
       var p = acq && l.prodotti.filter(function(p){ return p.prodotto === acq.prodotto; })[0];
-      if (!p) return;
+      if (!p || om) return;
       $('g-pacchetto').textContent = p.nome + (p.ricorrente || /\d|singola/i.test(p.nome) ? '' : ' \u00b7 ' + p.schede + ' schede');
       $('g-r-pacchetto').hidden = false;
       if (om) return;
@@ -187,25 +189,60 @@
   var RECESSO = {
     singola: 'Chiedo che il servizio inizi subito. So che con la consegna della scheda perdo il diritto di recesso.',
     pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.',
+    omaggio: 'Chiedo che il servizio inizi subito e che le schede omaggio siano attivate ora.',
     abbonamento: 'Chiedo che il servizio inizi subito. So che l\'abbonamento non prevede il recesso: posso disdirlo quando voglio, resta attivo fino a fine mese e poi non si rinnova.'
   };
   function testoRecesso(p){
-    var k = p.ricorrente ? 'abbonamento' : (p.schede === 1 ? 'singola' : 'pacchetto');
+    var k = p.ricorrente ? 'abbonamento' : omaggioAttivo() ? 'omaggio' : (p.schede === 1 ? 'singola' : 'pacchetto');
     if ($('p-recesso-l').dataset.tipo !== k) $('p-recesso').checked = false;   // nuovo testo: va rispuntata
     $('p-recesso-l').dataset.tipo = k; $('p-recesso-l').textContent = RECESSO[k];
-    $('p-come-recedere').hidden = k === 'abbonamento'; $('p-come-disdire').hidden = k !== 'abbonamento';
+    $('p-come-recedere').hidden = k === 'abbonamento' || k === 'omaggio'; $('p-come-disdire').hidden = k !== 'abbonamento';
   }
+
+  // ── codice omaggio (CLUB2026, Daniele 11/12): al massimo 3 schede a persona, solo sui pacchetti. Con un codice valido
+  //    il totale è 0 €: niente dati di fatturazione, solo email e casella sull'inizio del servizio. ──
+  var prodotti = [], omaggio = null, controllo = null, attesaPromo = null;
+  function codicePromo(){ return $('p-promo').value.toUpperCase().replace(/\s/g, ''); }
+  function prodottoScelto(){ var i = document.querySelector('input[name=prodotto]:checked'); return i && prodotti.filter(function(p){ return p.prodotto === i.value; })[0]; }
+  function omaggioAttivo(){ var p = prodottoScelto(); return !!(omaggio && omaggio.codice === codicePromo() && !(p && p.ricorrente)); }
+  function aggiornaPromo(){
+    var cod = codicePromo(), p = prodottoScelto(), nota = $('p-promo-nota'), attivo = omaggioAttivo(), t = '';
+    if (cod && omaggio && omaggio.codice === cod) {
+      var n = omaggio.schede, fino = new Date(omaggio.scade_il).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' });
+      if (p && p.ricorrente) t = 'Il codice ' + cod + ' vale solo per i pacchetti di schede, non per l\u2019abbonamento: scegli un pacchetto.';
+      else {
+        t = 'Codice ' + cod + ' valido: ricevi ' + n + ' schede omaggio, valide fino al ' + fino + '. Totale 0 \u20ac: non servono i dati per la fattura.';
+        if (p && p.schede !== n) t += ' Attenzione: il codice d\u00e0 al massimo ' + n + ' schede a persona, quindi con il ' + p.nome.toLowerCase() + ' ricevi comunque ' + n + ' schede, non ' + p.schede + '.';
+      }
+    } else if (cod && omaggio === false) t = 'Il codice ' + cod + ' non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.';
+    nota.textContent = t; nota.hidden = !t;
+    $('p-fattura').hidden = attivo;
+    $('f').querySelector('button[type=submit]').textContent = attivo ? 'Attiva le schede omaggio' : 'Vai al pagamento';
+    if (p) testoRecesso(p);
+  }
+  function controllaPromo(){
+    var cod = codicePromo(); omaggio = null;
+    if (!cod) { controllo = null; aggiornaPromo(); return; }
+    if (!/^[A-Z0-9]{3,30}$/.test(cod)) { omaggio = false; controllo = null; aggiornaPromo(); return; }
+    controllo = fetch('pagamento.php?promo=' + encodeURIComponent(cod)).then(function(r){ return r.json(); }).then(function(x){
+      if (codicePromo() !== cod) return;
+      omaggio = x && x.ok && x.valido ? { codice: x.codice, schede: Number(x.schede) || 0, scade_il: x.scade_il } : false;
+      aggiornaPromo();
+    }).catch(function(){ omaggio = null; aggiornaPromo(); });
+  }
+  $('p-promo').addEventListener('input', function(){ err('p-promo-err', ''); clearTimeout(attesaPromo); omaggio = null; aggiornaPromo(); attesaPromo = setTimeout(controllaPromo, 400); });
 
   // ── listino ──
   var listino = fetch('pagamento.php?listino=1').then(function(r){ return r.json(); }).then(function(x){ if (!x.ok) throw new Error(x.errore); return x; });
   listino.then(function(x){
     var scelto = q.get('prodotto') || '1';
+    prodotti = x.prodotti;
     $('offerte').replaceChildren.apply($('offerte'), x.prodotti.map(function(p){
       var l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('strong'), d = document.createElement('span');
       l.className = 'offerta'; i.type = 'radio'; i.name = 'prodotto'; i.value = p.prodotto; i.checked = p.prodotto === scelto;
       s.textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
       d.className = 'muted'; d.textContent = p.ricorrente ? 'fino a ' + p.schede + ' schede al mese, disdici quando vuoi' : (p.schede === 1 ? '1 scheda' : p.schede + ' schede') + ', valide ' + p.mesi_validita + ' mesi';
-      i.addEventListener('change', function(){ testoRecesso(p); });
+      i.addEventListener('change', function(){ testoRecesso(p); aggiornaPromo(); });
       if (i.checked) testoRecesso(p);
       l.append(i, document.createTextNode(p.nome), s, d); return l;
     }));
@@ -221,6 +258,10 @@
 
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
+    if (codicePromo() && omaggio === null && !controllo) controllaPromo();
+    (controllo || Promise.resolve()).then(invia, invia);
+  });
+  function invia(){
     var v = function(i){ return $(i).value.trim(); }, prod = document.querySelector('input[name=prodotto]:checked'), t = tipo();
     var f = { tipo: t, indirizzo: v('p-ind'), cap: v('p-cap'), comune: v('p-comune'), provincia: v('p-prov').toUpperCase(), nazione: 'IT' }, ef = '';
     if (t === 'privato') { f.nome = v('p-nome'); f.cognome = v('p-cognome'); f.codice_fiscale = v('p-cf').toUpperCase().replace(/\s/g, '');
@@ -233,7 +274,10 @@
     var e2 = err('p-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('p-email')) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('p-fattura-err', ef);
     var promo = v('p-promo').toUpperCase().replace(/\s/g, '');
-    var e5 = err('p-promo-err', !promo || /^[A-Z0-9]{3,30}$/.test(promo) ? '' : 'Il codice promozionale contiene caratteri non validi.');
+    var omg = omaggioAttivo();
+    var e5 = err('p-promo-err', !promo || omg ? '' : prod && omaggio && omaggio.codice === promo ? 'Il codice vale solo per i pacchetti di schede, non per l\u2019abbonamento.'
+      : 'Il codice promozionale non \u00e8 valido o \u00e8 scaduto: controllalo o lascia vuoto il campo.');
+    if (omg) { f = {}; e3 = err('p-fattura-err', ''); }
     var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio.');
     if (e1 || e2 || e3 || e4 || e5) { $('p-stato').textContent = 'Controlla i campi indicati.'; return; }
     var d = new FormData(), b = $('f').querySelector('button');
@@ -250,6 +294,6 @@
       } catch (er) {}
       segui(x.codice, true);
     }).catch(function(er){ $('p-stato').textContent = er.message || 'Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto.'; b.disabled = false; });
-  });
+  }
 })();
 </script></body></html>

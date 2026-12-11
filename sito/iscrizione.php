@@ -5,7 +5,8 @@
  *   - il-prezzo-basso-non-basta.html → ebook gratuito, che arriva SOLO per email (origine ebook_prezzo_basso)
  *
  * Salva il contatto nel database dei clienti (Supabase, funzione contatto_iscrivi della migration 0019) con nome, email,
- * data del consenso e parametri della campagna (utm_*). Una seconda iscrizione con la stessa email aggiorna il contatto.
+ * data e ora dei consensi (casella obbligatoria e casella facoltativa «consulenza», se spuntata) e parametri della
+ * campagna (utm_*). Una seconda iscrizione con la stessa email aggiorna il contatto.
  * La mail di conferma (per l'ebook: la mail con il PDF) la spedisce il servizio sul Mac mini.
  *
  * Impostazioni: le stesse di analizza.php (`impostazioni-coda.php`, chiave anon di Supabase), mai nel repo.
@@ -23,7 +24,7 @@ const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_conten
 const ERRORI = [
   'nome_non_valido' => [400, 'Scrivi il tuo nome.'],
   'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
-  'consenso_mancante' => [400, 'Per continuare spunta la casella sull\'informativa privacy.'],
+  'consenso_mancante' => [400, 'Per continuare spunta la casella del consenso: è obbligatoria.'],
   'origine_non_valida' => [400, 'Richiesta non valida.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
 ];
@@ -80,7 +81,7 @@ curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_POSTFIELDS => json_encode([
     'p_nome' => $nome, 'p_email' => $email, 'p_origine' => $lista, 'p_consenso' => true,
-    'p_utm' => (object) $utm, 'p_pagina' => $pagina !== '' ? $pagina : null,
+    'p_utm' => (object) $utm, 'p_consulenza' => campo('consulenza', 5) === '1', 'p_pagina' => $pagina !== '' ? $pagina : null,
     'p_ip_hash' => hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi')),
   ], JSON_UNESCAPED_UNICODE),
   CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],

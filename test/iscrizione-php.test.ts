@@ -47,15 +47,17 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     const c = chiamate[0].corpo;
     expect(c.p_origine).toBe("ebook_prezzo_basso");
     expect(c.p_consenso).toBe(true);
+    expect(c.p_consulenza).toBe(false);                     // casella facoltativa non spuntata
     expect(c.p_utm).toEqual({ utm_source: "facebook", utm_campaign: "ebook-dic" });
     expect(c.p_pagina).toBe("/il-prezzo-basso-non-basta.html");
     expect(c.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it("libro → lista_libro", async () => {
+  it("libro → lista_libro; casella facoltativa della consulenza spuntata", async () => {
     chiamate.length = 0;
-    await invia({ lista: "libro", email: "ada@esempio.it" });
+    await invia({ lista: "libro", email: "ada@esempio.it", consulenza: "1" });
     expect(chiamate[0].corpo.p_origine).toBe("lista_libro");
+    expect(chiamate[0].corpo.p_consulenza).toBe(true);
   });
 
   it("campo nascosto compilato: finto successo, il database non viene chiamato", async () => {
@@ -79,5 +81,54 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     risposta = { ok: true, nuovo: true };
     expect(r.http).toBe(429);
     expect(r.j.errore).toMatch(/riprova tra un'ora/);
+  });
+
+  describe("disiscrizione.php", () => {
+    const T = "3f2a9c1e-5b7d-4e8f-a1b2-c3d4e5f60718";
+    const url = (q = "") => `http://127.0.0.1:${porta}/disiscrizione.php${q}`;
+
+    it("aprire il link NON cancella (i filtri antispam aprono i link): mostra solo il pulsante", async () => {
+      chiamate.length = 0;
+      const r = await fetch(url(`?t=${T}`));
+      const h = await r.text();
+      expect(r.status).toBe(200);
+      expect(h).toContain("Cancellami dalla lista");
+      expect(h).toContain(`value="${T}"`);
+      expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(chiamate.length).toBe(0);
+    });
+
+    it("il pulsante cancella con il codice giusto", async () => {
+      chiamate.length = 0;
+      risposta = { ok: true };
+      const r = await fetch(url(), { method: "POST", body: new URLSearchParams({ t: T }) });
+      risposta = { ok: true, nuovo: true };
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain("sei stato cancellato");
+      expect(chiamate.map((c) => [c.url, c.corpo])).toEqual([["/rest/v1/rpc/contatto_disiscrivi", { p_token: T }]]);
+    });
+
+    it("cancellazione con un clic del programma di posta (RFC 8058)", async () => {
+      chiamate.length = 0;
+      risposta = { ok: true };
+      const r = await fetch(url(`?t=${T}`), { method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) });
+      risposta = { ok: true, nuovo: true };
+      expect([r.status, await r.text()]).toEqual([200, "ok"]);
+      expect(chiamate.length).toBe(1);
+    });
+
+    it("codice non valido: messaggio chiaro, il database non viene chiamato; codice sconosciuto: stesso messaggio", async () => {
+      chiamate.length = 0;
+      const r = await fetch(url("?t=%3Cscript%3E"));
+      expect(r.status).toBe(400);
+      const h = await r.text();
+      expect(h).toContain("Il link non è valido");
+      expect(h).not.toContain("<script>");
+      expect(chiamate.length).toBe(0);
+      risposta = { ok: false };
+      const r2 = await fetch(url(), { method: "POST", body: new URLSearchParams({ t: T }) });
+      risposta = { ok: true, nuovo: true };
+      expect(await r2.text()).toContain("Il link non è valido");
+    });
   });
 });

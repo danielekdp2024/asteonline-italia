@@ -28,10 +28,16 @@
 .pl-modulo input:focus-visible,.pl-modulo button:focus-visible,.pl a:focus-visible{outline:3px solid var(--rosso-logo);outline-offset:2px}
 .pl-modulo .consenso{margin:16px 0 6px}
 .pl-modulo .consenso label{display:inline;font-weight:400;margin:0}
+.pl-modulo .consenso--facoltativo{margin-top:12px}
+.pl-modulo .facoltativo{font-weight:500}
+.pl-nota{font-size:13px;color:var(--muted,#44546B);margin:10px 0 0}
 .pl-modulo .field__error{color:var(--ko);margin:6px 0 0}
 .pl-modulo .btn{width:100%;margin-top:12px;min-height:52px;font-size:17px}
 .pl-modulo .nota{font-size:var(--t-small);color:var(--muted);margin:12px 0 0}
 .pl-modulo .trappola{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.pl-uscita{max-width:620px;margin:24px auto 0}
+.pl-uscita h1{font-size:clamp(28px,5vw,40px);line-height:1.15;margin:0 0 14px}
+.pl-uscita form{margin-top:22px}
 .pl-fatto{background:var(--ok-bg);color:var(--ok);border-radius:var(--r-lg);padding:24px}
 .pl-fatto:focus{outline:none}
 .pl-fatto b{display:block;font-family:var(--f-display);font-weight:500;font-size:var(--t-h3);color:var(--blu);margin-bottom:6px}

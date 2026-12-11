@@ -7,7 +7,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css?v=cd2b4642"><link rel="stylesheet" href="liste.css?v=d2cd4e7c">
+<link rel="stylesheet" href="styles.css?v=cd2b4642"><link rel="stylesheet" href="liste.css?v=e8396e3a">
 </head><body class="pl">
 <header class="pl-testa"><img src="assets/logo-asteonline.svg?v=176233dc" alt="ASTEONLINE ITALIA" width="200" height="44"></header>
 <main class="pl-main">
@@ -25,15 +25,17 @@
       </ul>
     </div>
     <div>
-      <img class="cop-piatta cop-ebook" src="assets/libro/copertina-400.jpg?v=8648a5c9" srcset="assets/libro/copertina-400.jpg?v=8648a5c9 400w, assets/libro/copertina-800.jpg?v=d320430d 800w" sizes="(min-width:880px) 220px, 160px" alt="Copertina dell’ebook Il prezzo basso non basta" width="400" height="600">
+      <img class="cop-piatta cop-ebook" src="assets/libro/copertina-400.jpg?v=f326f8c9" srcset="assets/libro/copertina-400.jpg?v=f326f8c9 400w, assets/libro/copertina-800.jpg?v=790f4b0a 800w" sizes="(min-width:880px) 220px, 160px" alt="Copertina dell’ebook Il prezzo basso non basta" width="400" height="600">
       <form class="pl-modulo" id="f" data-lista="ebook" novalidate aria-labelledby="h-modulo">
         <h2 id="h-modulo">Ricevi l’ebook gratis</h2>
         <p class="muted">Te lo mandiamo per email, in PDF.</p>
         <div class="campo"><label for="l-nome">Nome</label><input id="l-nome" type="text" autocomplete="given-name" maxlength="80"><p class="field__error" id="l-nome-err" hidden></p></div>
         <div class="campo"><label for="l-email">Email</label><input id="l-email" type="email" autocomplete="email" maxlength="200"><p class="field__error" id="l-email-err" hidden></p></div>
         <div class="trappola" aria-hidden="true"><label for="l-sito">Lascia vuoto questo campo</label><input id="l-sito" type="text" tabindex="-1" autocomplete="off"></div>
-        <div class="consenso"><input id="l-ok" type="checkbox" aria-describedby="l-ok-err"><label for="l-ok">Ho letto l’<a href="privacy.html#liste" target="_blank" rel="noopener">informativa privacy</a>: Casa Enza S.r.l., titolare del trattamento, usa nome ed email per inviarmi l’ebook.</label></div>
+        <div class="consenso"><input id="l-ok" type="checkbox" required aria-describedby="l-ok-err"><label for="l-ok">Acconsento a ricevere per email l’ebook gratuito «Il prezzo basso non basta». Titolare del trattamento è Casa Enza S.r.l.: leggi l’<a href="privacy.html#liste" target="_blank" rel="noopener">informativa privacy</a>.</label></div>
         <p class="field__error" id="l-ok-err" hidden></p>
+        <div class="consenso consenso--facoltativo"><input id="l-consulenza" type="checkbox"><label for="l-consulenza"><span class="facoltativo">Facoltativo:</span> acconsento a ricevere per email comunicazioni sulla consulenza di AsteOnline Italia.</label></div>
+        <p class="pl-nota">Puoi cancellarti in qualsiasi momento con il link che trovi in ogni email.</p>
         <button class="btn btn--primary" type="submit">Scarica gratis l’ebook</button>
         <p class="form__status" role="status" id="l-stato"></p>
       </form>
@@ -53,5 +55,5 @@
   </section>
 </main>
 <footer class="pl-piede"><div><span>AsteOnline Italia · Casa Enza S.r.l. · P.IVA 02436090563 · Via dei Pini 29, 01015 Sutri (VT)</span><a href="privacy.html">Informativa privacy</a></div></footer>
-<script src="liste.js?v=d591b288"></script>
+<script src="liste.js?v=00f2be47"></script>
 </body></html>

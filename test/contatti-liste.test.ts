@@ -8,10 +8,12 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto";
 
 let db: PGlite;
-const iscrivi = async (o: { nome?: string; email?: string; origine?: string; consenso?: boolean; utm?: object; ip?: string | null } = {}) =>
-  (await db.query<{ r: any }>("select contatto_iscrivi($1,$2,$3,$4,$5::jsonb,$6,$7) as r", [
+const iscrivi = async (o: { nome?: string; email?: string; origine?: string; consenso?: boolean; utm?: object; ip?: string | null; consulenza?: boolean } = {}) =>
+  (await db.query<{ r: any }>("select contatto_iscrivi($1,$2,$3,$4,$5::jsonb,$6,$7,$8) as r", [
     o.nome ?? "Mario", o.email ?? "mario@esempio.it", o.origine ?? "lista_libro", o.consenso ?? true,
-    JSON.stringify(o.utm ?? {}), "/libro.html", o.ip === undefined ? "ip1" : o.ip])).rows[0].r;
+    JSON.stringify(o.utm ?? {}), "/libro.html", o.ip === undefined ? "ip1" : o.ip, o.consulenza ?? false])).rows[0].r;
+const registro = async () => (await db.query<any>("select casella, azione from contatti_consensi order by id")).rows
+  .map((r) => `${r.casella}:${r.azione}`);
 const righe = async () => (await db.query<any>("select * from contatti_liste order by id")).rows;
 
 beforeAll(async () => {
@@ -21,6 +23,57 @@ beforeAll(async () => {
 }, 60000);
 
 beforeEach(async () => { await db.exec("delete from contatti_liste;"); });
+
+describe("consensi e disiscrizione", () => {
+  it("salva data e ora di ogni casella e il registro: la facoltativa solo se spuntata", async () => {
+    await iscrivi({ email: "a@esempio.it" });
+    await iscrivi({ email: "b@esempio.it", consulenza: true });
+    const [a, b] = await righe();
+    expect(a.consenso_il).toBeTruthy();
+    expect([a.consenso_consulenza, a.consenso_consulenza_il]).toEqual([false, null]);
+    expect(b.consenso_consulenza).toBe(true);
+    expect(b.consenso_consulenza_il).toBeTruthy();
+    expect(await registro()).toEqual(["lista:dato", "lista:dato", "consulenza:dato"]);
+  });
+
+  it("riiscriversi senza la casella facoltativa non revoca il consenso alla consulenza dato prima", async () => {
+    await iscrivi({ consulenza: true });
+    await iscrivi();
+    expect((await righe())[0].consenso_consulenza).toBe(true);
+  });
+
+  it("il link della mail cancella tutte le liste di quell'email e la consulenza; niente più mail", async () => {
+    await iscrivi({ consulenza: true });
+    await iscrivi({ origine: "ebook_prezzo_basso" });
+    await iscrivi({ email: "altro@esempio.it" });
+    const [r] = await righe();
+    await db.exec("begin;" + comeUtente("anon"));
+    expect((await db.query<{ r: any }>("select contatto_disiscrivi($1) as r", [r.token])).rows[0].r).toEqual({ ok: true });
+    await db.exec("commit;");
+    const [x, y, z] = await righe();
+    expect([x.disiscritto_il, y.disiscritto_il].every(Boolean)).toBe(true);
+    expect(z.disiscritto_il).toBeNull();
+    expect(x.consenso_consulenza).toBe(false);
+    expect((await db.query<any>("select email from contatti_da_inviare(10)")).rows.map((q) => q.email)).toEqual(["altro@esempio.it"]);
+    expect((await registro()).slice(-3)).toEqual(["lista:revocato", "consulenza:revocato", "lista:revocato"]);
+    // codici sbagliati: solo «no», senza dire altro
+    for (const t of ["", "abc", "00000000-0000-0000-0000-000000000000", "x' or 1=1 --"])
+      expect((await db.query<{ r: any }>("select contatto_disiscrivi($1) as r", [t])).rows[0].r).toEqual({ ok: false });
+    // si riiscrive dal sito: torna attivo e riceve la mail
+    await iscrivi();
+    expect((await righe())[0].disiscritto_il).toBeNull();
+    expect((await righe())[0].mail_da_inviare).toBe(true);
+  });
+
+  it("conservazione: cancellato 24 mesi dopo l'ultima interazione, con il suo registro", async () => {
+    await iscrivi({ email: "vecchio@esempio.it" });
+    await iscrivi({ email: "recente@esempio.it" });
+    await db.exec("update contatti_liste set aggiornato_il = now() - interval '25 months', mail_inviata_il = now() - interval '25 months' where email = 'vecchio@esempio.it'");
+    expect((await db.query<{ r: any }>("select contatti_pulizia() as r")).rows[0].r.contatti_cancellati).toBe(1);
+    expect((await righe()).map((r) => r.email)).toEqual(["recente@esempio.it"]);
+    expect(await registro()).toEqual(["lista:dato"]);
+  });
+});
 
 describe("contatto_iscrivi", () => {
   it("salva nome, email minuscola, origine, data del consenso e campagna", async () => {

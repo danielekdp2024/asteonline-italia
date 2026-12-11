@@ -18,7 +18,7 @@ import { Client } from "basic-ftp";
 const SITO = "sito";
 const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "analizza.php", "analisi.html", "assets",
   // liste del sito (Daniele, 11/12): «Avvisami quando esce» ed ebook «Il prezzo basso non basta»
-  "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php"];
+  "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php"];
 
 interface Manifest {
   file: Record<string, string>; // percorso relativo → impronta

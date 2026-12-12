@@ -95,28 +95,34 @@ async function main() {
   const scrivi = process.argv.includes("--scrivi");
   const ftp = new Client(120_000);
   await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
+  // elenco semplice della cartella: su Aruba restituisce tutte le voci (12/12: 17.115); gli schemi «1*» invece danno 550
   await ftp.cd(`${cartella}/dati/aste`);
-  const schede = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isFile).map((x) => x.name)))
-    .filter((n) => /^\d+\.json$/.test(n));
+  const schede = (await ftp.list()).filter((x) => x.isFile && /^\d+\.json$/.test(x.name)).map((x) => x.name);
   // dati/foto/ può mancare (12/12: le foto sono solo nel backup settimanale di Aruba): nessuna foto online
   let foto: number[] = [];
   try {
     await ftp.cd(`${cartella}/dati/foto`);
-    foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
-      .filter((n) => /^\d+$/.test(n)).map(Number);
+    foto = (await ftp.list()).filter((x) => x.isDirectory && /^\d+$/.test(x.name)).map((x) => Number(x.name));
   } catch { console.log("📋 dati/foto/ assente sul server: nessuna foto risulta online"); }
   await ftp.cd("/");
-  let parziale: Manifest | null = null, testoParziale = "";
-  try {
+  const scarica = async (percorso: string): Promise<string> => {
     const pezzi: Buffer[] = [];
-    await ftp.downloadTo(new Writable({ write(c, _e, cb) { pezzi.push(c); cb(); } }), `${cartella}/dati/manifest.json`);
-    testoParziale = Buffer.concat(pezzi).toString("utf8");
-    parziale = JSON.parse(testoParziale);
-  } catch { /* nessun manifest */ }
+    await ftp.downloadTo(new Writable({ write(c, _e, cb) { pezzi.push(c); cb(); } }), percorso);
+    return Buffer.concat(pezzi).toString("utf8");
+  };
+  // impronte: dal manifest attuale e da quello salvato prima della prima ricostruzione (che non si sovrascrive mai)
+  let parziale: Manifest | null = null, testoParziale = "", haCopia = false;
+  try { testoParziale = await scarica(`${cartella}/dati/manifest.json`); parziale = JSON.parse(testoParziale); } catch { /* nessun manifest */ }
+  try {
+    const prima: Manifest = JSON.parse(await scarica(`${cartella}/dati/manifest-prima-della-ricostruzione.json`));
+    haCopia = true;
+    parziale = { file: { ...prima.file, ...(parziale?.file ?? {}) }, foto: parziale?.foto ?? prima.foto, cartella };
+  } catch { /* nessuna copia */ }
   const { manifest, conteggi } = ricostruisci({ schede, foto }, parziale, impronteZip, cartella);
+  if (scrivi && schede.length < 1000) throw new Error(`solo ${schede.length} schede elencate: elenco incompleto, niente scritto`);
   console.log(`📋 Censimento ${cartella}: ${conteggi.schede} schede (impronta dal manifest parziale ${conteggi.daParziale}, dallo zip ${conteggi.daZip}, ignote ${conteggi.ignote}: si ricaricano), cartelle foto ${conteggi.foto}; manifest parziale sul server: ${parziale ? Object.keys(parziale.file).length + " file" : "assente"}; impronte nello zip: ${Object.keys(impronteZip).length}`);
   if (scrivi) {
-    if (testoParziale) await ftp.uploadFrom(Readable.from([testoParziale]), `${cartella}/dati/manifest-prima-della-ricostruzione.json`);
+    if (testoParziale && !haCopia) await ftp.uploadFrom(Readable.from([testoParziale]), `${cartella}/dati/manifest-prima-della-ricostruzione.json`);
     await ftp.uploadFrom(Readable.from([JSON.stringify(manifest)]), `${cartella}/dati/manifest.json`);
     console.log(`✅ Manifest scritto: ${Object.keys(manifest.file).length} schede, ${manifest.foto.length} aste con foto online.`);
   } else console.log("(solo conteggi: niente scritto; per scrivere: --scrivi)");

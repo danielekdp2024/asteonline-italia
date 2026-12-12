@@ -6,8 +6,8 @@
  * caricato una volta a mano su Aruba (vedi `impostazioni-consulenza.esempio.php`) e mai nel repo.
  * Dove lo cerca, in ordine:
  *   1. il percorso nella variabile d'ambiente CONSULENZA_IMPOSTAZIONI (prova in locale);
- *   2. la cartella sopra questa (su Aruba: /www.asteonlineitalia.it/, sopra /prova/);
- *   3. questa stessa cartella.
+ *   2. la cartella sopra questa;
+ *   3. questa stessa cartella (su Aruba, dal lancio dell'11/12/2026: /www.asteonlineitalia.it/).
  *
  * Protezione dallo spam: campo nascosto «sito_web» (lo compilano solo i programmi automatici),
  * invio troppo rapido (meno di 3 secondi dall'apertura della pagina), massimo 5 richieste all'ora

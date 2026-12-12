@@ -1,0 +1,27 @@
+# Aggiornamento del sito senza foto (Daniele, 12/12/2026): esporta indice e schede dal database e carica su Aruba solo
+# ciò che è cambiato rispetto al manifest (più i file del sito di main). Niente raccolta dal PVP e niente foto.
+name: Aggiorna sito (solo dati)
+on:
+  workflow_dispatch:
+concurrency:
+  group: raccolta-pvp
+  cancel-in-progress: false
+jobs:
+  sito:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Esporta e carica (senza foto)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: npm run sito:esporta -- --pubblica --senza-foto

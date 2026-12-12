@@ -38,4 +38,4 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
-        run: npx tsx src/sito/ricostruisci-manifest.ts --zip rel/schede ${{ github.event.inputs.scrivi == 'true' && '--scrivi' || '' }} ${{ github.event.inputs.esplora == 'true' && '--esplora --da /asteonlineitalia.it_Backup_Settimanale/prova/dati' || '' }}
+        run: npx tsx src/sito/ricostruisci-manifest.ts --zip rel/schede ${{ github.event.inputs.scrivi == 'true' && '--scrivi' || '' }} ${{ github.event.inputs.esplora == 'true' && '--esplora' || '' }}

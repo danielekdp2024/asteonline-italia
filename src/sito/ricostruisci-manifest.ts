@@ -98,9 +98,13 @@ async function main() {
   await ftp.cd(`${cartella}/dati/aste`);
   const schede = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isFile).map((x) => x.name)))
     .filter((n) => /^\d+\.json$/.test(n));
-  await ftp.cd(`${cartella}/dati/foto`);
-  const foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
-    .filter((n) => /^\d+$/.test(n)).map(Number);
+  // dati/foto/ può mancare (12/12: le foto sono solo nel backup settimanale di Aruba): nessuna foto online
+  let foto: number[] = [];
+  try {
+    await ftp.cd(`${cartella}/dati/foto`);
+    foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
+      .filter((n) => /^\d+$/.test(n)).map(Number);
+  } catch { console.log("📋 dati/foto/ assente sul server: nessuna foto risulta online"); }
   await ftp.cd("/");
   let parziale: Manifest | null = null, testoParziale = "";
   try {

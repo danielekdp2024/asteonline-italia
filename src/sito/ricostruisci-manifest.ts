@@ -37,6 +37,21 @@ export function ricostruisci(c: Censimento, parziale: Manifest | null, impronteZ
   return { manifest, conteggi: { schede: c.schede.length, daParziale, daZip, ignote, foto: manifest.foto.length } };
 }
 
+/** Pure-FTPd di Aruba: niente percorso come argomento di LIST («550 Can't check for file existence») e al massimo
+ *  10.000 voci per elenco. Si entra nella cartella e si elenca per prefisso (es. «464*»), scendendo di una cifra
+ *  quando un elenco arriva vicino al limite. */
+export const LIMITE_ELENCO = 9000;
+export async function elencoPerPrefissi(elenca: (schema: string) => Promise<string[]>, prefisso = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (let d = prefisso ? 0 : 1; d <= 9; d++) {
+    const p = prefisso + d;
+    const nomi = await elenca(`${p}*`);
+    if (nomi.length >= LIMITE_ELENCO && p.length < 7) out.push(...(await elencoPerPrefissi(elenca, p)));
+    else out.push(...nomi);
+  }
+  return [...new Set(out)];
+}
+
 async function impronteDaCartella(dir: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const aste = existsSync(join(dir, "aste")) ? join(dir, "aste") : dir;
@@ -56,8 +71,13 @@ async function main() {
   const scrivi = process.argv.includes("--scrivi");
   const ftp = new Client(120_000);
   await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
-  const schede = (await ftp.list(`${cartella}/dati/aste`)).filter((x) => x.isFile && /^\d+\.json$/.test(x.name)).map((x) => x.name);
-  const foto = (await ftp.list(`${cartella}/dati/foto`)).filter((x) => x.isDirectory && /^\d+$/.test(x.name)).map((x) => Number(x.name));
+  await ftp.cd(`${cartella}/dati/aste`);
+  const schede = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isFile).map((x) => x.name)))
+    .filter((n) => /^\d+\.json$/.test(n));
+  await ftp.cd(`${cartella}/dati/foto`);
+  const foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
+    .filter((n) => /^\d+$/.test(n)).map(Number);
+  await ftp.cd("/");
   let parziale: Manifest | null = null, testoParziale = "";
   try {
     const pezzi: Buffer[] = [];

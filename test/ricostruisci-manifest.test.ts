@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { erroreRiprovabile, MANIFEST_OGNI, ordineCaricamento } from "../src/sito/pubblica";
-import { ricostruisci } from "../src/sito/ricostruisci-manifest";
+import { elencoPerPrefissi, LIMITE_ELENCO, ricostruisci } from "../src/sito/ricostruisci-manifest";
 
 describe("ricostruzione del manifest (12/12)", () => {
   it("impronte dal parziale prima che dallo zip, ignote fuori, foto presenti online, file del sito fuori", () => {
@@ -25,5 +25,15 @@ describe("caricamento FTP (12/12)", () => {
     expect(erroreRiprovabile({ code: "ECONNRESET" })).toBe(true);
     expect(erroreRiprovabile(new Error("Client is closed"))).toBe(true);
     expect(erroreRiprovabile({ code: 550, message: "550 Permission denied" })).toBe(false);
+  });
+});
+
+describe("elenco per prefissi (Pure-FTPd, al massimo 10.000 voci)", () => {
+  it("scende di una cifra quando un elenco è vicino al limite e non perde né duplica nomi", async () => {
+    const tutti = Array.from({ length: 12000 }, (_, i) => `46${String(i).padStart(5, "0")}.json`).concat(["1.json", "523.json"]);
+    const elenca = async (sc: string) => tutti.filter((n) => n.startsWith(sc.slice(0, -1))).slice(0, 10000);
+    const r = await elencoPerPrefissi(elenca);
+    expect(r.length).toBe(tutti.length);
+    expect(LIMITE_ELENCO).toBeLessThan(10000);
   });
 });

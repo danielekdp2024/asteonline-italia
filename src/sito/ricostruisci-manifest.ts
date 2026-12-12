@@ -66,6 +66,30 @@ async function main() {
   const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA } = process.env;
   if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD || !FTP_CARTELLA) throw new Error("mancano FTP_HOST, FTP_UTENTE, FTP_PASSWORD o FTP_CARTELLA");
   const cartella = FTP_CARTELLA.replace(/\/$/, "");
+  if (process.argv.includes("--esplora")) {
+    // sola lettura: le cartelle del server fino a 3 livelli, con il numero di voci (aste/ e foto/ non si aprono)
+    const ftpE = new Client(120_000);
+    await ftpE.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
+    const giro = async (dir: string, livello: number): Promise<void> => {
+      let voci: { name: string; isDirectory: boolean }[] = [];
+      try { await ftpE.cd(dir); voci = await ftpE.list(); } catch (e) { console.log(`${"  ".repeat(livello)}${dir} (non leggibile: ${e instanceof Error ? e.message : e})`); return; }
+      const cartelle = voci.filter((v) => v.isDirectory && v.name !== "." && v.name !== "..");
+      console.log(`${"  ".repeat(livello)}${dir}  [${voci.length} voci, ${cartelle.length} cartelle]`);
+      if (livello >= 3) return;
+      for (const c of cartelle) {
+        const sotto = `${dir === "/" ? "" : dir}/${c.name}`;
+        if (/^(aste|foto|node_modules|assets)$/.test(c.name)) {
+          try { await ftpE.cd(sotto); const n = (await ftpE.list()).length; console.log(`${"  ".repeat(livello + 1)}${sotto}  [${n} voci, non aperta]`); } catch { console.log(`${"  ".repeat(livello + 1)}${sotto}  [non leggibile]`); }
+          continue;
+        }
+        await giro(sotto, livello + 1);
+      }
+    };
+    const da = process.argv.indexOf("--da");
+    await giro(da > 0 ? process.argv[da + 1] : "/", da > 0 ? 2 : 0);
+    ftpE.close();
+    return;
+  }
   const i = process.argv.indexOf("--zip");
   const impronteZip = i > 0 ? await impronteDaCartella(process.argv[i + 1]) : {};
   const scrivi = process.argv.includes("--scrivi");
@@ -74,9 +98,13 @@ async function main() {
   await ftp.cd(`${cartella}/dati/aste`);
   const schede = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isFile).map((x) => x.name)))
     .filter((n) => /^\d+\.json$/.test(n));
-  await ftp.cd(`${cartella}/dati/foto`);
-  const foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
-    .filter((n) => /^\d+$/.test(n)).map(Number);
+  // dati/foto/ può mancare (12/12: le foto sono solo nel backup settimanale di Aruba): nessuna foto online
+  let foto: number[] = [];
+  try {
+    await ftp.cd(`${cartella}/dati/foto`);
+    foto = (await elencoPerPrefissi(async (sc) => (await ftp.list(sc).catch(() => [])).filter((x) => x.isDirectory).map((x) => x.name)))
+      .filter((n) => /^\d+$/.test(n)).map(Number);
+  } catch { console.log("📋 dati/foto/ assente sul server: nessuna foto risulta online"); }
   await ftp.cd("/");
   let parziale: Manifest | null = null, testoParziale = "";
   try {

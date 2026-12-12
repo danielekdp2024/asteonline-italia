@@ -8,6 +8,10 @@ on:
         description: "Scrivi il nuovo manifest sul server (il vecchio resta in dati/manifest-prima-della-ricostruzione.json)"
         type: boolean
         default: false
+      esplora:
+        description: "Solo l'elenco delle cartelle del server (sola lettura)"
+        type: boolean
+        default: false
       release:
         description: "Tag della release con schede.zip"
         default: "dati-lancio-2026-12-11"
@@ -17,8 +21,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,4 +38,4 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
-        run: npx tsx src/sito/ricostruisci-manifest.ts --zip rel/schede ${{ github.event.inputs.scrivi == 'true' && '--scrivi' || '' }}
+        run: npx tsx src/sito/ricostruisci-manifest.ts --zip rel/schede ${{ github.event.inputs.scrivi == 'true' && '--scrivi' || '' }} ${{ github.event.inputs.esplora == 'true' && '--esplora' || '' }}

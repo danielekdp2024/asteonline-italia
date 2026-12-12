@@ -9,6 +9,10 @@
  *   npm run sito:esporta -- --senza-foto → solo i dati
  *   npm run sito:esporta -- --pubblica   → e poi carica su Aruba (FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA)
  *   npm run sito:esporta -- --pubblica --solo-dati → carica solo dati/ (i file del sito sul server restano come sono)
+ *   FOTO_PER_NOTTE=500 → foto nuove di al massimo 500 aste per giro, prima quelle con la vendita più vicina (12/12)
+ *
+ * Nell'indice e nella scheda «foto» è il numero di foto ONLINE: 0 finché le foto dell'asta non sono sul sito,
+ * così la pagina non mostra immagini né link verso file che non esistono.
  *
  * Con --pubblica le foto già presenti sul sito non si rigenerano (elenco in dati/manifest.json sul server):
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
@@ -21,11 +25,12 @@ import sharp from "sharp";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, cittaTribunale, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
+import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
 import { Pubblicazione } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
+
 
 interface Riga {
   id_annuncio: string;
@@ -124,6 +129,8 @@ async function main() {
   const indice = [];
   const archivio = senzaFoto ? null : new ArchivioDrive();
   let fotoNuove = 0;
+  const limite = limiteFoto(process.env.FOTO_PER_NOTTE);
+  let astePreparate = 0, asteRinviate = 0;
 
   // Regione in caricamento (sulSito: false): schede e foto si preparano e si caricano un po' alla volta,
   // ma l'asta entra nell'indice (elenco, ricerca, occasioni) solo quando la regione viene pubblicata.
@@ -132,7 +139,16 @@ async function main() {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
-    if (archivio && foto.length && !fotoOnline.has(id)) fotoNuove += await preparaFoto(archivio, id, foto);
+    const online = fotoOnline.has(id);
+    // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
+    if (archivio && foto.length && !online) {
+      if (astePreparate < limite) {
+        astePreparate++;
+        fotoNuove += await preparaFoto(archivio, id, foto);
+      } else asteRinviate++;
+    }
+    const pronte = existsSync(join(USCITA, "foto", String(id), "1.webp"));
+    const nFoto = fotoDichiarate(foto.length, { online, pronte, manifestNoto: !!pub });
     const occ = occupazione(r.stato_occupazione);
     const rge = r.procedura ? `${r.procedura}${r.anno_procedura ? "/" + r.anno_procedura : ""}` : null;
     const comune = r.comune ?? null;
@@ -153,7 +169,7 @@ async function main() {
       off: num(r.offerta_minima),
       base: num(r.prezzo_base),
       data: r.vendita,
-      foto: foto.length,
+      foto: nFoto,
       occ,
       ab: r.esito === "ok" ? r.abusi : null,
       mq: r.mq,
@@ -213,7 +229,7 @@ async function main() {
   );
   console.log(
     `🌐 Sito: ${indice.length} aste nell'elenco (${tutte.length - indice.length} in preparazione, regione non ancora pubblicata) ` +
-      `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove}` : ""}`,
+      `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove} (aste ${astePreparate}${asteRinviate ? `, ${asteRinviate} rinviate al prossimo giro per il limite di ${limite}` : ""})` : ""}`,
   );
   await conn.chiudi();
   if (pub) await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));

@@ -9,7 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { appendFile, readdir, readFile, stat } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { Client } from "basic-ftp";
@@ -102,6 +102,20 @@ export class Pubblicazione {
    * caricati a mano. Senza, carica anche i FILE_SITO cambiati.
    */
   async carica(dirDati: string, asteVive: number[], soloDati = false) {
+    const conto: ContoGiro = { inizio: Date.now(), asteFoto: 0, file: 0, fileFoto: 0, tolti: 0, erroriFtp: 0 };
+    let esito = "interrotto";
+    try {
+      await this.caricaTutto(dirDati, asteVive, soloDati, conto);
+      esito = "completato";
+    } finally {
+      const riga = rigaRapporto(conto, esito, Date.now());
+      console.log(riga);
+      // nel riepilogo del lavoro su GitHub, visibile senza aprire il log
+      if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, riga + "\n").catch(() => {});
+    }
+  }
+
+  private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro) {
     const vive = new Set(asteVive);
     const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
     for (const f of soloDati ? [] : FILE_SITO) {
@@ -113,6 +127,7 @@ export class Pubblicazione {
     locali.set("dati/indice.json", join(dirDati, "indice.json"));
     // foto: solo le aste nuove (le foto di un annuncio non cambiano)
     const fotoNuove: number[] = [];
+    const asteFotoCaricate = new Set<string>();
     const dirFoto = join(dirDati, "foto");
     if (existsSync(dirFoto)) {
       for (const id of await readdir(dirFoto)) {
@@ -134,6 +149,7 @@ export class Pubblicazione {
           await op();
           return;
         } catch (err) {
+          conto.erroriFtp++;
           if (t >= TENTATIVI || !erroreRiprovabile(err)) throw err;
           console.warn(`   ⚠️  FTP (${cosa}), tentativo ${t}/${TENTATIVI}: ${err instanceof Error ? err.message : err}: riprovo`);
           this.ftp.close();
@@ -157,6 +173,12 @@ export class Pubblicazione {
         await this.ftp.uploadFrom(locale, `${this.cartella}/${remoto}`);
       });
       caricati++;
+      conto.file = caricati;
+      if (remoto.startsWith("dati/foto/")) {
+        conto.fileFoto++;
+        asteFotoCaricate.add(remoto.split("/")[2]);
+        conto.asteFoto = asteFotoCaricate.size;
+      }
       if (remoto === "dati/indice.json") console.log(`   indice caricato (${new Date().toISOString()})`);
       if (caricati % 200 === 0) console.log(`   caricati ${caricati} file…`);
       // ogni MANIFEST_OGNI file un manifest parziale: se il caricamento si interrompe, si riparte da qui
@@ -184,6 +206,7 @@ export class Pubblicazione {
       }
       await conRiprova(`togli ${remoto}`, () => this.ftp.remove(`${this.cartella}/${remoto}`)).catch(() => {});
       tolti++;
+      conto.tolti = tolti;
     }
     nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id)), ...fotoNuove])];
     await conRiprova("manifest", async () => {
@@ -200,4 +223,20 @@ async function elenca(p: string): Promise<string[]> {
   const out: string[] = [];
   for (const x of await readdir(p)) out.push(...(await elenca(join(p, x))));
   return out;
+}
+
+export interface ContoGiro {
+  inizio: number;
+  asteFoto: number; // aste con le foto caricate in questo giro
+  file: number; // file caricati (schede, indice, foto, file del sito)
+  fileFoto: number; // di cui foto
+  tolti: number;
+  erroriFtp: number; // errori FTP, compresi quelli superati riprovando
+}
+
+/** Una riga di rapporto alla fine di ogni caricamento (anche se si interrompe). */
+export function rigaRapporto(c: ContoGiro, esito: string, fine: number): string {
+  const minuti = Math.round((fine - c.inizio) / 60_000);
+  return `📊 Rapporto giro (${esito}): aste con foto caricate ${c.asteFoto}, file caricati ${c.file} (foto ${c.fileFoto}), ` +
+    `file tolti ${c.tolti}, errori FTP ${c.erroriFtp}, durata ${minuti} min`;
 }

@@ -4,7 +4,7 @@
  * Carica solo ciò che è cambiato: sul server c'è `dati/manifest.json` con l'impronta di ogni file
  * e l'elenco delle aste di cui le foto sono già online. Toglie le schede e le foto delle aste
  * uscite dall'orizzonte. Le credenziali arrivano da variabili d'ambiente (segreti di GitHub o .env):
- *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD; FTP_CARTELLA facoltativa (di default: /www.<dominio>/prova se esiste, altrimenti /prova)
+ *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD; FTP_CARTELLA facoltativa (di default la cartella /www.<dominio> del sito, dal lancio 11/12)
  *   FTP_SICURO=no solo se l'hosting non accetta FTP cifrato.
  */
 import { createHash } from "node:crypto";
@@ -20,7 +20,22 @@ const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richie
   // liste del sito (Daniele, 11/12): «Avvisami quando esce» ed ebook «Il prezzo basso non basta»
   "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php"];
 
-interface Manifest {
+/** Ogni quanti file caricati si salva il manifest parziale (Daniele 12/12: era 1000). */
+export const MANIFEST_OGNI = 200;
+/** Errori FTP passeggeri: si riapre il collegamento e si riprova (12/12: «425 Rejected data connection» dopo ~4.200 file). */
+const TENTATIVI = 3;
+export function erroreRiprovabile(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown };
+  if (typeof e?.code === "number" && [421, 425, 426, 450, 451].includes(e.code)) return true;
+  if (typeof e?.code === "string" && ["ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "ECONNABORTED"].includes(e.code)) return true;
+  return /closed|timeout|ECONNRESET|socket hang up/i.test(String(e?.message ?? ""));
+}
+/** Ordine di caricamento: prima l'indice (Daniele 12/12), poi il resto nell'ordine in cui è stato elencato. */
+export function ordineCaricamento(percorsi: string[]): string[] {
+  return [...percorsi.filter((p) => p === "dati/indice.json"), ...percorsi.filter((p) => p !== "dati/indice.json")];
+}
+
+export interface Manifest {
   file: Record<string, string>; // percorso relativo → impronta
   foto: number[]; // aste con le foto già online
   cartella?: string; // cartella del server per cui vale il manifest
@@ -59,12 +74,12 @@ export class Pubblicazione {
   static async apri(): Promise<Pubblicazione> {
     const { FTP_CARTELLA } = process.env;
     const ftp = await Pubblicazione.collega();
-    // senza FTP_CARTELLA: sottocartella "prova" della cartella del sito (su Aruba di solito /www.dominio.it)
+    // senza FTP_CARTELLA: la cartella del sito (su Aruba di solito /www.dominio.it); dal lancio niente più /prova
     let cartella = FTP_CARTELLA?.replace(/\/$/, "");
     if (!cartella) {
       const radice = (await ftp.list("/")).filter((x) => x.isDirectory).map((x) => x.name);
       const www = radice.find((n) => /^www\./i.test(n));
-      cartella = www ? `/${www}/prova` : "/prova";
+      cartella = www ? `/${www}` : "/";
       console.log(`🌐 Pubblicazione: cartelle sul server ${JSON.stringify(radice)} → uso ${cartella}`);
     }
     await ftp.ensureDir(cartella);
@@ -84,7 +99,7 @@ export class Pubblicazione {
 
   /**
    * soloDati: carica solo dati/ (indice, schede, foto) e lascia com'è tutto il resto del server, anche i file del sito
-   * caricati a mano (es. su /prova/ prima dell'unione: Daniele 10/12). Senza, carica anche i FILE_SITO cambiati.
+   * caricati a mano. Senza, carica anche i FILE_SITO cambiati.
    */
   async carica(dirDati: string, asteVive: number[], soloDati = false) {
     const vive = new Set(asteVive);
@@ -112,24 +127,46 @@ export class Pubblicazione {
     let caricati = 0;
     const nuovo: Manifest = { file: {}, foto: [], cartella: this.cartella };
     let dirCorrente = "";
-    for (const [remoto, locale] of locali) {
+    // un'operazione FTP con riconnessione e fino a TENTATIVI tentativi, pausa crescente (5 s, 10 s)
+    const conRiprova = async (cosa: string, op: () => Promise<unknown>) => {
+      for (let t = 1; ; t++) {
+        try {
+          await op();
+          return;
+        } catch (err) {
+          if (t >= TENTATIVI || !erroreRiprovabile(err)) throw err;
+          console.warn(`   ⚠️  FTP (${cosa}), tentativo ${t}/${TENTATIVI}: ${err instanceof Error ? err.message : err}: riprovo`);
+          this.ftp.close();
+          await new Promise((r) => setTimeout(r, 5000 * t));
+          this.ftp = await Pubblicazione.collega();
+          dirCorrente = "";
+        }
+      }
+    };
+    for (const remoto of ordineCaricamento([...locali.keys()])) {
+      const locale = locali.get(remoto)!;
       const impronta = createHash("sha1").update(await readFile(locale)).digest("hex").slice(0, 16);
       nuovo.file[remoto] = impronta;
       if (this.manifest.file[remoto] === impronta) continue;
       const dir = posix.dirname(`${this.cartella}/${remoto}`);
-      if (dir !== dirCorrente) {
-        await this.ftp.ensureDir(dir);
-        dirCorrente = dir;
-      }
-      await this.ftp.uploadFrom(locale, `${this.cartella}/${remoto}`);
+      await conRiprova(remoto, async () => {
+        if (dir !== dirCorrente) {
+          await this.ftp.ensureDir(dir);
+          dirCorrente = dir;
+        }
+        await this.ftp.uploadFrom(locale, `${this.cartella}/${remoto}`);
+      });
       caricati++;
+      if (remoto === "dati/indice.json") console.log(`   indice caricato (${new Date().toISOString()})`);
       if (caricati % 200 === 0) console.log(`   caricati ${caricati} file…`);
-      // ogni 1000 file un manifest parziale: se il caricamento si interrompe, si riparte da qui
-      if (caricati % 1000 === 0) {
+      // ogni MANIFEST_OGNI file un manifest parziale: se il caricamento si interrompe, si riparte da qui
+      if (caricati % MANIFEST_OGNI === 0) {
         const parziale: Manifest = { file: { ...this.manifest.file }, foto: this.manifest.foto, cartella: this.cartella };
-        for (const [r] of locali) if (r in nuovo.file) parziale.file[r] = nuovo.file[r];
-        await this.ftp.ensureDir(`${this.cartella}/dati`);
-        await this.ftp.uploadFrom(Readable.from([JSON.stringify(parziale)]), `${this.cartella}/dati/manifest.json`);
+        for (const r of locali.keys()) if (r in nuovo.file) parziale.file[r] = nuovo.file[r];
+        await conRiprova("manifest parziale", async () => {
+          await this.ftp.ensureDir(`${this.cartella}/dati`);
+          await this.ftp.uploadFrom(Readable.from([JSON.stringify(parziale)]), `${this.cartella}/dati/manifest.json`);
+        });
         dirCorrente = "";
       }
     }
@@ -145,12 +182,14 @@ export class Pubblicazione {
         nuovo.file[remoto] = this.manifest.file[remoto]; // foto già online di un'asta viva
         continue;
       }
-      await this.ftp.remove(`${this.cartella}/${remoto}`).catch(() => {});
+      await conRiprova(`togli ${remoto}`, () => this.ftp.remove(`${this.cartella}/${remoto}`)).catch(() => {});
       tolti++;
     }
     nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id)), ...fotoNuove])];
-    await this.ftp.ensureDir(`${this.cartella}/dati`);
-    await this.ftp.uploadFrom(Readable.from([JSON.stringify(nuovo)]), `${this.cartella}/dati/manifest.json`);
+    await conRiprova("manifest", async () => {
+      await this.ftp.ensureDir(`${this.cartella}/dati`);
+      await this.ftp.uploadFrom(Readable.from([JSON.stringify(nuovo)]), `${this.cartella}/dati/manifest.json`);
+    });
     this.ftp.close();
     console.log(`🌐 Pubblicazione su Aruba: ${caricati} file caricati, ${tolti} tolti, foto di ${fotoNuove.length} aste nuove.`);
   }

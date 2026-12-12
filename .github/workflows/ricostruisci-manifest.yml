@@ -1,0 +1,39 @@
+# Ricostruzione del manifest della cartella principale (Daniele, 12/12/2026): censimento FTP di dati/aste/ e dati/foto/,
+# impronte dal manifest parziale e dallo zip della release, foto presenti segnate come online. Senza «scrivi» solo conteggi.
+name: Ricostruisci manifest
+on:
+  workflow_dispatch:
+    inputs:
+      scrivi:
+        description: "Scrivi il nuovo manifest sul server (il vecchio resta in dati/manifest-prima-della-ricostruzione.json)"
+        type: boolean
+        default: false
+      release:
+        description: "Tag della release con schede.zip"
+        default: "dati-lancio-2026-12-11"
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Scarica lo zip delle schede
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ github.event.inputs.release }}" -R "${{ github.repository }}" -p schede.zip -D rel
+          mkdir -p rel/schede && unzip -q rel/schede.zip -d rel/schede
+      - name: Censimento e manifest
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: npx tsx src/sito/ricostruisci-manifest.ts --zip rel/schede ${{ github.event.inputs.scrivi == 'true' && '--scrivi' || '' }}

@@ -85,7 +85,8 @@ async function main() {
         await giro(sotto, livello + 1);
       }
     };
-    await giro("/", 0);
+    const da = process.argv.indexOf("--da");
+    await giro(da > 0 ? process.argv[da + 1] : "/", da > 0 ? 2 : 0);
     ftpE.close();
     return;
   }

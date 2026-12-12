@@ -30,6 +30,17 @@
 
   // ───────────── card d'asta ─────────────
   var CASA = '<svg aria-hidden="true"><use href="#casa"/></svg>';
+  // <galleria> (funzione pura, provata in test/galleria.test.ts)
+  // a.foto = foto ONLINE dell'asta (0 finché non sono caricate sul sito): niente immagini né link «Altre foto» verso file che non ci sono
+  function galleria(a, casa) {
+    var n = Math.max(0, Number(a.foto) || 0), g = '';
+    if (!n) return '<div class="grande">' + casa + '</div><div class="senza-foto">Foto non disponibili</div>';
+    // le foto si aprono nella galleria dentro la pagina (data-foto = numero della foto); il link resta per chi non ha JavaScript
+    for (var i = 1; i <= Math.min(n, 4); i++) g += '<a class="' + (i === 1 ? 'grande' : '') + '" href="dati/foto/' + a.id + '/' + i + '.webp" data-foto="' + i + '" aria-label="Apri la foto ' + i + ' di ' + n + '">' + casa + '<img src="dati/foto/' + a.id + '/' + i + '.webp" alt="" loading="' + (i === 1 ? 'eager' : 'lazy') + '" onerror="this.remove()"></a>';
+    if (n > 4) g += '<a class="tutte" href="dati/foto/' + a.id + '/5.webp" data-foto="5">Altre foto (' + (n - 4) + ')</a>';
+    return g;
+  }
+  // </galleria>
   function badge(a){
     var occ = a.occ === 'libero' ? '<span class="b ok">Libero</span>' : a.occ === 'occupato' ? '<span class="b ko">Occupato</span>' : '<span class="b wa">Occupazione da verificare</span>';
     var dif = a.ab === false ? '<span class="b ok">Nessuna difformità in perizia</span>' : a.ab === true ? '<span class="b ko">Difformità segnalate</span>' : '<span class="b wa">Difformità da verificare</span>';
@@ -385,13 +396,7 @@
     $('h-scheda').textContent = a.tip + ' a ' + (a.com || '') + (a.pr ? ' (' + a.pr + ')' : '');
     $('sc-sotto').textContent = [a.ind, a.trib ? 'Tribunale di ' + a.trib : '', a.rge ? 'RGE ' + a.rge : '', a.lotto ? (/lotto/i.test(a.lotto) ? a.lotto.charAt(0) + a.lotto.slice(1).toLowerCase() : 'Lotto ' + a.lotto) : ''].filter(Boolean).join(' · ');
     // galleria
-    var g = '';
-    if (a.foto) {
-      // le foto si aprono nella galleria dentro la pagina (data-foto = numero della foto); il link resta per chi non ha JavaScript
-      for (var i = 1; i <= Math.min(a.foto, 4); i++) g += '<a class="' + (i === 1 ? 'grande' : '') + '" href="dati/foto/' + a.id + '/' + i + '.webp" data-foto="' + i + '" aria-label="Apri la foto ' + i + ' di ' + a.foto + '">' + CASA + '<img src="dati/foto/' + a.id + '/' + i + '.webp" alt="" loading="' + (i === 1 ? 'eager' : 'lazy') + '" onerror="this.remove()"></a>';
-      if (a.foto > 4) g += '<a class="tutte" href="dati/foto/' + a.id + '/5.webp" data-foto="5">Altre foto (' + (a.foto - 4) + ')</a>';
-    } else g = '<div class="grande">' + CASA + '</div><div class="senza-foto">Foto non pubblicate sul PVP</div>';
-    $('sc-galleria').innerHTML = g;
+    $('sc-galleria').innerHTML = galleria(a, CASA);
     $('sc-galleria').classList.toggle('galleria--vuota', !a.foto);
     // sintesi
     var k = [];

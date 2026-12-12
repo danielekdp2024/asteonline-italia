@@ -131,6 +131,7 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+          FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
         # SITO_SENZA_FOTO=true (variabile del repository): niente foto finché non sono ricopiate in dati/foto (Daniele, 12/12)
         run: npm run sito:esporta -- --pubblica ${{ vars.SITO_SENZA_FOTO == 'true' && '--senza-foto' || '' }}
 

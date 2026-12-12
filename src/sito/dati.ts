@@ -122,3 +122,16 @@ export function senzaNomi(testo: string | null | undefined): string | null {
   });
   return t.replace(/\s+([,.;:)])/g, "$1").replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").trim() || null;
 }
+
+/** Limite di aste con foto nuove per giro (variabile FOTO_PER_NOTTE): vuota o non valida = nessun limite. */
+export function limiteFoto(valore: string | undefined): number {
+  const n = Number(valore);
+  return valore && Number.isInteger(n) && n > 0 ? n : Infinity;
+}
+
+/** Foto da dichiarare nell'indice e nella scheda: tutte se sono online o pronte per il caricamento, altrimenti 0.
+ *  manifestNoto = false (esportazione locale senza --pubblica): non si sa cosa c'è online, si dichiarano tutte. */
+export function fotoDichiarate(totali: number, o: { online: boolean; pronte: boolean; manifestNoto: boolean }): number {
+  if (!totali) return 0;
+  return o.online || o.pronte || !o.manifestNoto ? totali : 0;
+}

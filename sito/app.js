@@ -549,9 +549,14 @@
       var dove = $('consulenza');
       // dalla home si porta in vista il titolo della sezione (sotto la testata fissa, anche su telefono)
       if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('h-chiusura'); }
-      dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true });
-      // il titolo resta sotto la testata fissa: si scende un po' meno (su telefono si vedeva solo il modulo)
-      if (dove === $('h-chiusura')) window.scrollBy(0, -((document.querySelector('header') || {}).offsetHeight || 72) - 16);
+      var vai = function(){
+        dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true });
+        // il titolo resta sotto la testata fissa: si scende un po' meno (su telefono si vedeva solo il modulo)
+        if (dove === $('h-chiusura')) window.scrollBy(0, -((document.querySelector('header') || {}).offsetHeight || 72) - 16);
+      };
+      vai();
+      // aprendo il link #consulenza il browser salta da solo all'ancora del modulo a pagina caricata: si rimette il titolo in vista
+      if (document.readyState !== 'complete') window.addEventListener('load', function(){ setTimeout(vai, 0); }, { once: true });
       return;
     }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';

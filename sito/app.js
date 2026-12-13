@@ -444,6 +444,26 @@
     $('ris-sintesi').textContent = 'Le aste non sono disponibili in questo momento. Riprova tra poco.';
   }
 
+  // <consulenza> (funzione pura, provata in test/consulenza-ebook.test.ts)
+  // #consulenza-ebook (link della mail dell'ebook, Daniele 13/12): stesso modulo in fondo alla home, titolo e testo propri,
+  // e la richiesta arriva con origine «ebook». Con #consulenza e in tutti gli altri casi restano i testi della pagina.
+  function testiConsulenza(h) {
+    if (h !== 'consulenza-ebook') return null;
+    return {
+      titolo: 'Stai pensando di comprare in asta?',
+      testo: "Hai letto la guida e vuoi capire se l'immobile che hai in mente è un'occasione o un problema? Richiedi una consulenza: la prima è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.",
+      origine: 'ebook'
+    };
+  }
+  // </consulenza>
+  var chiusuraBase = { titolo: $('h-chiusura').textContent, testo: $('p-chiusura').textContent };
+  var origineConsulenza = '';
+  function chiusura(h){
+    var t = testiConsulenza(h) || chiusuraBase;
+    $('h-chiusura').textContent = t.titolo; $('p-chiusura').textContent = t.testo;
+    origineConsulenza = t.origine || '';
+  }
+
   // il modulo di consulenza è uno solo: nella scheda (su un'asta) o in fondo alla home (senza asta)
   var fcCasa = $('consulenza').parentNode, fcDopo = $('consulenza').nextSibling;
   function moduloIn(dove){
@@ -521,13 +541,18 @@
     // vecchio link #salva (modulo «salva la ricerca», tolto il 16/11/2026): porta alla consulenza
     if (h === 'salva') { h = 'consulenza'; history.replaceState(null, '', '#consulenza'); }
     if (/(^|\/)confronto$/.test(h)) { h = h.replace(/confronto$/, 'consulenza'); history.replaceState(null, '', '#' + h); }
+    chiusura(h);
     var m = h.match(/^asta\/(\d+)(\/consulenza)?$/);
     if (m) return scheda(m[1], !!m[2]);
     if (h.indexOf('cerca') === 0) return risultati(parametri(h));
-    if (h === 'consulenza') {
+    if (h === 'consulenza' || h === 'consulenza-ebook') {
       var dove = $('consulenza');
-      if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('consulenza-home').parentNode; }
-      dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true }); return;
+      // dalla home si porta in vista il titolo della sezione (sotto la testata fissa, anche su telefono)
+      if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('h-chiusura'); }
+      dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true });
+      // il titolo resta sotto la testata fissa: si scende un po' meno (su telefono si vedeva solo il modulo)
+      if (dove === $('h-chiusura')) window.scrollBy(0, -((document.querySelector('header') || {}).offsetHeight || 72) - 16);
+      return;
     }
     document.title = 'AsteOnline Italia · Aste giudiziarie con dati dal PVP';
     mostra('home');
@@ -612,6 +637,7 @@
     dati.append('messaggio', $('c-msg').value.trim()); dati.append('consenso_email', '1'); dati.append('consenso_telefono', '1');
     dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
     dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
+    dati.append('origine', astaCorrente ? '' : origineConsulenza);
     invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
     fetch('richiesta.php', { method: 'POST', body: dati })
       .then(function(r){ return r.json().catch(function(){ return { ok: false }; }); })

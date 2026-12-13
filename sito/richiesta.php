@@ -61,6 +61,8 @@ $okEmail = campo('consenso_email', 5) === '1';
 $okTelefono = campo('consenso_telefono', 5) === '1';
 $astaId = preg_match('/^\d{1,12}$/', campo('asta', 12)) ? campo('asta', 12) : '';
 $pagina = una_riga(campo('pagina', 300));
+// origine della richiesta (13/12): «ebook» = dal link della mail dell'ebook «Il prezzo basso non basta» (#consulenza-ebook)
+$origine = campo('origine', 10) === 'ebook' ? 'ebook' : '';
 
 $mancano = [];
 if ($nome === '') $mancano[] = 'nome';
@@ -111,6 +113,7 @@ if ($asta) {
   $oggetto = 'Richiesta di consulenza (senza asta specifica)';
   $righeAsta = ['ASTA', '  Nessuna: richiesta generica dalla pagina principale.'];
 }
+if ($origine === 'ebook') $oggetto = 'Richiesta di consulenza dall\'ebook «Il prezzo basso non basta»';
 $corpo = implode("\n", array_merge(
   ['Nuova richiesta di consulenza dal sito AsteOnline Italia.', ''],
   ['CHI SCRIVE', "  Nome: $nome", "  Recapito: $recapito", ''],
@@ -118,7 +121,8 @@ $corpo = implode("\n", array_merge(
   $righeAsta, [''],
   ['CONSENSI (caselle obbligatorie, non preselezionate)', "  Accettato: «" . CONSENSO_EMAIL . "» il $quando",
    "  Accettato: «" . CONSENSO_TELEFONO . "» il $quando", "  Informativa privacy: presa visione", "  Indirizzo IP: $ip",
-   "  Pagina: " . ($pagina !== '' ? $pagina : $base), ''],
+   "  Pagina: " . ($pagina !== '' ? $pagina : $base),
+   "  Origine: " . ($origine === 'ebook' ? "ebook «Il prezzo basso non basta» (link della mail)" : 'sito'), ''],
   ['La prima consulenza è sempre gratuita: ricontattare nel più breve tempo possibile.']
 ));
 

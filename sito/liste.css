@@ -44,17 +44,13 @@
 .pl-fatto b{display:block;font-family:var(--f-display);font-weight:500;font-size:var(--t-h3);color:var(--blu);margin-bottom:6px}
 .pl-fatto p{margin:6px 0 0;color:var(--blu)}
 /* copertina piatta: angoli appena arrotondati, ombra morbida, nessun box dietro */
-.cop-piatta{display:block;width:100%;max-width:300px;height:auto;aspect-ratio:2/3;border-radius:5px;box-shadow:0 18px 40px -18px rgba(12,42,82,.45),0 4px 10px rgba(12,42,82,.12)}
-/* ebook: copertina segnaposto sopra il modulo */
+.cop-piatta{display:block;width:100%;max-width:300px;height:auto;aspect-ratio:2/3;border-radius:10px;box-shadow:0 18px 40px -18px rgba(12,42,82,.45),0 4px 10px rgba(12,42,82,.12)}
+/* ebook: copertina sopra il modulo */
 .cop-ebook{max-width:170px;margin:0 auto 24px}
 @media (min-width:880px){.cop-ebook{max-width:220px}}
-/* mockup 3D del libro (solo libro.html) */
-.libro3d{perspective:1400px;display:flex;justify-content:center;padding:12px 0 28px}
-.libro3d .l3d{position:relative;width:min(52vw, 220px);aspect-ratio:2/3;transform-style:preserve-3d;transform:rotateY(-24deg) rotateX(4deg)}
-.libro3d img{position:absolute;inset:0;width:100%;height:100%;border-radius:2px 5px 5px 2px;box-shadow:inset 4px 0 6px rgba(0,0,0,.18)}
-.libro3d .l3d-dorso{position:absolute;top:0;left:0;width:34px;height:100%;background:linear-gradient(90deg,#071A33,#0C2A52 60%,#12355F);transform:rotateY(-90deg);transform-origin:left center}
-.libro3d .l3d-pagine{position:absolute;top:3px;right:0;width:32px;height:calc(100% - 6px);background:repeating-linear-gradient(90deg,#fdfdfb 0 2px,#e8e6df 2px 3px);transform:rotateY(90deg) translateZ(0);transform-origin:right center}
-.libro3d .l3d-ombra{position:absolute;left:8%;right:-6%;bottom:-22px;height:26px;background:radial-gradient(closest-side,rgba(12,42,82,.35),transparent);filter:blur(4px);transform:translateZ(-40px)}
+/* libro: copertina piatta in apertura (solo libro.html) */
+.cop-libro{max-width:220px;margin:8px auto 28px}
+@media (min-width:880px){.cop-libro{max-width:300px;margin-top:36px}}
 /* autore */
 .pl-autore{display:grid;grid-template-columns:72px 1fr;gap:16px;align-items:start;margin-top:40px;padding-top:28px;border-top:1px solid var(--bordi)}
 .pl-autore img{width:72px;height:72px;border-radius:50%;object-fit:cover}
@@ -69,11 +65,8 @@
   .pl-testa{padding:28px 40px}
   .pl-main{padding:16px 40px 80px}
   .pl-griglia{grid-template-columns:minmax(0, 1.1fr) minmax(0, .9fr);gap:64px}
-  .pl-libro{grid-template-columns:minmax(0, .8fr) minmax(0, 1.2fr);align-items:center}
-  .libro3d{padding:24px 0}
-  .libro3d .l3d{width:min(30vw, 320px)}
+  .pl-libro{grid-template-columns:minmax(0, .8fr) minmax(0, 1.2fr);align-items:start}
   .pl-modulo{padding:32px}
   .pl-salta{display:none}
   .pl-piede div{padding:24px 40px}
 }
-@media (prefers-reduced-motion:no-preference){ .libro3d .l3d{transition:transform .6s var(--ease)} .libro3d:hover .l3d{transform:rotateY(-14deg) rotateX(2deg)} }

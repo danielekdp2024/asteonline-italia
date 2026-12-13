@@ -66,10 +66,7 @@
   .pl-main{padding:16px 40px 80px}
   .pl-griglia{grid-template-columns:minmax(0, 1.1fr) minmax(0, .9fr);gap:64px}
   .pl-libro{grid-template-columns:minmax(0, .8fr) minmax(0, 1.2fr);align-items:start}
-  .libro3d{padding:24px 0}
-  .libro3d .l3d{width:min(30vw, 320px)}
   .pl-modulo{padding:32px}
   .pl-salta{display:none}
   .pl-piede div{padding:24px 40px}
 }
-@media (prefers-reduced-motion:no-preference){ .libro3d .l3d{transition:transform .6s var(--ease)} .libro3d:hover .l3d{transform:rotateY(-14deg) rotateX(2deg)} }

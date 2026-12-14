@@ -55,6 +55,15 @@ export const NOME_NON_PERIZIA =
   "(avviso|ordinanz|foto|planimetri|decreto|bando|istanza|verbale|elaborato[ _.-]*grafic|catast|visura)";
 
 /**
+ * Condizione SQL (tabella `aste` con alias `a`): l'asta è ancora in vendita, cioè ci si può ancora partecipare.
+ * Fuori le sospese, rinviate, revocate, concluse e ogni annuncio che il PVP ha chiuso (stato_annuncio_pvp «C»:
+ * sospensione, eliminazione dell'inserzione, procedura estinta) anche se da noi lo stato è ancora `in_corso`
+ * perché la scheda non è stata riletta dopo la correzione del 14/12/2026.
+ * Il sito pubblica solo queste: una vendita che non si terrà non deve comparire tra le attive.
+ */
+export const ASTA_IN_VENDITA = `(a.stato = 'in_corso' and a.stato_annuncio_pvp is distinct from 'C')`;
+
+/**
  * Quali allegati sono perizie: tipo PERIZ o STIMA; gli allegati generici (ALTRO o senza tipo) con "perizia", "stima"
  * o "CTU" nel nome (regola storica, invariata); e qualsiasi allegato con un nome da perizia (NOME_PERIZIA) che non sia
  * di un altro documento (NOME_NON_PERIZIA). Le colonne sono quelle di `allegati`, senza alias.
@@ -232,11 +241,11 @@ export class Repo {
     await this.q("update aste set stato = 'rimossa', ultimo_controllo = now(), aggiornato_il = now() where id_annuncio = $1", [idAnnuncio]);
   }
 
-  /** Prezzo, offerta minima e data di vendita salvati, per confrontarli con l'elenco del PVP. */
-  async datiElenco(ids: number[]): Promise<Map<number, { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }>> {
+  /** Prezzo, offerta minima, data di vendita e stato salvati, per confrontarli con l'elenco del PVP. */
+  async datiElenco(ids: number[]): Promise<Map<number, { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null; stato: string | null }>> {
     if (!ids.length) return new Map();
-    const r = await this.q<{ id_annuncio: string; prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }>(
-      `select id_annuncio, prezzo_base, offerta_minima, to_char(data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita
+    const r = await this.q<{ id_annuncio: string; prezzo_base: unknown; offerta_minima: unknown; vendita: string | null; stato: string | null }>(
+      `select id_annuncio, prezzo_base, offerta_minima, to_char(data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita, stato
        from aste where id_annuncio = any($1::bigint[])`,
       [ids],
     );

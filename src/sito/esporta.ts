@@ -1,6 +1,7 @@
 /**
  * Esporta i dati del sito: dopo la raccolta notturna scrive in `sito/dati/`
- *   - indice.json        tutte le aste immobiliari future (card, ricerca, occasioni, numeri)
+ *   - indice.json        tutte le aste immobiliari future ancora in vendita (card, ricerca, occasioni, numeri):
+ *                        niente sospese, rinviate, revocate o chiuse dal PVP (ASTA_IN_VENDITA)
  *   - aste/{id}.json     la scheda completa di ogni asta
  *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
  * Il sito è statico: legge questi file e non tocca mai il database (che resta privato).
@@ -22,7 +23,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
+import { ASTA_IN_VENDITA, connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
@@ -115,7 +116,7 @@ async function main() {
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
      from aste a
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
-     where a.stato <> 'rimossa' and a.dettaglio_completo
+     where ${ASTA_IN_VENDITA} and a.dettaglio_completo
        and a.categoria not in ('beni_mobili', 'crediti_societa')
        and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
      order by a.data_ora_vendita`,

@@ -35,6 +35,9 @@ const ERRORI = [
   'consenso_scheda_mancante' => [400, 'Per ricevere la scheda devi accettare l\'invio per email della scheda e delle comunicazioni sulla richiesta.'],
   'consensi_consulenza_mancanti' => [400, 'Per la consulenza servono entrambi i consensi: contatto per email e per telefono.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
+  'limite_giornaliero' => [503, 'In questo momento riceviamo troppe richieste. Riprova tra qualche ora.'],
+  'non_autorizzato' => [503, 'Il servizio non è disponibile in questo momento. Riprova più tardi.'],
+  'richiesta_non_valida' => [400, 'Richiesta non valida.'],
   'coda_piena' => [503, 'In questo momento abbiamo molte richieste: riprova tra qualche ora.'],
   'non_trovata' => [404, 'Richiesta non trovata.'],
 ];
@@ -75,7 +78,9 @@ function rpc(array $imp, string $funzione, array $argomenti): ?array {
   curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => json_encode($argomenti, JSON_UNESCAPED_UNICODE),
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
+    CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
+      // firma del sito (migrazione 0022): il database, quando è attivata, rifiuta le chiamate che non la portano
+      !empty($imp['firma_db']) ? ['x-aoi-firma: ' . $imp['firma_db']] : []),
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_CONNECTTIMEOUT => 5,
     CURLOPT_TIMEOUT => 10,

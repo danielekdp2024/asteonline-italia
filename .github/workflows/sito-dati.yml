@@ -24,4 +24,7 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+          # facoltative, come nel giro notturno: vedi raccolta.yml
+          FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
+          SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
         run: npm run sito:esporta -- --pubblica --senza-foto

@@ -132,8 +132,28 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
           FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
+          # facoltative: aste già online di cui contare le foto a ogni giro (predefinito 1500) e calo massimo
+          # tollerato tra sito ed esportazione, in percento (predefinito 20; 100 = nessun controllo sul calo)
+          FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
+          SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
         # SITO_SENZA_FOTO=true (variabile del repository): niente foto finché non sono ricopiate in dati/foto (Daniele, 12/12)
         run: npm run sito:esporta -- --pubblica ${{ vars.SITO_SENZA_FOTO == 'true' && '--senza-foto' || '' }}
+
+      # Giro fermato per sicurezza (manifest illeggibile, esportazione vuota o molto più piccola del sito):
+      # avviso-sito.md (prima riga = titolo) diventa una segnalazione GitHub, che arriva via email. Una sola aperta per titolo.
+      - name: Avviso via email
+        if: always() && (hashFiles('avviso-sito.md') != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titolo=$(head -n 1 avviso-sito.md)
+          aperte=$(gh issue list --state open --search "\"$titolo\" in:title" --json title --jq "[.[] | select(.title == \"$titolo\")] | length")
+          if [ "$aperte" = "0" ]; then
+            { printf '@%s\n\n' "${{ github.repository_owner }}"; tail -n +2 avviso-sito.md; } > corpo.md
+            gh issue create --title "$titolo" --body-file corpo.md
+          else
+            echo "Segnalazione già aperta: $titolo"
+          fi
 
   # Finché c'è arretrato (o è appena iniziata una regione nuova) parte subito un'altra raccolta.
   # Solo con il repository pubblico: per quelli privati GitHub concede pochi minuti al mese.

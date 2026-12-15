@@ -1,6 +1,7 @@
 # Caricamento d'emergenza dei dati del sito (Daniele, 11/12/2026, lancio): invece di 17.000 file uno per uno
 # carica su Aruba uno zip con le schede, lo scompatta sul server con un PHP usa-e-getta protetto da un codice casuale
-# (che poi si cancella da solo), carica indice.json e i file del sito di main.
+# (che poi si cancella da solo) e carica indice.json. I file del sito NON li carica più (Daniele 15/12, audit M11):
+# l'elenco è uno solo, FILE_SITO in src/sito/pubblica.ts, e li porta il giro («Aggiorna sito (solo dati)» o la notte).
 name: Carica dati (zip)
 on:
   workflow_dispatch:
@@ -8,10 +9,6 @@ on:
       release:
         description: "Tag della release con schede.zip e indice.json"
         default: "dati-lancio-2026-12-11"
-      solo_sito:
-        description: "Solo i file del sito di main, senza schede e indice"
-        type: boolean
-        default: false
 jobs:
   carica:
     runs-on: ubuntu-latest
@@ -21,7 +18,6 @@ jobs:
         with:
           ref: main
       - name: Scarica zip e indice
-        if: github.event.inputs.solo_sito != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "${{ github.event.inputs.release }}" -R "${{ github.repository }}" -D rel
@@ -31,7 +27,6 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           CARTELLA: ${{ vars.FTP_CARTELLA }}
-          SOLO_SITO: ${{ github.event.inputs.solo_sito }}
         run: |
           set -eu
           K=$(openssl rand -hex 24)
@@ -54,14 +49,9 @@ jobs:
           PHP
           U="ftp://$FTP_HOST$CARTELLA"
           up() { curl -sS --ssl-reqd --ftp-create-dirs --retry 3 --user "$FTP_UTENTE:$FTP_PASSWORD" -T "$1" "$U/$2"; }
-          if [ "$SOLO_SITO" != "true" ]; then
-            up rel/schede.zip dati/_schede.zip
-            up "$N" "$N"
-            R=$(curl -sS --max-time 600 "https://www.asteonlineitalia.it/$N?k=$K"); echo "Scompattamento: $R"
-            echo "$R" | grep -q "errore=$" || { echo "::error::scompattamento non riuscito"; exit 1; }
-            up rel/indice.json dati/indice.json
-          fi
-          for f in index.html app.js styles.css privacy.html analisi.html libro.html il-prezzo-basso-non-basta.html liste.css liste.js iscrizione.php disiscrizione.php pagamento.html pagamento.php condizioni-di-vendita.html assets/libro/copertina-400.jpg assets/libro/copertina-400.webp assets/libro/copertina-800.jpg assets/libro/copertina-800.webp; do
-            up "sito/$f" "$f"; echo "caricato $f"
-          done
+          up rel/schede.zip dati/_schede.zip
+          up "$N" "$N"
+          R=$(curl -sS --max-time 600 "https://www.asteonlineitalia.it/$N?k=$K"); echo "Scompattamento: $R"
+          echo "$R" | grep -q "errore=$" || { echo "::error::scompattamento non riuscito"; exit 1; }
+          up rel/indice.json dati/indice.json
           curl -sS -o /dev/null -w "indice.json: %{http_code}\n" "https://www.asteonlineitalia.it/dati/indice.json"

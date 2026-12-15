@@ -9,7 +9,7 @@
  * (100 annunci per richiesta) fino ad arrivare a oggi. L'elenco riporta già prezzo, offerta
  * minima e data: così con poche centinaia di richieste si sa
  *   - quali aste sono nuove (non ancora nel database) → si scaricano per intero;
- *   - quali aste note sono cambiate (prezzo, offerta minima, data) → si riapre la scheda;
+ *   - quali aste note sono cambiate (prezzo, offerta minima, data, esito comparso) → si riapre la scheda;
  *   - quali aste future note NON sono più nell'elenco → si riapre la scheda (rimossa, sospesa…).
  * Il PVP non ha filtri per data né per provincia: si filtra per regione e poi lato nostro.
  */
@@ -24,7 +24,7 @@ const MAX_PAGINE = 2000;
 export interface EsitoElenco {
   /** Annunci futuri nelle nostre zone non ancora nel database. */
   candidati: Map<number, ElementoRicerca>;
-  /** Aste già note il cui prezzo, offerta minima o data nell'elenco differisce dal database. */
+  /** Aste già note il cui prezzo, offerta minima, data o esito nell'elenco differisce dal database. */
   cambiate: number[];
   /** Tutti gli annunci futuri visti nell'elenco (per trovare quelli spariti). */
   visti: Set<number>;
@@ -37,11 +37,16 @@ const minuto = (s: string | null | undefined) => (s ?? "").replace(" ", "T").sli
 const stessoNumero = (a: unknown, b: unknown) =>
   a == null || b == null ? a == null && b == null : Math.abs(Number(a) - Number(b)) < 0.005;
 
-export function eCambiata(el: ElementoRicerca, db: { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null }): boolean {
+export function eCambiata(
+  el: ElementoRicerca,
+  db: { prezzo_base: unknown; offerta_minima: unknown; vendita: string | null; stato?: string | null },
+): boolean {
   return (
     !stessoNumero(el.prezzoBaseAsta, db.prezzo_base) ||
     (el.offertaMinima != null && !stessoNumero(el.offertaMinima, db.offerta_minima)) ||
-    minuto(el.dataOraVendita) !== minuto(db.vendita)
+    minuto(el.dataOraVendita) !== minuto(db.vendita) ||
+    // l'elenco riporta già un esito (SOSPE, ASDES, AGGIU…) ma da noi l'asta risulta ancora in corso
+    (!!el.esito && db.stato === "in_corso")
   );
 }
 

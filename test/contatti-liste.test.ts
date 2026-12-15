@@ -1,9 +1,9 @@
 /**
- * Liste del sito (migration 0019, Daniele 11/12): «Avvisami quando esce» (lista_libro) ed ebook «Il prezzo basso non
+ * Liste del sito (migration 0019, Daniele 11/12; una sola mail per casella e limiti dalla 0022, 14/12): «Avvisami quando esce» (lista_libro) ed ebook «Il prezzo basso non
  * basta» (ebook_prezzo_basso). Postgres reale (PGlite).
  */
 import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto";
 
@@ -19,7 +19,9 @@ const righe = async () => (await db.query<any>("select * from contatti_liste ord
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SUPABASE_FINTO);
-  await db.exec(readFileSync("supabase/migrations/0019_contatti_liste.sql", "utf8"));
+  for (const f of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()) {
+    await db.exec(readFileSync(`supabase/migrations/${f}`, "utf8"));
+  }
 }, 60000);
 
 beforeEach(async () => { await db.exec("delete from contatti_liste;"); });
@@ -75,7 +77,7 @@ describe("consensi e disiscrizione", () => {
     // codici sbagliati: solo «no», senza dire altro
     for (const t of ["", "abc", "00000000-0000-0000-0000-000000000000", "x' or 1=1 --"])
       expect((await db.query<{ r: any }>("select contatto_disiscrivi($1) as r", [t])).rows[0].r).toEqual({ ok: false });
-    // si riiscrive dal sito: torna attivo e riceve la mail
+    // si riiscrive dal sito: torna attivo e, siccome la mail non era mai partita, la riceve
     await iscrivi();
     expect((await righe())[0].disiscritto_il).toBeNull();
     expect((await righe())[0].mail_da_inviare).toBe(true);
@@ -94,7 +96,7 @@ describe("consensi e disiscrizione", () => {
 describe("contatto_iscrivi", () => {
   it("salva nome, email minuscola, origine, data del consenso e campagna", async () => {
     expect(await iscrivi({ email: " Mario@Esempio.IT ", origine: "ebook_prezzo_basso",
-      utm: { utm_source: "facebook", utm_campaign: "lancio", fbclid: "x", altro: "y" } })).toEqual({ ok: true, nuovo: true });
+      utm: { utm_source: "facebook", utm_campaign: "lancio", fbclid: "x", altro: "y" } })).toEqual({ ok: true });
     const [r] = await righe();
     expect(r.email).toBe("mario@esempio.it");
     expect(r.origine).toBe("ebook_prezzo_basso");
@@ -105,7 +107,7 @@ describe("contatto_iscrivi", () => {
 
   it("niente doppioni: la stessa email sulla stessa lista aggiorna la riga; su un'altra lista è un contatto diverso", async () => {
     await iscrivi({ utm: { utm_source: "google" } });
-    expect(await iscrivi({ nome: "Mario Rossi", email: "MARIO@esempio.it", utm: { utm_source: "facebook" } })).toEqual({ ok: true, nuovo: false });
+    expect(await iscrivi({ nome: "Mario Rossi", email: "MARIO@esempio.it", utm: { utm_source: "facebook" } })).toEqual({ ok: true });
     await iscrivi({ origine: "ebook_prezzo_basso" });
     const r = await righe();
     expect(r.length).toBe(2);
@@ -129,7 +131,7 @@ describe("contatto_iscrivi", () => {
     expect((await iscrivi({ email: "a9@esempio.it", ip: "ip2" })).ok).toBe(true);
   });
 
-  it("mail: una seconda iscrizione subito dopo l'invio non rimanda la mail; dopo 10 minuti sì", async () => {
+  it("mail: una sola per indirizzo e per lista; una seconda iscrizione non la rimanda, nemmeno dopo giorni (0022)", async () => {
     await iscrivi();
     const [{ id }] = await righe();
     await db.query("select contatto_inviato($1, null)", [id]);
@@ -137,7 +139,10 @@ describe("contatto_iscrivi", () => {
     expect((await righe())[0].mail_da_inviare).toBe(false);
     await db.query("update contatti_liste set mail_inviata_il = now() - interval '11 minutes'");
     await iscrivi();
-    expect((await righe())[0].mail_da_inviare).toBe(true);
+    expect((await righe())[0].mail_da_inviare).toBe(false);
+    await db.query("update contatti_liste set mail_inviata_il = now() - interval '30 days'");
+    await iscrivi();
+    expect((await righe())[0].mail_da_inviare).toBe(false);
   });
 
   it("servizio: da inviare, inviata, in attesa (PDF mancante) resta da inviare", async () => {
@@ -156,7 +161,9 @@ describe("contatto_iscrivi", () => {
     await expect(db.query("select * from contatti_liste")).rejects.toThrow();
     await db.exec("rollback;");
     await db.exec("begin;" + comeUtente("anon"));
-    expect((await db.query<{ r: any }>("select contatto_iscrivi('Ada','ada@esempio.it','lista_libro',true) as r")).rows[0].r.ok).toBe(true);
+    expect((await db.query<{ r: any }>("select contatto_iscrivi('Ada','ada@esempio.it','lista_libro',true,'{}'::jsonb,null,repeat('a',64)) as r")).rows[0].r.ok).toBe(true);
+    // senza l'impronta IP che manda il PHP, dal sito non si entra (0022)
+    expect((await db.query<{ r: any }>("select contatto_iscrivi('Ada','ada2@esempio.it','lista_libro',true) as r")).rows[0].r).toEqual({ ok: false, errore: "richiesta_non_valida" });
     await expect(db.query("select * from contatti_da_inviare(10)")).rejects.toThrow();
     await db.exec("rollback;");
   });

@@ -18,7 +18,9 @@ import { Client } from "basic-ftp";
 const SITO = "sito";
 const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "analizza.php", "analisi.html", "assets",
   // liste del sito (Daniele, 11/12): «Avvisami quando esce» ed ebook «Il prezzo basso non basta»
-  "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php"];
+  "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php",
+  // indicizzazione (Daniele, 15/12): il sito esce dal «noindex» della prova
+  "robots.txt", "sitemap.xml"];
 
 /** Ogni quanti file caricati si salva il manifest parziale (Daniele 12/12: era 1000). */
 export const MANIFEST_OGNI = 200;

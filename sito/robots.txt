@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /gestione/
+Disallow: /prova/
+
+Sitemap: https://www.asteonlineitalia.it/sitemap.xml

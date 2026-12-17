@@ -3,7 +3,7 @@
  * ESEMPIO delle impostazioni di analizza.php (richiesta di analisi da un link).
  *
  * Su Aruba: copiare questo file come `impostazioni-coda.php` nella cartella del sito
- * (/www.asteonlineitalia.it/, cioè sopra /prova/) e caricarlo una volta via FTP.
+ * (/www.asteonlineitalia.it/, la cartella del sito dal lancio dell'11/12/2026) e caricarlo una volta via FTP.
  * Il file vero NON va nel repo (è in .gitignore) e il workflow notturno non lo carica né lo cancella.
  */
 return [

@@ -1,0 +1,33 @@
+# Test e controllo dei tipi su ogni PR e su main (17/12/2026). Nessun segreto: i test usano database e FTP finti.
+# Serve alla regola di main «test verdi prima dell'unione»: il controllo richiesto si chiama «test».
+# Niente filtro sui percorsi: un controllo richiesto che su una PR non parte la terrebbe bloccata.
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Gli script del Mac mini (scripts/mac/*.sh) sono in zsh e alcune prove li controllano: sui server di GitHub zsh non c'è.
+      - name: zsh per le prove degli script del Mac mini
+        run: command -v zsh || (sudo apt-get update -qq && sudo apt-get install -y -qq zsh) && zsh --version
+      - name: Controllo dei tipi
+        run: npm run typecheck
+      - name: Test
+        run: npm test

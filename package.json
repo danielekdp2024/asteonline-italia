@@ -24,7 +24,9 @@
     "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts",
     "sito:versioni": "tsx src/sito/versioni.ts",
     "sito:comuni": "tsx src/sito/comuni.ts",
-    "foto:ag": "tsx src/foto-ag.ts"
+    "foto:ag": "tsx src/foto-ag.ts",
+    "foto:astalegale": "tsx src/foto-astalegale.ts",
+    "portale": "tsx src/portale.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

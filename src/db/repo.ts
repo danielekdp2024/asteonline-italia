@@ -12,13 +12,18 @@ export const RICHIESTE_RACCOLTA_VERA = 200;
 
 export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 
+/** Esegue `fn` in una transazione: commit se finisce, rollback se lancia un errore. */
+export type Transazione = <T>(fn: (q: Query) => Promise<T>) => Promise<T>;
+
 /** Connessione a Supabase/Postgres da DATABASE_URL. */
-export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void> }> {
+export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void>; transazione: Transazione }> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connect_timeout: 30 });
   return {
     q: async (text, params = []) => (await sql.unsafe(text, params as any[])) as any,
     chiudi: () => sql.end({ timeout: 5 }),
+    transazione: (fn) =>
+      sql.begin((tx) => fn(async (text, params = []) => (await tx.unsafe(text, params as any[])) as any)) as Promise<any>,
   };
 }
 
@@ -335,6 +340,47 @@ export class Repo {
       [sito, host, limite],
     );
     return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /**
+   * Aste per le foto da astalegale.net (contratto PRO): future, senza foto del PVP, con la scheda
+   * www.astalegale.net in siti[] del PVP. Si ricontrollano dopo 7 giorni se erano 'niente' o 'errore'.
+   * Con `ids` si limita a quelle aste (es. l'area di prova del 17/12).
+   */
+  async asteSenzaFotoAstalegale(limite: number, ids?: number[]) {
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null }>(
+      `select id_annuncio, url, sigla_provincia from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = 'astalegale'
+         where a.stato = 'in_corso'
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+           and s->>'urlInserizione' ilike 'https://www.astalegale.net/%'
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte in ('pvp', 'astalegale'))
+           and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '7 days'))
+           and ($2::bigint[] is null or a.id_annuncio = any($2::bigint[]))
+         order by a.id_annuncio, e.n
+       ) x
+       order by data_ora_vendita
+       limit $1`,
+      [limite, ids ?? null],
+    );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /** Interruttore unico del portale (tabella portali_esterni). Senza riga = spento. */
+  async portale(portale: string): Promise<{ acceso: boolean; motivo: string | null; cambiato_il: Date | null }> {
+    const r = await this.q<{ acceso: boolean; motivo: string | null; cambiato_il: Date }>(
+      `select acceso, motivo, cambiato_il from portali_esterni where portale = $1`,
+      [portale],
+    );
+    return r[0] ?? { acceso: false, motivo: "portale non presente in portali_esterni", cambiato_il: null };
+  }
+
+  /** Spegne il portale dopo un blocco: resta spento finché Daniele non lo riaccende. */
+  async spegniPortale(portale: string, motivo: string) {
+    await this.q(`select portale_spegni($1, $2)`, [portale, motivo]);
   }
 
   /** Il sito ha risposto con un blocco (403/429/verifica): resta spento finché Daniele non toglie la riga 'blocco'. */

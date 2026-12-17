@@ -224,7 +224,10 @@ async function main() {
     // 3. perizie e foto che mancano sul PVP, dai siti di pubblicità (Fallco Aste)
     if (!LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"))) {
       // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
-      await perizieDaFonti(ctx, { limite: Number(valore("--fonti") ?? process.env.FONTI_MAX ?? 150) });
+      // FONTI_MAX=0 (variabile del repository) spegne la fase: dal 17/12 non si usano Fallco né altri portali
+      const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 150));
+      if (limiteFonti > 0) await perizieDaFonti(ctx, { limite: limiteFonti });
+      else console.log("\n🔎 Siti di pubblicità (Fallco Aste): fase spenta (FONTI_MAX=0)");
     }
 
     // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.

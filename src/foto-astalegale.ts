@@ -72,7 +72,8 @@ async function main() {
       return 3;
     }
     const ids = FILE_IDS ? leggiIds(FILE_IDS) : undefined;
-    const aste = await repo.asteSenzaFotoAstalegale(ids ? Math.max(LIMITE, ids.length) : LIMITE, ids);
+    // con --ids senza --limite si leggono tutte le aste dell'elenco; --limite vale sempre se c'è
+    const aste = await repo.asteSenzaFotoAstalegale(ids && valore("--limite") === undefined ? ids.length : LIMITE, ids);
     console.log(`📷 astalegale.net: ${aste.length} aste senza foto PVP da controllare${PROVA ? " (prova: sola lettura, nessuno scaricamento né salvataggio)" : ""}`);
     const archivio: Archivio | null = PROVA ? null : new ArchivioDrive();
     if (archivio) await archivio.verifica();

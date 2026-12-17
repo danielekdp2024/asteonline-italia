@@ -23,7 +23,8 @@
     "avanza": "tsx scripts/avanzamento.ts",
     "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts",
     "sito:versioni": "tsx src/sito/versioni.ts",
-    "sito:comuni": "tsx src/sito/comuni.ts"
+    "sito:comuni": "tsx src/sito/comuni.ts",
+    "foto:ag": "tsx src/foto-ag.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

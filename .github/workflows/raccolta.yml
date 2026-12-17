@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write   # il ciclo regione per regione salva config/regioni.json
+  contents: read    # il giro non scrive nel repository (prima salvava config/regioni.json su main)
   issues: write     # segnalazioni (arrivano via email)
   actions: write    # ripartenza subito dopo, finché c'è arretrato
 
@@ -97,15 +97,9 @@ jobs:
           DB_LIMITE_MB: ${{ vars.DB_LIMITE_MB }}
         run: npm run avanza
 
-      - name: Salva l'avanzamento nel repository
-        if: steps.avanza.outputs.cambiato == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add config/regioni.json
-          git commit -m "Avanzamento regioni: $(node -e 'const a=require("./config/regioni.json"); console.log("pubblicate " + a.pubblicate.join(", ") + (a.inCaricamento ? " | in caricamento " + a.inCaricamento : ""))')"
-          git pull --rebase origin main
-          git push origin HEAD:main
+      # Il giro non scrive più su main (17/12/2026: main accetta solo PR). Se config/regioni.json cambia, «npm run avanza»
+      # prepara avviso-avanzamento.md con il contenuto nuovo: arriva come segnalazione e si salva con una PR.
+      # La pianificazione resta attiva grazie allo script di riserva del Mac mini (scripts/mac/raccolta-riserva.sh).
 
       # Avvisi: ogni file avviso-*.md (prima riga = titolo) diventa una segnalazione GitHub, che arriva via email.
       # Una sola segnalazione aperta per titolo: le esecuzioni successive non ne aprono altre.

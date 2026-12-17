@@ -6,10 +6,12 @@
  *   npm run foto:ag -- --prova --limite 3 → legge le schede e conta le foto, senza scaricarle né salvare nulla
  *
  * Regole (Daniele, 6/12 e 17/12/2026):
- * - una richiesta alla volta, 6 secondi di pausa prima di ognuna, User-Agent dichiarato, nessun ritentativo;
+ * - una richiesta alla volta IN TUTTO IL SISTEMA (turno comune con il servizio delle perizie, migrazione 0023),
+ *   almeno 6 secondi tra due richieste, User-Agent dichiarato, nessun ritentativo;
+ * - interruttore unico: portali_esterni.acceso per 'astegiudiziarie.it' (npm run portale -- stato|spegni|accendi);
  * - mai tra le 01:00 e le 06:30 (ora di Roma): fuori fascia si esce, e ci si ferma se la fascia arriva durante il lavoro;
- * - al primo blocco (401/403/429, pagina di verifica o captcha) ci si ferma e il sito resta SPENTO
- *   (riga 'blocco' in fonti_esterne) finché Daniele non lo riaccende;
+ * - al primo blocco (401/403/429, pagina di verifica o captcha) ci si ferma e l'interruttore si SPEGNE
+ *   (foto e perizie insieme) finché Daniele non lo riaccende;
  * - solo le foto della galleria del lotto (al massimo 8 per asta): niente planimetrie né PDF.
  * Le foto vanno su Google Drive e in `immagini` (fonte 'astegiudiziarie'); il giro del sito le pubblica.
  *
@@ -23,6 +25,9 @@ import {
   eImmagineVera, eUrlAg, HOST_AG, inFasciaNotturna, leggiFotoAg, lottoAg, ordineFotoAg, RX_VERIFICA_AG, SITO_AG,
 } from "./fonti/astegiudiziarie.js";
 import { USER_AGENT } from "./pvp/client.js";
+import { conTurno, PortaleSpento } from "./fonti/turno.js";
+
+const PORTALE = "astegiudiziarie.it";
 
 const valore = (n: string) => {
   const i = process.argv.indexOf(n);
@@ -31,7 +36,7 @@ const valore = (n: string) => {
 const PROVA = process.argv.includes("--prova");
 const LIMITE = Number(valore("--limite") ?? process.env.FOTO_AG_MAX ?? 200);
 const MINUTI = Number(valore("--minuti") ?? process.env.FOTO_AG_MINUTI ?? 180);
-const PAUSA_MS = 6000;
+const PAUSA_S = 6;
 const FOTO_MAX = 8;
 const MB_MAX = 15;
 const TIMEOUT_MS = 30000;
@@ -39,11 +44,9 @@ const TIMEOUT_MS = 30000;
 class Bloccato extends Error {}
 class NonTrovato extends Error {}
 
-const dormi = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Una richiesta, dopo la pausa. Nessun ritentativo: chi chiama decide. */
+/** Una richiesta (la pausa la dà il turno comune). Nessun ritentativo: chi chiama decide. */
 async function scarica(url: string, accetta: string): Promise<{ tipo: string; corpo: Buffer }> {
-  await dormi(PAUSA_MS + Math.random() * 1500);
   const res = await fetch(url, { headers: { "User-Agent": USER_AGENT, Accept: accetta }, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 401 || res.status === 403 || res.status === 429) throw new Bloccato(`HTTP ${res.status} su ${url}`);
   if (res.status === 404 || res.status === 410) throw new NonTrovato(url);
@@ -62,11 +65,12 @@ async function main() {
   const conn = await connettiPostgres(url);
   const repo = new Repo(conn.q);
   try {
-    const blocco = await repo.sitoBloccato(SITO_AG);
-    if (blocco) {
-      console.log(`⛔ Aste Giudiziarie è spento dal ${blocco.controllato_il.toLocaleString("it-IT", { timeZone: "Europe/Rome" })} (blocco sull'asta ${blocco.id_annuncio}): lo riaccende solo Daniele.`);
+    const stato = await repo.portale(PORTALE);
+    if (!stato.acceso) {
+      console.log(`⛔ Aste Giudiziarie è spento${stato.cambiato_il ? " dal " + stato.cambiato_il.toLocaleString("it-IT", { timeZone: "Europe/Rome" }) : ""} (${stato.motivo ?? ""}): lo riaccende solo Daniele.`);
       return 0;
     }
+    const prendi = (u: string, accetta: string) => conTurno(conn.transazione, PORTALE, PAUSA_S, () => scarica(u, accetta));
     const archivio: Archivio | null = PROVA ? null : new ArchivioDrive();
     if (archivio) await archivio.verifica();
     const fine = Date.now() + MINUTI * 60_000;
@@ -90,7 +94,7 @@ async function main() {
       if (!lotto) continue;
       let foto = 0;
       try {
-        const pagina = await scarica(a.url, "text/html");
+        const pagina = await prendi(a.url, "text/html");
         const html = pagina.corpo.toString("utf8");
         const elenco = leggiFotoAg(html, lotto);
         if (!elenco.length && RX_VERIFICA_AG.test(html)) throw new Bloccato(`pagina di verifica su ${a.url}`);
@@ -99,7 +103,7 @@ async function main() {
             foto++;
             continue;
           }
-          const img = await scarica(f.url, "image/*").catch((e) => {
+          const img = await prendi(f.url, "image/*").catch((e) => {
             if (e instanceof NonTrovato) return null; // una foto tolta: si salta
             throw e;
           });
@@ -125,8 +129,13 @@ async function main() {
         erroriDiFila = 0;
       } catch (err) {
         const m = err instanceof Error ? err.message : String(err);
+        if (err instanceof PortaleSpento) {
+          console.log("⛔ Aste Giudiziarie è stato spento durante il giro: mi fermo.");
+          break;
+        }
         if (err instanceof Bloccato) {
-          console.warn(`⛔ Aste Giudiziarie ha bloccato (${m}): mi fermo e il sito resta spento finché Daniele non lo riaccende.`);
+          console.warn(`⛔ Aste Giudiziarie ha bloccato (${m}): mi fermo e spengo l'interruttore (foto e perizie) finché Daniele non lo riaccende.`);
+          await repo.spegniPortale(PORTALE, `blocco automatico (foto:ag): ${m}`).catch((e) => console.warn(`   ⚠️  interruttore non spento: ${e}`));
           if (!PROVA) await repo.segnaFonteEsterna({ id_annuncio: a.id, sito: SITO_AG, url: a.url, esito: "blocco", perizie: 0, foto }).catch(() => {});
           codice = 2;
           break;

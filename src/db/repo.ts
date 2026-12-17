@@ -13,12 +13,17 @@ export const RICHIESTE_RACCOLTA_VERA = 200;
 export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 
 /** Connessione a Supabase/Postgres da DATABASE_URL. */
-export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void> }> {
+/** Esegue `fn` in una transazione: commit se finisce, rollback se lancia un errore. */
+export type Transazione = <T>(fn: (q: Query) => Promise<T>) => Promise<T>;
+
+export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void>; transazione: Transazione }> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connect_timeout: 30 });
   return {
     q: async (text, params = []) => (await sql.unsafe(text, params as any[])) as any,
     chiudi: () => sql.end({ timeout: 5 }),
+    transazione: (fn) =>
+      sql.begin((tx) => fn(async (text, params = []) => (await tx.unsafe(text, params as any[])) as any)) as Promise<any>,
   };
 }
 
@@ -337,13 +342,18 @@ export class Repo {
     return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
   }
 
-  /** Il sito ha risposto con un blocco (403/429/verifica): resta spento finché Daniele non toglie la riga 'blocco'. */
-  async sitoBloccato(sito: string): Promise<{ id_annuncio: string; controllato_il: Date } | undefined> {
-    const r = await this.q<{ id_annuncio: string; controllato_il: Date }>(
-      `select id_annuncio, controllato_il from fonti_esterne where sito = $1 and esito = 'blocco' order by controllato_il desc limit 1`,
-      [sito],
+  /** Interruttore unico del portale (tabella portali_esterni, migrazione 0023). Senza riga = spento. */
+  async portale(portale: string): Promise<{ acceso: boolean; motivo: string | null; cambiato_il: Date | null }> {
+    const r = await this.q<{ acceso: boolean; motivo: string | null; cambiato_il: Date }>(
+      `select acceso, motivo, cambiato_il from portali_esterni where portale = $1`,
+      [portale],
     );
-    return r[0];
+    return r[0] ?? { acceso: false, motivo: "portale non presente in portali_esterni", cambiato_il: null };
+  }
+
+  /** Spegne il portale dopo un blocco: resta spento finché Daniele non lo riaccende. */
+  async spegniPortale(portale: string, motivo: string) {
+    await this.q(`select portale_spegni($1, $2)`, [portale, motivo]);
   }
 
   /** Allegato preso da un sito esterno (id negativo), già caricato su Drive. */

@@ -30,12 +30,19 @@ permissions:
 
 jobs:
   raccolta:
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
     runs-on: ubuntu-latest
     timeout-minutes: 350
     outputs:
       ripartire: ${{ steps.avanza.outputs.ripartire }}
     steps:
       - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+        run: bash scripts/controllo-ambiente.sh produzione database
 
       - uses: actions/setup-node@v4
         with:
@@ -102,6 +109,8 @@ jobs:
   sito:
     needs: raccolta
     if: success()
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -110,6 +119,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh produzione database ftp
 
       - uses: actions/setup-node@v4
         with:

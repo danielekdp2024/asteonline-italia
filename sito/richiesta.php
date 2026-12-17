@@ -47,6 +47,13 @@ $imp = null;
 foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; break; } }
 if (!is_array($imp) || empty($imp['destinatario']) || empty($imp['mittente']))
   errore(500, 'Il servizio non è ancora configurato. Riprova più tardi.');
+// ── ambiente (17/12/2026) ── Sul sito di prova il workflow «Sito di prova» carica ambiente-sito.php, che vale 'prova'.
+// Le impostazioni devono dichiarare lo stesso ambiente ('ambiente' => 'prova'): un file copiato dalla produzione non
+// viene usato, e viceversa.
+$ambiente = @is_readable(__DIR__ . '/ambiente-sito.php') ? (string) (require __DIR__ . '/ambiente-sito.php') : 'produzione';
+if (!in_array($ambiente, ['produzione', 'prova'], true) || ($imp['ambiente'] ?? 'produzione') !== $ambiente)
+  errore(500, 'Sito «' . $ambiente . '»: le impostazioni sono di un altro ambiente o incomplete. Nessun dato è stato inviato.');
+$imp['ambiente'] = $ambiente;
 
 // ── spam: campo nascosto e tempo di compilazione ──
 if (campo('sito_web', 200) !== '') rispondi(200, ['ok' => true]); // finto successo per i programmi automatici

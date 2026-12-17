@@ -4,7 +4,8 @@
  * 1. Se la raccolta ha finito le aste nuove della regione in caricamento (nessun arretrato, elenco letto
  *    per intero), confronta l'elenco del PVP con il database. Se manca al massimo l'1% (aste pubblicate
  *    nel frattempo), la regione passa tra le pubblicate e parte la prima della coda: config/regioni.json
- *    cambia e il workflow lo salva nel repository.
+ *    cambia. Dal 17/12/2026 il giro non scrive più su main (main accetta solo PR): il file nuovo arriva come
+ *    segnalazione e va salvato con una PR. Il ciclo è finito il 9/12/2026, quindi non dovrebbe più succedere.
  * 2. Avvisi (segnalazioni GitHub, che arrivano via email): regione pubblicata, confronto con buchi,
  *    caricamento fermo, database quasi pieno, tutta Italia completata.
  * 3. Dice al workflow se ripartire subito con un'altra raccolta (arretrato o regione nuova appena iniziata).
@@ -57,6 +58,18 @@ export function avanza(a: Avanzamento, oggi: string): Avanzamento {
 
 const fmt = (n: number) => n.toLocaleString("it-IT");
 const oggi = () => isoLocaleRoma().slice(0, 10);
+
+/** Titolo e testo della segnalazione quando config/regioni.json cambia: il giro non lo salva più da solo. */
+export const TITOLO_AVANZAMENTO = "Avanzamento regioni da salvare con una PR";
+export function testoAvanzamento(nuovo: Avanzamento): string {
+  return (
+    "Il ciclo delle regioni ha cambiato `config/regioni.json`, ma il giro non scrive più su main.\n" +
+    "Finché il file non viene salvato con una PR, il sito non vede il cambiamento e il ciclo lo ripropone a ogni raccolta.\n\n" +
+    "Contenuto nuovo di `config/regioni.json`:\n\n```json\n" +
+    JSON.stringify(nuovo, null, 2) +
+    "\n```"
+  );
+}
 
 /** Avviso: un file avviso-<chiave>.md (prima riga = titolo); il workflow ne fa una segnalazione GitHub. */
 function avviso(chiave: string, titolo: string, testo: string) {
@@ -159,12 +172,15 @@ async function main() {
       );
     }
 
-    // 4. GitHub sospende le raccolte pianificate dopo 60 giorni senza modifiche al repository:
-    //    ogni 30 giorni il ciclo aggiorna la data in config/regioni.json (il workflow la salva).
-    const giorni = (Date.parse(oggi()) - Date.parse(nuovo.ultimoControllo)) / 86_400_000;
-    if (nuovo === a && giorni >= 30) nuovo = { ...a, ultimoControllo: oggi() };
-
-    if (nuovo !== a) writeFileSync(FILE_AVANZAMENTO, JSON.stringify(nuovo, null, 2) + "\n");
+    // 4. Il giro non scrive più su main (17/12/2026). Prima, ogni 30 giorni, il ciclo aggiornava una data in
+    //    config/regioni.json e il workflow la salvava, perché GitHub spegne i workflow pianificati dopo 60 giorni senza
+    //    attività nel repository: ora ci pensa lo script di riserva del Mac mini (scripts/mac/raccolta-riserva.sh), che a
+    //    ogni passaggio riaccende i workflow pianificati se li trova spenti.
+    //    Se l'avanzamento cambia davvero, il file nuovo arriva come segnalazione e si salva con una PR.
+    if (nuovo !== a) {
+      writeFileSync(FILE_AVANZAMENTO, JSON.stringify(nuovo, null, 2) + "\n");
+      avviso("avanzamento", TITOLO_AVANZAMENTO, testoAvanzamento(nuovo));
+    }
     uscita("cambiato", String(nuovo !== a));
     uscita("ripartire", String(ripartire));
   }

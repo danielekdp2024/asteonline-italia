@@ -355,7 +355,8 @@ export class Repo {
          cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
          left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = 'astalegale'
          where a.stato = 'in_corso'
-           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+           -- solo vendite oltre 48 ore (Daniele, 18/12): le foto di un'asta che si vende fra poco non servono
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome') + interval '48 hours'
            and s->>'urlInserizione' ilike 'https://www.astalegale.net/%'
            and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte in ('pvp', 'astalegale'))
            and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '7 days'))

@@ -61,6 +61,23 @@ const RX_EST_FOTO = /\.(jpe?g|png|webp)(\?|$)/i;
  * Le foto della scheda tra le immagini della pagina: solo https e jpg/png/webp, niente loghi e icone, niente miniature
  * piccole; se ci sono immagini dentro una galleria si tengono solo quelle. Senza doppioni, nell'ordine della pagina.
  */
+/**
+ * Versione grande della foto (18/12): le schede mostrano foto rimpicciolite da documents.astalegale.net/images/…
+ * con parametri di ridimensionamento (w, h, zl, format). Senza quei parametri il server dà la foto intera.
+ * Gli altri indirizzi restano come sono.
+ */
+export function fotoGrande(indirizzo: string): string {
+  let u: URL;
+  try {
+    u = new URL(indirizzo);
+  } catch {
+    return indirizzo;
+  }
+  if (u.hostname !== "documents.astalegale.net" || !u.pathname.startsWith("/images/")) return indirizzo;
+  for (const k of ["w", "h", "zl", "format"]) u.searchParams.delete(k);
+  return u.toString();
+}
+
 export function fotoDaCandidati(candidati: Candidato[]): string[] {
   const buone = candidati.filter((c) => {
     let u: URL;
@@ -83,7 +100,7 @@ export function fotoDaCandidati(candidati: Candidato[]): string[] {
     const chiave = u.origin + u.pathname;
     if (viste.has(chiave)) continue;
     viste.add(chiave);
-    out.push(u.toString());
+    out.push(fotoGrande(u.toString()));
   }
   return out;
 }

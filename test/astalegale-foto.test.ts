@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { classificaPagina, eUrlAstalegale, fotoDaCandidati, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
+import { classificaPagina, eUrlAstalegale, fotoDaCandidati, fotoGrande, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
 import { conTurno, PortaleSpento } from "../src/fonti/turno.js";
 import type { Query, Transazione } from "../src/db/repo.js";
 
@@ -98,5 +98,17 @@ describe("interruttore unico e turno comune (0024)", { timeout: 60_000 }, () => 
     await pg.exec(MIGRAZIONE);
     expect(MIGRAZIONE).toMatch(/revoke all on portali_esterni from anon, authenticated/);
     expect(MIGRAZIONE).not.toMatch(/astegiudiziarie\.it', true/);
+  });
+});
+
+
+describe("fotoGrande (18/12)", () => {
+  it("toglie i parametri di ridimensionamento solo da documents.astalegale.net/images", () => {
+    expect(fotoGrande("https://documents.astalegale.net/images/0/1b2d/2492966-B?w=590&h=360&format=webp&zl=19"))
+      .toBe("https://documents.astalegale.net/images/0/1b2d/2492966-B");
+    expect(fotoGrande("https://documents.astalegale.net/images/0/x/1-C?w=445&h=360&altro=1"))
+      .toBe("https://documents.astalegale.net/images/0/x/1-C?altro=1");
+    expect(fotoGrande("https://cdn.example.it/foto/1.jpg?w=800")).toBe("https://cdn.example.it/foto/1.jpg?w=800");
+    expect(fotoGrande("non un indirizzo")).toBe("non un indirizzo");
   });
 });

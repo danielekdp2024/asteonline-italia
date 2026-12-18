@@ -84,6 +84,7 @@ async function main() {
     const fine = Date.now() + MINUTI * 60_000;
     const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0 };
     let erroriDiFila = 0;
+    let verificaGrande: { url: string; status: number | null; w: number; h: number; tipo: string } | null = null;
     let codice = 0;
     let i = 0;
     for (const a of aste) {
@@ -111,6 +112,14 @@ async function main() {
         if (PROVA) {
           foto = elenco.length;
           righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, esempi: elenco.slice(0, 2) });
+          if (!verificaGrande && elenco.length) {
+            // una sola richiesta in tutta la prova: la versione grande della prima foto si apre davvero?
+            const img = await apri(elenco[0]);
+            const dim = await s.valuta<{ w: number; h: number; tipo: string } | null>(
+              "(() => { const i = document.images[0]; return i ? { w: i.naturalWidth, h: i.naturalHeight, tipo: document.contentType } : null })()");
+            verificaGrande = { url: elenco[0], status: img.status, ...(dim ?? { w: 0, h: 0, tipo: "nessuna immagine" }) };
+            console.log(`   🔎 foto grande: ${verificaGrande.status} ${verificaGrande.tipo} ${verificaGrande.w}×${verificaGrande.h} — ${elenco[0]}`);
+          }
         } else {
           for (const [n, f] of elenco.entries()) {
             const img = await apri(f);

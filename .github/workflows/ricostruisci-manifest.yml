@@ -17,10 +17,20 @@ on:
         default: "dati-lancio-2026-12-11"
 jobs:
   manifest:
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh produzione ftp
       - uses: actions/setup-node@v4
         with:
           node-version: 22

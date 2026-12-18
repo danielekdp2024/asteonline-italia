@@ -17,6 +17,8 @@
     "typecheck": "tsc --noEmit",
     "drive:prova": "tsx scripts/prova-drive.ts",
     "db:migra": "tsx scripts/migra.ts",
+    "db:ambiente": "tsx scripts/ambiente-database.ts",
+    "prova:pubblica": "tsx scripts/prova-sito.ts",
     "db:pulizia": "tsx scripts/pulizia-richieste.ts",
     "sito:esporta": "tsx src/sito/esporta.ts",
     "gestione:locale": "tsx scripts/gestione-locale.ts",

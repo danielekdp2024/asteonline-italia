@@ -25,7 +25,8 @@ function lavori(): { file: string; nome: string; testo: string }[] {
 const senzaControllo = (t: string) => t.replace(/      - name: Controllo dell'ambiente\n(        .*\n|          .*\n)+/, "");
 
 describe("workflow: chi usa database o FTP gira nell'ambiente «produzione»", () => {
-  const tutti = lavori();
+  // il workflow del sito di prova gira nell'ambiente «prova»: le sue regole sono in ambiente-prova.test.ts
+  const tutti = lavori().filter((l) => l.file !== "prova.yml");
   const conSegreti = tutti.filter((l) => SEGRETI_DI_AMBIENTE.test(senzaControllo(l.testo)));
 
   it("i lavori trovati sono quelli attesi (se ne aggiungi uno, deve passare da qui)", () => {
@@ -96,7 +97,7 @@ describe("scripts/controllo-ambiente.sh", () => {
     }
   });
   it("un ambiente «prova» con gli stessi nomi passa, ma non in un lavoro di produzione", () => {
-    expect(lancia(["prova", "database", "ftp"], { ...TUTTO, AMBIENTE: "prova", FTP_CARTELLA: "/prova.esempio.it" }).codice).toBe(0);
+    expect(lancia(["prova", "database", "ftp"], { ...TUTTO, AMBIENTE: "prova", RAMO: "prova", FTP_CARTELLA: "/prova.esempio.it" }).codice).toBe(0);
     expect(lancia(["produzione", "database", "ftp"], { ...TUTTO, AMBIENTE: "prova" }).codice).toBe(1);
     expect(lancia(["prova", "database"], TUTTO).codice).toBe(1);
   });

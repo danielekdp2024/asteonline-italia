@@ -102,6 +102,7 @@ gh workflow run raccolta.yml
 | Comando | Cosa fa |
 |---|---|
 | `npm run raccolta` | Raccolta completa (produzione: Supabase + Drive) |
+| `npm run db:ambiente -- prova` | Si ferma se il database di `DATABASE_URL` non è dell'ambiente indicato (`prova` o `produzione`) |
 | `npm run raccolta -- --locale --limite 10` | Prova su 10 aste con database e documenti in locale (`.cache/`) |
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
 | `npm run raccolta -- --solo-perizie --perizie 20` | Solo lettura delle perizie con l'AI, per 20 aste (nessuna richiesta al PVP) |
@@ -192,6 +193,36 @@ l'ultima riga spiega il motivo.
 **I dati sono al sicuro.** Ogni asta viene salvata in un'unica transazione e diventa "completa"
 solo quando tutti i suoi documenti sono su Drive. Un'interruzione non lascia dati a metà:
 l'esecuzione successiva riprende da lì.
+
+## Sito di prova
+
+Un hosting separato (account Aruba a parte) dove provare il sito prima di pubblicarlo. Ha i suoi valori, con gli stessi
+nomi della produzione, nell'ambiente **prova** di GitHub (Settings → Environments → prova):
+
+| Tipo | Nome | Cosa |
+|---|---|---|
+| variabile | `AMBIENTE` | `prova` |
+| variabile | `FTP_CARTELLA` | cartella del sito di prova sul suo spazio FTP |
+| variabile | `SITO_URL` | indirizzo del sito di prova, con `https://` e senza barra finale |
+| variabile | `PROVA_UTENTE` | nome utente per entrare nel sito di prova |
+| variabile | `HTPASSWD_PERCORSO` | percorso completo sul server del file `.htpasswd` |
+| segreto | `FTP_HOST`, `FTP_UTENTE`, `FTP_PASSWORD` | accesso FTP dell'account di prova |
+| segreto | `DATABASE_URL` | database del progetto Supabase di prova |
+| segreto | `PROVA_PASSWORD` | password per entrare nel sito di prova (almeno 12 caratteri) |
+
+- **Si pubblica solo dal ramo `prova`**, mai da main: workflow «Sito di prova» (`.github/workflows/prova.yml`), che parte
+  quando il ramo `prova` cambia oppure a mano scegliendo quel ramo.
+- **Nessun valore di ripiego.** Se un valore manca il lavoro si ferma con il suo nome. Attenzione: se nell'ambiente
+  manca un segreto o una variabile, GitHub passa quello con lo stesso nome a livello di repository. Per questo il
+  lavoro controlla anche la destinazione: lo spazio FTP non deve contenere la cartella del sito vero e il database
+  deve dichiararsi «prova» (tabella `ambiente`, migrazione 0026).
+- **Password e noindex.** Il workflow scrive `.htaccess` e `.htpasswd`, li carica per primi e verifica che il sito
+  risponda 401 prima di caricare le pagine. Ogni pagina ha il meta `noindex` e il server manda `X-Robots-Tag: noindex`.
+- **PHP.** Sul sito di prova le impostazioni caricate a mano (`impostazioni-coda.php`, `impostazioni-consulenza.php`)
+  devono contenere `'ambiente' => 'prova'` e i valori del progetto Supabase di prova: un file copiato dalla produzione
+  viene rifiutato dal PHP, e una chiamata arrivata al database sbagliato viene rifiutata dal database.
+- **Database.** A ogni pubblicazione il workflow applica al database di prova le migrazioni mancanti. Un database
+  vuoto viene dichiarato «prova»; uno che dichiara «produzione» non viene toccato.
 
 ## Aggiungere una provincia
 

@@ -62,6 +62,20 @@ const RX_EST_FOTO = /\.(jpe?g|png|webp)(\?|$)/i;
  * piccole; se ci sono immagini dentro una galleria si tengono solo quelle. Senza doppioni, nell'ordine della pagina.
  */
 /**
+ * Le foto degli immobili su astalegale stanno solo su documents.astalegale.net (/images/… e /file/…). Il resto della
+ * pagina (banner «Astalegale PRO» in /api/media, avatar del chatbot in /_nuxt, riquadri della mappa OpenStreetMap)
+ * non sono foto: la prova del 18/12 le contava in 128 aste su 295.
+ */
+export function eFotoAstalegale(indirizzo: string): boolean {
+  try {
+    const u = new URL(indirizzo);
+    return u.protocol === "https:" && u.hostname === "documents.astalegale.net" && /^\/(images|file)\//.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Versione grande della foto (18/12): le schede mostrano foto rimpicciolite da documents.astalegale.net/images/…
  * con parametri di ridimensionamento (w, h, zl, format). Senza quei parametri il server dà la foto intera.
  * Gli altri indirizzi restano come sono.
@@ -73,7 +87,7 @@ export function fotoGrande(indirizzo: string): string {
   } catch {
     return indirizzo;
   }
-  if (u.hostname !== "documents.astalegale.net" || !u.pathname.startsWith("/images/")) return indirizzo;
+  if (!eFotoAstalegale(indirizzo)) return indirizzo;
   for (const k of ["w", "h", "zl", "format"]) u.searchParams.delete(k);
   return u.toString();
 }
@@ -97,6 +111,7 @@ export function fotoDaCandidati(candidati: Candidato[]): string[] {
       return false;
     }
     if (u.protocol !== "https:") return false;
+    if (!eFotoAstalegale(c.u)) return false;          // solo documents.astalegale.net (18/12)
     if (RX_NON_FOTO.test(u.pathname)) return false;
     if (!RX_EST_FOTO.test(u.pathname + u.search) && !(c.w >= 300 && c.h >= 200)) return false;
     if (c.w > 0 && c.h > 0 && (c.w < 200 || c.h < 150) && !c.daLink) return false;   // miniature e icone già disegnate

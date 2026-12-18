@@ -50,22 +50,31 @@ describe("astalegale.net: blocchi, sessione PRO, schede tolte", () => {
 
 describe("astalegale.net: foto tra le immagini della pagina", () => {
   const c = (u: string, x: Partial<Candidato> = {}): Candidato => ({ u, w: 800, h: 600, galleria: false, daLink: false, ...x });
-  it("tiene le foto della galleria, toglie loghi, icone, svg e miniature, senza doppioni", () => {
+  const D = "https://documents.astalegale.net/images/0/ab/";
+  it("tiene le foto della galleria, toglie loghi, icone, svg e miniature, senza doppioni (versione grande)", () => {
     const foto = fotoDaCandidati([
       c("https://www.astalegale.net/img/logo.png"),
       c("https://www.astalegale.net/img/icona.svg"),
-      c("https://cdn.example.it/foto/1.jpg?w=800", { galleria: true }),
-      c("https://cdn.example.it/foto/1.jpg?w=1600", { galleria: true }),
-      c("https://cdn.example.it/foto/2.webp", { galleria: true }),
-      c("https://cdn.example.it/pubblicita/altra.jpg"),
-      c("https://cdn.example.it/foto/mini.jpg", { w: 90, h: 60, galleria: true }),
+      c(D + "2492966-B?w=590&h=360&format=webp&zl=19", { galleria: true }),
+      c(D + "2492966-B?w=1600", { galleria: true }),
+      c(D + "2492926-B.webp", { galleria: true }),
+      c(D + "altra.jpg"),
+      c(D + "mini.jpg", { w: 90, h: 60, galleria: true }),
     ]);
-    expect(foto).toEqual(["https://cdn.example.it/foto/1.jpg?w=800", "https://cdn.example.it/foto/2.webp"]);
+    expect(foto).toEqual([D + "2492966-B", D + "2492926-B.webp"]);
   });
   it("senza galleria riconosciuta tiene le immagini grandi; i link a jpg contano anche senza misure", () => {
-    expect(fotoDaCandidati([c("https://x.it/a.jpg"), c("http://x.it/b.jpg"), c("https://x.it/c.jpg", { w: 0, h: 0, daLink: true })]))
-      .toEqual(["https://x.it/a.jpg", "https://x.it/c.jpg"]);
-    expect(fotoDaCandidati([c("https://x.it/immagine?id=5", { w: 100, h: 100 })])).toEqual([]);
+    expect(fotoDaCandidati([c(D + "a.jpg"), c("http://documents.astalegale.net/images/0/ab/b.jpg"), c(D + "c.jpg", { w: 0, h: 0, daLink: true })]))
+      .toEqual([D + "a.jpg", D + "c.jpg"]);
+    expect(fotoDaCandidati([c(D + "immagine?id=5", { w: 100, h: 100 })])).toEqual([]);
+  });
+  it("18/12: banner PRO, avatar del chatbot e riquadri della mappa non sono foto; /file/ sì", () => {
+    expect(fotoDaCandidati([
+      c("https://www.astalegale.net/api/media/file/astalegale-pro-1.png"),
+      c("https://www.astalegale.net/_nuxt/bot.DLf9ILYE.webp"),
+      c("https://tile.openstreetmap.org/16/34147/23511.png"),
+      c("https://documents.astalegale.net/file/0/0e/2518288-C?w=445&h=360&format=webp&zl=19"),
+    ])).toEqual(["https://documents.astalegale.net/file/0/0e/2518288-C"]);
   });
   it("numero d'ordine sopra PVP, Fallco e Aste Giudiziarie, sotto il limite dell'intero", () => {
     expect(ordineFotoAl(1)).toBe(2_100_000_001);

@@ -155,7 +155,7 @@
       $('g-recesso').textContent = 'L\u2019abbonamento si disdice dal link nella mail di conferma. Le regole sono nelle';
       if (x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale)) $('g-portale').replaceChildren.apply($('g-portale'), portale(x.portale));
     }
-    // ordine a 0 € con un codice omaggio (CLUB2026, Daniele 10/12): niente importo, fattura né recesso
+    // ordine a 0 € con un codice omaggio (Daniele 10/12): niente importo, fattura né recesso
     var om = x.omaggio && typeof x.omaggio === 'object' ? x.omaggio : null;
     if (om) {
       var n = Number(om.schede) || 0, cod = String(om.codice || ''), fino = om.scade_il ? new Date(om.scade_il).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
@@ -199,7 +199,7 @@
     $('p-come-recedere').hidden = k === 'abbonamento' || k === 'omaggio'; $('p-come-disdire').hidden = k !== 'abbonamento';
   }
 
-  // ── codice omaggio (CLUB2026, Daniele 11/12): al massimo 3 schede a persona, solo sui pacchetti. Con un codice valido
+  // ── codice omaggio (Daniele 11/12): al massimo 3 schede a persona, solo sui pacchetti. Con un codice valido
   //    il totale è 0 €: niente dati di fatturazione, solo email e casella sull'inizio del servizio. ──
   var prodotti = [], omaggio = null, controllo = null, attesaPromo = null;
   function codicePromo(){ return $('p-promo').value.toUpperCase().replace(/\s/g, ''); }

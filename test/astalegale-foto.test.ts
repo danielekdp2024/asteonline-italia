@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { classificaPagina, eUrlAstalegale, fotoDaCandidati, fotoGrande, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
+import { classificaPagina, eUrlAstalegale, fotoDaCandidati, fotoGrande, ePlanimetria, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
 import { conTurno, PortaleSpento } from "../src/fonti/turno.js";
 import type { Query, Transazione } from "../src/db/repo.js";
 
@@ -110,5 +110,14 @@ describe("fotoGrande (18/12)", () => {
       .toBe("https://documents.astalegale.net/images/0/x/1-C?altro=1");
     expect(fotoGrande("https://cdn.example.it/foto/1.jpg?w=800")).toBe("https://cdn.example.it/foto/1.jpg?w=800");
     expect(fotoGrande("non un indirizzo")).toBe("non un indirizzo");
+  });
+});
+
+describe("planimetrie separate dalle foto (18/12)", () => {
+  it("riconosce le planimetrie dal nome del file", () => {
+    expect(ePlanimetria("https://documents.astalegale.net/images/0/ab/2518288_c_planimetria.jpg")).toBe(true);
+    expect(ePlanimetria("https://documents.astalegale.net/images/0/ab/Planimetrie%20piano%20terra.jpg")).toBe(true);
+    expect(ePlanimetria("https://documents.astalegale.net/images/0/ab/2492966-B")).toBe(false);
+    expect(ePlanimetria("https://cdn.example.it/foto/soggiorno.jpg")).toBe(false);
   });
 });

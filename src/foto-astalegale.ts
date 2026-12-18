@@ -25,7 +25,7 @@ import { ArchivioDrive, type Archivio } from "./storage/archivio.js";
 import { idEsterno } from "./fasi/fonti.js";
 import { eImmagineVera } from "./fonti/astegiudiziarie.js";
 import {
-  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, fotoDaCandidati, ordineFotoAl, PORTALE_AL, SITO_AL, type Candidato,
+  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, fotoDaCandidati, ePlanimetria, ordineFotoAl, PORTALE_AL, SITO_AL, type Candidato,
 } from "./fonti/astalegale.js";
 import { SchedaChrome } from "./fonti/chrome.js";
 import { conTurno, PortaleSpento } from "./fonti/turno.js";
@@ -46,7 +46,7 @@ const MB_MAX = 15;
 class Bloccato extends Error {}
 class SenzaSessione extends Error {}
 
-type Riga = { id: number; url: string; esito: string; foto: number; esempi?: string[] };
+type Riga = { id: number; url: string; esito: string; foto: number; planimetrie?: number; esempi?: string[] };
 
 function leggiIds(file: string): number[] {
   const j = JSON.parse(readFileSync(file, "utf8"));
@@ -62,6 +62,13 @@ async function main() {
   let scheda: SchedaChrome | null = null;
   const righe: Riga[] = [];
   try {
+    if (!PROVA) {
+      // BLOCCO (18/12): il salvataggio vero apre ogni foto come pagina a sé, e così Chrome la scarica in Download.
+      // Va rifatto come la prova (foto caricate dentro la scheda, nessuno scaricamento) e le planimetrie vanno salvate
+      // con un tipo loro (immagini.tipo = 'planimetria'), mai nella galleria. Finché non è fatto, solo --prova.
+      console.log("⛔ Il salvataggio delle foto astalegale non è ancora corretto (vedi PR #106): per ora solo --prova.");
+      return 1;
+    }
     const stato = await repo.portale(PORTALE_AL);
     if (!stato.acceso) {
       console.log(`⛔ astalegale.net è spento (${stato.motivo ?? ""}): lo accende solo Daniele (npm run portale -- accendi astalegale.net).`);
@@ -82,7 +89,7 @@ async function main() {
     const apri = (u: string) => conTurno(conn.transazione, PORTALE_AL, PAUSA_S, () => s.vai(u));
 
     const fine = Date.now() + MINUTI * 60_000;
-    const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0 };
+    const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0, planimetrie: 0, conPlanimetrie: 0 };
     let erroriDiFila = 0;
     let verificaGrande: { url: string; status: number | null; w: number; h: number; tipo: string } | null = null;
     let codice = 0;
@@ -108,10 +115,15 @@ async function main() {
           erroriDiFila = 0;
           continue;
         }
-        const elenco = fotoDaCandidati(p.candidati).slice(0, FOTO_MAX);
+        const tutte = fotoDaCandidati(p.candidati);
+        // planimetrie a parte (Daniele, 18/12): contate in una colonna loro, mai fra le foto né nella galleria
+        const planimetrie = tutte.filter(ePlanimetria);
+        const elenco = tutte.filter((u) => !ePlanimetria(u)).slice(0, FOTO_MAX);
+        conta.planimetrie += planimetrie.length;
+        if (planimetrie.length) conta.conPlanimetrie++;
         if (PROVA) {
           foto = elenco.length;
-          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, esempi: elenco.slice(0, 2) });
+          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, planimetrie: planimetrie.length, esempi: elenco.slice(0, 2) });
           if (!verificaGrande && elenco.length) {
             // una sola volta in tutta la prova: la versione grande della prima foto si carica davvero? La si carica
             // dentro la scheda già aperta (come fa la pagina con le sue foto), senza aprirla come pagina: aprirla
@@ -181,7 +193,7 @@ async function main() {
     }
     console.log(
       `✅ astalegale.net${PROVA ? " (prova)" : ""}: ${i} aste viste, ${conta.conFoto} con foto (${conta.foto} foto${PROVA ? " contate" : " salvate"}), ` +
-        `${conta.senzaFoto} senza foto, ${conta.nonTrovate} schede non trovate, ${conta.errori} errori${codice === 2 ? ", BLOCCO" : codice === 3 ? ", SESSIONE PRO ASSENTE" : ""}`,
+        `${conta.senzaFoto} senza foto, planimetrie ${conta.planimetrie} (in ${conta.conPlanimetrie} aste), ${conta.nonTrovate} schede non trovate, ${conta.errori} errori${codice === 2 ? ", BLOCCO" : codice === 3 ? ", SESSIONE PRO ASSENTE" : ""}`,
     );
     return codice;
   } finally {

@@ -78,6 +78,16 @@ export function fotoGrande(indirizzo: string): string {
   return u.toString();
 }
 
+/** Planimetria, non foto (Daniele, 18/12): si conta a parte e non va mai nella galleria delle foto. */
+export const RX_PLANIMETRIA = /planimetri|pianta[-_ ]|piantina/i;
+export function ePlanimetria(indirizzo: string): boolean {
+  try {
+    return RX_PLANIMETRIA.test(decodeURIComponent(new URL(indirizzo).pathname));
+  } catch {
+    return RX_PLANIMETRIA.test(indirizzo);
+  }
+}
+
 export function fotoDaCandidati(candidati: Candidato[]): string[] {
   const buone = candidati.filter((c) => {
     let u: URL;

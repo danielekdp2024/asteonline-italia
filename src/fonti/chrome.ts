@@ -45,6 +45,8 @@ export class SchedaChrome {
     const s = new SchedaChrome(ws, t.id, cdp);
     await s.invia("Page.enable");
     await s.invia("Network.enable");
+    // mai scaricamenti nella cartella Download (18/12: aprire una foto grande la scaricava invece di mostrarla)
+    await s.invia("Page.setDownloadBehavior", { behavior: "deny" });
     return s;
   }
 

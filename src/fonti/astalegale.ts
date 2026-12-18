@@ -39,7 +39,7 @@ export type EsitoPagina =
   | { tipo: "senza_sessione" }
   | { tipo: "non_trovata"; motivo: string };
 
-/** Classifica la pagina letta dal Chrome. `password` = nella pagina c'è un campo password (modulo di accesso). */
+/** Classifica la pagina letta dal Chrome. `password` = nella pagina c'è un campo password visibile (modulo di accesso). */
 export function classificaPagina(p: { status: number | null; url: string; titolo: string; testo: string; password: boolean }): EsitoPagina {
   if (p.status === 401 || p.status === 403 || p.status === 429) return { tipo: "blocco", motivo: `HTTP ${p.status}` };
   const inizio = `${p.titolo}\n${p.testo.slice(0, 4000)}`;
@@ -103,7 +103,10 @@ export const ESTRAI_CANDIDATI = `(() => {
     if (/\\.(jpe?g|png|webp)(\\?|$)/i.test(h)) out.push({ u: assoluto(h), w: 0, h: 0, galleria: galleria(a), daLink: true });
   }
   return { url: location.href, titolo: document.title, testo: document.body ? document.body.innerText.slice(0, 6000) : '',
-           password: !!document.querySelector('input[type="password"]'), candidati: out };
+           // solo un campo password VISIBILE: la pagina di astalegale ne ha sempre uno nascosto (modulo di accesso a
+           // scomparsa), anche con la sessione PRO aperta (18/12)
+           password: [...document.querySelectorAll('input[type="password"]')].some(e => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e);
+             return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; }), candidati: out };
 })()`;
 
 /**

@@ -3,6 +3,7 @@
  * - immagini.tipo 'foto' | 'planimetria' (le planimetrie mai nella galleria);
  * - portali_esterni: fascia oraria (vuota = H24), tetto del giorno (contano tutte le richieste), precedenza ai clienti;
  * - selezione delle aste: prima il Lazio, solo vendite oltre 48 ore, ricontrollo dopo 14 giorni;
+ * - foto «piccole» (0028): sotto gli 800 px, salvate ma mai nella galleria; da sole valgono come «senza foto»;
  * - tipo del file dai primi byte (immagine o PDF), blocco o sessione caduta al posto del file.
  * Postgres reale (PGlite) con tutte le migrazioni.
  */
@@ -10,7 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Repo } from "../src/db/repo.js";
-import { esitoFile, FOTO_PER_ASTA_AL, idFileAl, ordineFotoAl, ordinePlanimetriaAl, tipoFile } from "../src/fonti/astalegale.js";
+import { ePiccolaAl, esitoFile, FOTO_PER_ASTA_AL, fotoGrande, idFileAl, LARGHEZZA_MIN_AL, ordineFotoAl, ordinePlanimetriaAl, tipoFile } from "../src/fonti/astalegale.js";
 import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 let db: PGlite;
@@ -137,6 +138,13 @@ describe("selezione delle aste (asteSenzaFotoAstalegale)", () => {
     await q("insert into immagini (id_annuncio, ordine, url_pvp, fonte) values (900012, 5, 'f', 'pvp')");
     expect((await new Repo(q).asteSenzaFotoAstalegale(50)).map((x) => x.id)).toEqual([900011]);
   });
+  it("solo foto piccole (0028): l'asta resta da fare; una foto grande basta", async () => {
+    await asta(900031, "Lazio", 10);
+    await asta(900032, "Lazio", 11);
+    await q("insert into immagini (id_annuncio, ordine, url_pvp, fonte, tipo, piccola) values (900031, $1, 'f', 'astalegale', 'foto', true)", [ordineFotoAl(1)]);
+    await q("insert into immagini (id_annuncio, ordine, url_pvp, fonte, tipo, piccola) values (900032, $1, 'f', 'astalegale', 'foto', true), (900032, $2, 'g', 'astalegale', 'foto', false)", [ordineFotoAl(1), ordineFotoAl(2)]);
+    expect((await new Repo(q).asteSenzaFotoAstalegale(50)).map((x) => x.id)).toEqual([900031]);
+  });
   it("senza galleria ('niente') si ricontrolla dopo 14 giorni, non dopo 7", async () => {
     await asta(900021, "Lazio", 30);
     await q("insert into fonti_esterne (id_annuncio, sito, url, esito, perizie, foto, controllato_il) values (900021, 'astalegale', 'u', 'niente', 0, 0, now() - interval '8 days')");
@@ -151,6 +159,34 @@ describe("sito: le planimetrie non vanno nella galleria, le foto PVP vincono", (
     const sql = readFileSync("src/sito/esporta.ts", "utf8");
     expect(sql).toMatch(/i\.tipo = 'foto'/);
     expect(sql).toMatch(/i\.fonte = 'pvp' or not exists \(select 1 from immagini p/);
+    expect(sql).toMatch(/i\.tipo = 'foto' and not i\.piccola/);
+    expect(sql).toMatch(/p\.tipo = 'foto' and not p\.piccola/);
+  });
+  it("immagini.piccola (0028): falso di default; salvaImmagineEsterna lo scrive e lo aggiorna", async () => {
+    await db.exec("delete from immagini where id_annuncio = 900041; delete from aste where id_annuncio = 900041;");
+    await q("insert into aste (id_annuncio, categoria, stato) values (900041, 'residenziale', 'in_corso')");
+    const repo = new Repo(q);
+    await repo.salvaImmagineEsterna(900041, ordineFotoAl(1), "u1", "d1", "l1", "astalegale");
+    await repo.salvaImmagineEsterna(900041, ordineFotoAl(2), "u2", "d2", "l2", "astalegale", "foto", true);
+    const r = await q<{ ordine: number; piccola: boolean }>("select ordine, piccola from immagini where id_annuncio = 900041 order by ordine");
+    expect(r.map((x) => x.piccola)).toEqual([false, true]);
+    await repo.salvaImmagineEsterna(900041, ordineFotoAl(2), "u2", "d2", "l2", "astalegale", "foto", false);
+    expect((await q<{ piccola: boolean }>("select piccola from immagini where id_annuncio = 900041 and ordine = $1", [ordineFotoAl(2)]))[0].piccola).toBe(false);
+  });
+});
+
+describe("foto piccole (Daniele, 19/12)", () => {
+  it("sotto gli 800 px o senza misura è piccola; da 800 in su no", () => {
+    expect(LARGHEZZA_MIN_AL).toBe(800);
+    expect(ePiccolaAl(360)).toBe(true);
+    expect(ePiccolaAl(799)).toBe(true);
+    expect(ePiccolaAl(undefined)).toBe(true);
+    expect(ePiccolaAl(800)).toBe(false);
+    expect(ePiccolaAl(2560)).toBe(false);
+  });
+  it("la versione grande è l'indirizzo senza parametri di misura", () => {
+    expect(fotoGrande("https://documents.astalegale.net/images/0/ac8687464b778dd83e6e04e07f75b4f3/2524114-C?w=360&h=360&format=webp&zl=19"))
+      .toBe("https://documents.astalegale.net/images/0/ac8687464b778dd83e6e04e07f75b4f3/2524114-C");
   });
 });
 

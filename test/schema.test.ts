@@ -36,6 +36,8 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/0004_fonti_esterne.sql", "utf8"));
   // dalla 0027 (foto astalegale): immagini.tipo, letto dalle query delle foto (le altre parti della 0027 qui non servono)
   await db.exec("alter table immagini add column if not exists tipo text not null default 'foto';");
+  // dalla 0028: immagini.piccola (foto sotto gli 800 px, mai nella galleria)
+  await db.exec("alter table immagini add column if not exists piccola boolean not null default false;");
   // anagrafica (solo Lazio per velocità)
   const lazio = anag.regioni.find((r) => r.nome === "Lazio")!;
   await db.query("insert into regioni values ($1,$2,$3)", [lazio.cod, lazio.nome, slug(lazio.nome)]);

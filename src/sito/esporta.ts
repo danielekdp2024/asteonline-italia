@@ -120,11 +120,11 @@ async function main() {
             (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
             exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
-            -- solo foto (le planimetrie non vanno mai nella galleria); se il PVP ha foto valgono solo quelle (19/12)
+            -- solo foto (le planimetrie e le foto «piccole» della 0028 non vanno mai nella galleria); se il PVP ha foto valgono solo quelle (19/12)
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
-              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto'
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola
                 and (i.fonte = 'pvp' or not exists (select 1 from immagini p where p.id_annuncio = a.id_annuncio
-                                                      and p.fonte = 'pvp' and p.tipo = 'foto' and p.drive_file_id is not null))) foto
+                                                      and p.fonte = 'pvp' and p.tipo = 'foto' and not p.piccola and p.drive_file_id is not null))) foto
      from aste a
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
      where ${ASTA_IN_VENDITA} and a.dettaglio_completo

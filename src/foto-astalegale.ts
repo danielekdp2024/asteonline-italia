@@ -41,7 +41,7 @@ import sharp from "sharp";
 import { connettiPostgres, Repo } from "./db/repo.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
 import {
-  classificaPagina, dividiSchedaAL, eImmagineAl, ESTRAI_CANDIDATI, ESTRAI_SCHEDA_AL, esitoFile, eUrlAstalegale, FOTO_PER_ASTA_AL, idFileAl,
+  classificaPagina, dividiSchedaAL, eImmagineAl, ESTRAI_CANDIDATI, ESTRAI_SCHEDA_AL, esitoFile, eUrlAstalegale, ePiccolaAl, FOTO_PER_ASTA_AL, idFileAl, LARGHEZZA_MIN_AL,
   ordineFotoAl, ordinePlanimetriaAl, PORTALE_AL, SITO_AL, type SchedaAL,
 } from "./fonti/astalegale.js";
 import { SchedaChrome } from "./fonti/chrome.js";
@@ -65,12 +65,12 @@ const LUCCHETTO = ".cache/foto-astalegale.lock";
 class Bloccato extends Error {}
 class SenzaSessione extends Error {}
 
-type FileSalvato = { u: string; tipo: "foto" | "planimetria-immagine" | "planimetria-pdf"; file: string; kb: number; larghezza?: number; altezza?: number; da?: string };
+type FileSalvato = { u: string; tipo: "foto" | "planimetria-immagine" | "planimetria-pdf"; file: string; kb: number; larghezza?: number; altezza?: number; piccola?: boolean; da?: string };
 type Riga = {
   id: number; url: string; regione?: string | null; esito: string; foto: number; planimetrie?: number; esempi?: string[];
   esempiPlanimetrie?: { u: string; da: string; tipo: string }[];
   indiziPl?: string[];
-  dichiarate?: number | null; inPagina?: number; fonteElenco?: string; ignorati?: string[]; senzaSezione?: { u: string; sezione: string }[]; api?: string[];
+  piccole?: number; dichiarate?: number | null; inPagina?: number; fonteElenco?: string; ignorati?: string[]; senzaSezione?: { u: string; sezione: string }[]; api?: string[];
   salvati?: FileSalvato[]; saltati?: { u: string; motivo: string }[];
 };
 const DETTAGLIO = process.argv.includes("--dettaglio");
@@ -147,7 +147,7 @@ async function main() {
     const leggiFile = (u: string) => conTurno(conn.transazione, PORTALE_AL, PAUSA_S, () => s.carica(u, MB_MAX));
 
     const fine = Date.now() + MINUTI * 60_000;
-    const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0, planimetrie: 0, conPlanimetrie: 0, richieste: 0, saltati: 0 };
+    const conta = { conFoto: 0, foto: 0, piccole: 0, senzaFoto: 0, nonTrovate: 0, errori: 0, planimetrie: 0, conPlanimetrie: 0, richieste: 0, saltati: 0 };
     const tipiPl = { immagine: 0, pdf: 0, sconosciuto: 0, altro: 0 };
     const larghezze: number[] = [];
     let erroriDiFila = 0;
@@ -218,6 +218,8 @@ async function main() {
           };
           // 1) foto: le prime 8 della galleria
           let n = 0;
+          let piccole = 0;
+          let grandi = 0;
           for (const u of dv.foto.slice(0, FOTO_PER_ASTA_AL)) {
             const f = await leggi(u);
             if (!f) continue;
@@ -227,14 +229,20 @@ async function main() {
               continue;
             }
             const m: { width?: number; height?: number } = await sharp(f.corpo).metadata().catch(() => ({}));
+            // u è già la versione grande (originale, senza parametri di misura): se è sotto gli 800 px non ce n'è una migliore
+            const piccola = ePiccolaAl(m.width);
             n++;
             const ordine = ordineFotoAl(n);
-            const nome = `foto-${n}.${f.file}`;
+            const nome = `foto-${n}${piccola ? "-piccola" : ""}.${f.file}`;
             const salvato = await archivio!.carica({ idAllegato: idFileAl(a.id, ordine), idAnnuncio: a.id, provincia, tipo: "FOTO", nome, contenuto: f.corpo });
-            if (!DISCO) await repo.salvaImmagineEsterna(a.id, ordine, u, salvato.id, salvato.link, SITO_AL, "foto");
+            if (!DISCO) await repo.salvaImmagineEsterna(a.id, ordine, u, salvato.id, salvato.link, SITO_AL, "foto", piccola);
             if (m.width) larghezze.push(m.width);
-            salvati.push({ u, tipo: "foto", file: salvato.link, kb: Math.round(f.corpo.length / 1024), larghezza: m.width, altezza: m.height });
+            salvati.push({ u, tipo: "foto", file: salvato.link, kb: Math.round(f.corpo.length / 1024), larghezza: m.width, altezza: m.height, piccola });
             foto++;
+            if (piccola) {
+              piccole++;
+              conta.piccole++;
+            } else grandi++;
           }
           // 2) planimetrie: il tipo dal file (immagine → immagini tipo 'planimetria'; PDF → allegati tipo 'PLANIM')
           let k = 0;
@@ -266,11 +274,12 @@ async function main() {
               saltati.push({ u: pl.u, motivo: `planimetria di tipo ${f.file}` });
             }
           }
-          righe.push({ id: a.id, url: a.url, regione: a.regione, esito: foto ? "con_foto" : "senza_foto", foto, planimetrie: dv.planimetrie.length,
+          righe.push({ id: a.id, url: a.url, regione: a.regione, esito: grandi ? "con_foto" : foto ? "solo_foto_piccole" : "senza_foto", foto, piccole, planimetrie: dv.planimetrie.length,
             dichiarate: sch.galleria.dichiarate, salvati, saltati, ignorati: dv.ignorati.map((x) => x.nome) });
-          console.log(`   asta ${a.id}${a.regione ? ` (${a.regione})` : ""}: ${foto} foto salvate su ${dv.foto.length} in galleria, ` +
+          console.log(`   asta ${a.id}${a.regione ? ` (${a.regione})` : ""}: ${foto} foto salvate su ${dv.foto.length} in galleria${piccole ? ` (${piccole} piccole, fuori dalla galleria del sito)` : ""}, ` +
             `planimetrie ${salvati.filter((x) => x.tipo !== "foto").length} su ${dv.planimetrie.length}, saltati ${saltati.length}, altri allegati ignorati ${dv.ignorati.length}`);
-          if (!DISCO) await repo.segnaFonteEsterna({ id_annuncio: a.id, sito: SITO_AL, url: a.url, esito: foto ? "trovata" : "niente", perizie: 0, foto });
+          // solo foto piccole: come «senza foto», si ricontrolla dopo 14 giorni (magari ne mettono di più grandi)
+          if (!DISCO) await repo.segnaFonteEsterna({ id_annuncio: a.id, sito: SITO_AL, url: a.url, esito: grandi ? "trovata" : "niente", perizie: 0, foto });
         }
         if (foto) conta.conFoto++;
         else conta.senzaFoto++;
@@ -314,7 +323,7 @@ async function main() {
     console.log(
       `✅ astalegale.net (${modo}): ${i} aste viste, ${conta.conFoto} con foto (${conta.foto} foto${PROVA ? " contate" : " salvate"}), ` +
         `${conta.senzaFoto} senza foto, planimetrie ${conta.planimetrie} (in ${conta.conPlanimetrie} aste), ${conta.nonTrovate} schede non trovate, ` +
-        `${conta.errori} errori, ${conta.richieste} richieste${fermo ? ` — fermo: ${fermo}` : ""}`,
+        `${conta.errori} errori, ${conta.richieste} richieste${conta.piccole ? `; foto piccole (sotto ${LARGHEZZA_MIN_AL} px, fuori dalla galleria) ${conta.piccole}` : ""}${fermo ? ` — fermo: ${fermo}` : ""}`,
     );
     console.log(PROVA
       ? `   planimetrie per tipo (dalla pagina): immagini ${tipiPl.immagine}, PDF ${tipiPl.pdf}, non determinabile ${tipiPl.sconosciuto}`

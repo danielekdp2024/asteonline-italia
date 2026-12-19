@@ -291,7 +291,7 @@ export class Repo {
          -- distinct on: se il PVP elenca lo stesso sito due volte, l'asta va visitata una volta sola (primo link)
          select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia,
                 not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA}) manca_perizia,
-                not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto') mancano_foto,
+                not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola) mancano_foto,
                 a.data_ora_vendita
          from aste a
          cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
@@ -305,7 +305,7 @@ export class Repo {
                 and (f.esito <> 'trovata'
                      or not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA}))))
            and (not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA})
-                or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto'))
+                or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola))
          order by a.id_annuncio, e.n
        ) x
        order by manca_perizia desc, data_ora_vendita  -- prima le aste senza perizia, poi quelle senza foto
@@ -331,7 +331,7 @@ export class Repo {
            and a.categoria not in ('beni_mobili', 'crediti_societa')
            and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
            and s->>'urlInserizione' ilike 'https://' || $2 || '/%'
-           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto')
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola)
            and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '7 days'))
          order by a.id_annuncio, e.n
        ) x
@@ -361,7 +361,7 @@ export class Repo {
            and a.data_ora_vendita >= (now() at time zone 'Europe/Rome') + interval '48 hours'
            and s->>'urlInserizione' ilike 'https://www.astalegale.net/%'
            and a.categoria not in ('beni_mobili', 'crediti_societa')
-           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.tipo = 'foto' and i.fonte in ('pvp', 'astalegale'))
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.tipo = 'foto' and not i.piccola and i.fonte in ('pvp', 'astalegale'))
            and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '14 days'))
            and ($2::bigint[] is null or a.id_annuncio = any($2::bigint[]))
          order by a.id_annuncio, e.n
@@ -410,12 +410,13 @@ export class Repo {
 
   /** Foto (o planimetria-immagine, tipo 'planimetria': mai nella galleria) presa da un sito esterno, già su Drive. */
   async salvaImmagineEsterna(idAnnuncio: number, ordine: number, url: string, driveId: string, link: string, fonte: string,
-                             tipo: "foto" | "planimetria" = "foto") {
+                             tipo: "foto" | "planimetria" = "foto", piccola = false) {
+    // piccola (0028): foto sotto gli 800 px senza versione più grande, salvata ma mai nella galleria del sito
     await this.q(
-      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link, fonte, tipo) values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link, fonte, tipo, piccola) values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict (id_annuncio, ordine) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link,
-         tipo = excluded.tipo`,
-      [idAnnuncio, ordine, url, driveId, link, fonte, tipo],
+         tipo = excluded.tipo, piccola = excluded.piccola`,
+      [idAnnuncio, ordine, url, driveId, link, fonte, tipo, piccola],
     );
   }
 

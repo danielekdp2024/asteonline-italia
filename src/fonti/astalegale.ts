@@ -229,6 +229,15 @@ export function idFileAl(idAnnuncio: number, ordine: number): number {
 /** Foto salvate al massimo per asta (Daniele, 19/12): le stesse 8 che il sito mostra. */
 export const FOTO_PER_ASTA_AL = 8;
 
+/**
+ * Foto «piccola» (Daniele, 19/12): sotto gli 800 px di larghezza. Prima si cerca la versione grande: è l'indirizzo
+ * senza w/h/zl/format (fotoGrande), cioè il file originale che astalegale conserva; nei dati della scheda ogni foto ha un
+ * solo indirizzo (controllato il 19/12 su 4648367 e 4648481: 360×800 anche senza parametri). Se anche quella è sotto gli
+ * 800 px, la foto si salva col segno «piccola» (immagini.piccola, 0028) e non va nella galleria del sito.
+ */
+export const LARGHEZZA_MIN_AL = 800;
+export const ePiccolaAl = (larghezza: number | undefined) => !larghezza || larghezza < LARGHEZZA_MIN_AL;
+
 /** Che file è, dai primi byte (non dal nome né dalle intestazioni). */
 export type TipoFile = "jpg" | "png" | "webp" | "pdf" | "html" | "altro";
 export function tipoFile(b: Buffer): TipoFile {

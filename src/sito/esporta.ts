@@ -32,6 +32,9 @@ import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
+
+/** Allegato o immagine del PVP (fonte vuota nelle righe più vecchie = PVP). */
+export const SOLO_PVP = "coalesce(l.fonte, 'pvp') = 'pvp'";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
@@ -91,8 +94,8 @@ interface Riga {
   riscaldamento: string | null;
   piani_edificio: number | null;
   descrizione_ai: string | null;
-  perizia_esterna: boolean | null;
   ha_perizia: boolean;
+  foto_esterne: boolean;
   foto: string[] | null; // drive_file_id in ordine
 }
 
@@ -117,16 +120,23 @@ async function main() {
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
-            (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
-            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
+            -- perizia: solo quelle del PVP (Daniele, 19/12); i siti di pubblicità non si citano mai
+            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and ${SOLO_PVP} and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
-            -- solo foto (le planimetrie e le foto «piccole» della 0028 non vanno mai nella galleria); se il PVP ha foto valgono solo quelle (19/12)
+            -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
+            -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
-              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola
-                and (i.fonte = 'pvp' or not exists (select 1 from immagini p where p.id_annuncio = a.id_annuncio
-                                                      and p.fonte = 'pvp' and p.tipo = 'foto' and not p.piccola and p.drive_file_id is not null))) foto
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
+            -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
+            exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
      from aste a
+     -- analisi della perizia: valgono solo se letta da perizie del PVP, oppure da una perizia esterna identica
+     -- (stesso sha256) a una scaricata dal PVP. Se la perizia c'è solo su un sito di pubblicità, i dati non si mostrano.
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
+       and not exists (select 1 from allegati l where l.id_allegato = any(c.perizie) and not ${SOLO_PVP}
+                         and not exists (select 1 from allegati p where p.id_annuncio = a.id_annuncio and ${SOLO_PVP.replace(/l\./g, "p.")}
+                                           and p.drive_file_id is not null and p.drive_file_id <> 'non-disponibile'
+                                           and l.sha256 is not null and p.sha256 = l.sha256))
      where ${ASTA_IN_VENDITA} and a.dettaglio_completo
        and a.categoria not in ('beni_mobili', 'crediti_societa')
        and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
@@ -168,7 +178,9 @@ async function main() {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
-    const online = fotoOnline.has(id);
+    // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
+    // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
+    const online = fotoOnline.has(id) && !r.foto_esterne;
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
     const dirFoto = join(USCITA, "foto", String(id));
     let preparate: number | null = null; // foto pronte in locale per il caricamento
@@ -237,8 +249,8 @@ async function main() {
       pianiEd: r.piani_edificio,
       descrAi: senzaNomi(r.descrizione_ai),
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
-      perEst: r.esito === "ok" && !!r.perizia_esterna, // perizia presa da un sito di pubblicità (non dal PVP)
-      noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
+      perEst: false, // i siti di pubblicità non si citano più (19/12): i dati vengono solo da perizie del PVP
+      noPer: !r.ha_perizia, // nessuna perizia pubblicata sul PVP
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
       agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,

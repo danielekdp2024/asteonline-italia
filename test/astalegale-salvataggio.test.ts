@@ -154,13 +154,10 @@ describe("selezione delle aste (asteSenzaFotoAstalegale)", () => {
   });
 });
 
-describe("sito: le planimetrie non vanno nella galleria, le foto PVP vincono", () => {
-  it("l'esportazione legge solo tipo 'foto' e, se ci sono foto PVP, solo quelle", () => {
+describe("sito: solo foto PVP (19/12), le foto dei portali stanno nell'archivio interno", () => {
+  it("l'esportazione legge solo immagini con fonte 'pvp'", () => {
     const sql = readFileSync("src/sito/esporta.ts", "utf8");
-    expect(sql).toMatch(/i\.tipo = 'foto'/);
-    expect(sql).toMatch(/i\.fonte = 'pvp' or not exists \(select 1 from immagini p/);
-    expect(sql).toMatch(/i\.tipo = 'foto' and not i\.piccola/);
-    expect(sql).toMatch(/p\.tipo = 'foto' and not p\.piccola/);
+    expect(sql).toMatch(/i\.fonte = 'pvp'\) foto/);
   });
   it("immagini.piccola (0028): falso di default; salvaImmagineEsterna lo scrive e lo aggiorna", async () => {
     await db.exec("delete from immagini where id_annuncio = 900041; delete from aste where id_annuncio = 900041;");

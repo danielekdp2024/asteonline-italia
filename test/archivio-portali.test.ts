@@ -163,6 +163,14 @@ describe("Aste Giudiziarie e Fallco: lettura, tutte le foto, blocchi", () => {
     expect(() => controllaBlocco(html("<html><title>Just a moment...</title></html>"), "u")).toThrow(Bloccato);
     expect(() => controllaBlocco(html('<div class="g-recaptcha">'), "u")).toThrow(Bloccato);
     expect(() => controllaBlocco(html("<html>scheda normale</html>"), "u")).not.toThrow();
+    // Fallco (19/12 sera): ogni scheda carica reCAPTCHA v3 invisibile e lo cita nella privacy, senza bloccare nulla
+    const schedaFallco = `<head><script src="https://www.google.com/recaptcha/api.js?render=6Lf"></script>
+      <script>RecaptchaManager.setKey("6Lf")</script></head><body><h1>Abitazione in villino</h1>
+      <script>window.RecaptchaManager.check("referente_info", function () {})</script>
+      <p class="underline">Google reCAPTCHA (Google Inc.)</p></body>`;
+    expect(() => controllaBlocco(html(schedaFallco), "u")).not.toThrow();
+    expect(() => controllaBlocco(html('<iframe src="https://www.google.com/recaptcha/api2/anchor?k=1"></iframe>'), "u")).toThrow(Bloccato);
+    expect(() => controllaBlocco(html('<form><div data-sitekey="x"></div></form>'), "u")).toThrow(Bloccato);
     const { db, cort } = pronto();
     const leggi: Lettore = async (u) => (u === URL_AG ? html(galleriaAg(3)) : html("<html>captcha-delivery</html>"));
     await expect(salvaAstaHttp("astegiudiziarie.it", { id: 4600005, url: URL_AG, provincia: "RM" }, { db, dest: new DestinazioneDisco(mkdtempSync(join(tmpdir(), "b-"))), cortesia: cort("astegiudiziarie.it"), leggi }))

@@ -14,9 +14,17 @@ import type { ArchivioDb, Portale } from "./db.js";
 
 export class Bloccato extends Error {}
 
-/** Pagina di verifica, captcha o blocco (Aste Giudiziarie, Cloudflare e simili). */
+/**
+ * Pagina di verifica, captcha o blocco (Aste Giudiziarie, Cloudflare e simili).
+ * NON basta la parola «recaptcha» (19/12 sera, Daniele): Fallco carica in OGNI scheda lo script invisibile di
+ * reCAPTCHA v3 (api.js?render=…, RecaptchaManager per «info referente» e filtri di ricerca) e lo cita nella nota
+ * privacy, senza bloccare la pagina. Ci si ferma solo se la verifica appare davvero: un riquadro captcha da risolvere
+ * (g-recaptcha, h-captcha, data-sitekey, iframe di sfida) o le pagine di sfida note.
+ */
 export const RX_VERIFICA = new RegExp(
-  RX_VERIFICA_AG.source + "|just a moment|attention required|cf-browser-verification|hcaptcha|recaptcha|uso eccessivo|troppe richieste|rate limit",
+  RX_VERIFICA_AG.source +
+    "|just a moment|attention required|cf-browser-verification|uso eccessivo|troppe richieste|rate limit" +
+    "|class=[\"'][^\"']*\\b(?:g-recaptcha|h-captcha)\\b|data-sitekey=|recaptcha/api2/(?:anchor|bframe)|hcaptcha\\.com/captcha",
   "i",
 );
 

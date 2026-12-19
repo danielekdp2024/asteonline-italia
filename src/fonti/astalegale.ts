@@ -52,7 +52,7 @@ export function classificaPagina(p: { status: number | null; url: string; titolo
 }
 
 /** Un'immagine trovata nella pagina dal Chrome (vedi ESTRAI_CANDIDATI). */
-export type Candidato = { u: string; w: number; h: number; galleria: boolean; daLink: boolean };
+export type Candidato = { u: string; w: number; h: number; galleria: boolean; daLink: boolean; testo?: string };
 
 const RX_NON_FOTO = /logo|icon|sprite|banner|placeholder|avatar|social|flag|bandier|marker|loader|spinner|pixel|tracking|favicon|captcha|badge|qrcode|\.svg|\.gif/i;
 const RX_EST_FOTO = /\.(jpe?g|png|webp)(\?|$)/i;
@@ -92,8 +92,12 @@ export function fotoGrande(indirizzo: string): string {
   return u.toString();
 }
 
-/** Planimetria, non foto (Daniele, 18/12): si conta a parte e non va mai nella galleria delle foto. */
-export const RX_PLANIMETRIA = /planimetri|pianta[-_ ]|piantina/i;
+/**
+ * Planimetria, non foto (Daniele, 18/12): si conta a parte e non va mai nella galleria delle foto. Gli indirizzi di
+ * astalegale sono codici (…/2518288-C): la si riconosce dal testo che la pagina mette sull'immagine (testo
+ * alternativo, titolo, didascalia) e, se c'è, dal nome del file (19/12).
+ */
+export const RX_PLANIMETRIA = /planimetri|pianta[-_ ]|piantina|\bpianta\b|floor ?plan/i;
 export function ePlanimetria(indirizzo: string): boolean {
   try {
     return RX_PLANIMETRIA.test(decodeURIComponent(new URL(indirizzo).pathname));
@@ -102,7 +106,46 @@ export function ePlanimetria(indirizzo: string): boolean {
   }
 }
 
-export function fotoDaCandidati(candidati: Candidato[]): string[] {
+export type Planimetria = { u: string; testo: string; da: "testo" | "indirizzo" };
+
+/**
+ * Foto e planimetrie della scheda, separate (19/12). Il testo di un'immagine è l'unione di tutti i testi trovati per
+ * lo stesso indirizzo nella pagina (l'immagine e il link che la apre possono averne uno ciascuno).
+ */
+export function immaginiDaCandidati(candidati: Candidato[]): { foto: string[]; planimetrie: Planimetria[] } {
+  const chiave = (x: string) => {
+    try {
+      const u = new URL(x);
+      return u.origin + u.pathname;
+    } catch {
+      return x;
+    }
+  };
+  const testi = new Map<string, Set<string>>();
+  for (const c of candidati) {
+    if (!c.testo) continue;
+    const k = chiave(c.u);
+    if (!testi.has(k)) testi.set(k, new Set());
+    for (const t of c.testo.split(" | ")) if (t.trim()) testi.get(k)!.add(t.trim());
+  }
+  const testoDi = (u: string) => [...(testi.get(chiave(u)) ?? [])].join(" | ").slice(0, 300);
+  const planimetrie: Planimetria[] = [];
+  const foto: string[] = [];
+  const vistePl = new Set<string>();
+  // le planimetrie si cercano fra tutte le immagini buone, anche fuori dalla galleria
+  for (const u of fotoDaCandidati(candidati, false)) {
+    const t = testoDi(u);
+    const da = RX_PLANIMETRIA.test(t) ? "testo" : ePlanimetria(u) ? "indirizzo" : null;
+    if (da && !vistePl.has(chiave(u))) {
+      vistePl.add(chiave(u));
+      planimetrie.push({ u, testo: t, da });
+    }
+  }
+  for (const u of fotoDaCandidati(candidati)) if (!vistePl.has(chiave(u))) foto.push(u);
+  return { foto, planimetrie };
+}
+
+export function fotoDaCandidati(candidati: Candidato[], soloGalleria = true): string[] {
   const buone = candidati.filter((c) => {
     let u: URL;
     try {
@@ -117,7 +160,7 @@ export function fotoDaCandidati(candidati: Candidato[]): string[] {
     if (c.w > 0 && c.h > 0 && (c.w < 200 || c.h < 150) && !c.daLink) return false;   // miniature e icone già disegnate
     return true;
   });
-  const scelte = buone.some((c) => c.galleria) ? buone.filter((c) => c.galleria) : buone;
+  const scelte = soloGalleria && buone.some((c) => c.galleria) ? buone.filter((c) => c.galleria) : buone;
   const viste = new Set<string>();
   const out: string[] = [];
   for (const c of scelte) {
@@ -134,15 +177,26 @@ export function fotoDaCandidati(candidati: Candidato[]): string[] {
 export const ESTRAI_CANDIDATI = `(() => {
   const galleria = (el) => !!el.closest('[class*="galler" i],[class*="carousel" i],[class*="swiper" i],[class*="slider" i],[class*="foto" i],[class*="photo" i],[class*="lightbox" i],[class*="fancybox" i],[id*="galler" i],[id*="foto" i]');
   const assoluto = (s) => { try { return new URL(s, location.href).href } catch { return '' } };
+  // testo che la pagina mette sull'immagine: testo alternativo, titolo, didascalia, link che la apre (19/12, planimetrie)
+  const testoDi = (el) => {
+    const parti = [];
+    const attr = (e) => { if (e) for (const n of ['alt', 'title', 'aria-label', 'data-caption', 'data-title', 'data-sub-html', 'download']) parti.push(e.getAttribute(n)); };
+    attr(el); attr(el.closest('a'));
+    const fig = el.closest('figure'); if (fig) { const fc = fig.querySelector('figcaption'); if (fc) parti.push(fc.innerText); }
+    const box = el.closest('[class*="slide" i],[class*="item" i],[class*="card" i],li');
+    if (box) for (const d of box.querySelectorAll('[class*="caption" i],[class*="didascal" i],[class*="descri" i],[class*="title" i],[class*="nome" i]')) parti.push(d.innerText);
+    return [...new Set(parti.filter(Boolean).map(x => String(x).replace(/\\s+/g, ' ').trim()).filter(x => x && x.length < 200))].join(' | ').slice(0, 300);
+  };
   const out = [];
   for (const img of document.querySelectorAll('img')) {
     const srcset = (img.getAttribute('srcset') || img.getAttribute('data-srcset') || '').split(',').map(x => x.trim().split(' ')[0]).filter(Boolean);
     const sorgenti = [img.currentSrc, img.getAttribute('src'), img.getAttribute('data-src'), img.getAttribute('data-lazy'), img.getAttribute('data-original'), img.getAttribute('data-full'), srcset[srcset.length - 1]];
-    for (const s of sorgenti) if (s && !s.startsWith('data:')) out.push({ u: assoluto(s), w: img.naturalWidth || 0, h: img.naturalHeight || 0, galleria: galleria(img), daLink: false });
+    const t = testoDi(img);
+    for (const s of sorgenti) if (s && !s.startsWith('data:')) out.push({ u: assoluto(s), w: img.naturalWidth || 0, h: img.naturalHeight || 0, galleria: galleria(img), daLink: false, testo: t });
   }
   for (const a of document.querySelectorAll('a[href]')) {
     const h = a.getAttribute('href') || '';
-    if (/\\.(jpe?g|png|webp)(\\?|$)/i.test(h)) out.push({ u: assoluto(h), w: 0, h: 0, galleria: galleria(a), daLink: true });
+    if (/\\.(jpe?g|png|webp)(\\?|$)/i.test(h) || /documents\\.astalegale\\.net\\/(images|file)\\//.test(h)) out.push({ u: assoluto(h), w: 0, h: 0, galleria: galleria(a), daLink: true, testo: testoDi(a) });
   }
   return { url: location.href, titolo: document.title, testo: document.body ? document.body.innerText.slice(0, 6000) : '',
            // solo un campo password VISIBILE: la pagina di astalegale ne ha sempre uno nascosto (modulo di accesso a

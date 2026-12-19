@@ -25,7 +25,7 @@ import { ArchivioDrive, type Archivio } from "./storage/archivio.js";
 import { idEsterno } from "./fasi/fonti.js";
 import { eImmagineVera } from "./fonti/astegiudiziarie.js";
 import {
-  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, fotoDaCandidati, ePlanimetria, ordineFotoAl, PORTALE_AL, SITO_AL, type Candidato,
+  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, immaginiDaCandidati, ordineFotoAl, type Planimetria, PORTALE_AL, SITO_AL, type Candidato,
 } from "./fonti/astalegale.js";
 import { SchedaChrome } from "./fonti/chrome.js";
 import { conTurno, PortaleSpento } from "./fonti/turno.js";
@@ -46,7 +46,13 @@ const MB_MAX = 15;
 class Bloccato extends Error {}
 class SenzaSessione extends Error {}
 
-type Riga = { id: number; url: string; esito: string; foto: number; planimetrie?: number; esempi?: string[] };
+type Riga = {
+  id: number; url: string; esito: string; foto: number; planimetrie?: number; esempi?: string[];
+  esempiPlanimetrie?: Planimetria[];
+  /** con --dettaglio: tutte le immagini di documents.astalegale.net con il loro testo, per il controllo a mano */
+  immagini?: { u: string; testo: string }[];
+};
+const DETTAGLIO = process.argv.includes("--dettaglio");
 
 function leggiIds(file: string): number[] {
   const j = JSON.parse(readFileSync(file, "utf8"));
@@ -115,15 +121,19 @@ async function main() {
           erroriDiFila = 0;
           continue;
         }
-        const tutte = fotoDaCandidati(p.candidati);
-        // planimetrie a parte (Daniele, 18/12): contate in una colonna loro, mai fra le foto né nella galleria
-        const planimetrie = tutte.filter(ePlanimetria);
-        const elenco = tutte.filter((u) => !ePlanimetria(u)).slice(0, FOTO_MAX);
+        // planimetrie a parte (Daniele, 18/12): contate in una colonna loro, mai fra le foto né nella galleria;
+        // riconosciute dal testo della pagina (19/12)
+        const { foto: tutte, planimetrie } = immaginiDaCandidati(p.candidati);
+        const elenco = tutte.slice(0, FOTO_MAX);
         conta.planimetrie += planimetrie.length;
         if (planimetrie.length) conta.conPlanimetrie++;
         if (PROVA) {
           foto = elenco.length;
-          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, planimetrie: planimetrie.length, esempi: elenco.slice(0, 2) });
+          const immagini = DETTAGLIO
+            ? [...new Map(p.candidati.filter((c) => /^https:\/\/documents\.astalegale\.net\//.test(c.u)).map((c) => [c.u.split("?")[0], { u: c.u.split("?")[0], testo: c.testo ?? "" }])).values()]
+            : undefined;
+          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, planimetrie: planimetrie.length, esempi: elenco.slice(0, 2),
+            esempiPlanimetrie: planimetrie.slice(0, 2), immagini });
           if (!verificaGrande && elenco.length) {
             // una sola volta in tutta la prova: la versione grande della prima foto si carica davvero? La si carica
             // dentro la scheda già aperta (come fa la pagina con le sue foto), senza aprirla come pagina: aprirla

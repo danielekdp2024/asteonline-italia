@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { classificaPagina, eUrlAstalegale, fotoDaCandidati, fotoGrande, ePlanimetria, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
+import { classificaPagina, eUrlAstalegale, fotoDaCandidati, immaginiDaCandidati, ESTRAI_CANDIDATI, fotoGrande, ePlanimetria, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
 import { conTurno, PortaleSpento } from "../src/fonti/turno.js";
 import type { Query, Transazione } from "../src/db/repo.js";
 
@@ -75,6 +75,23 @@ describe("astalegale.net: foto tra le immagini della pagina", () => {
       c("https://tile.openstreetmap.org/16/34147/23511.png"),
       c("https://documents.astalegale.net/file/0/0e/2518288-C?w=445&h=360&format=webp&zl=19"),
     ])).toEqual(["https://documents.astalegale.net/file/0/0e/2518288-C"]);
+  });
+  it("19/12: planimetria riconosciuta dal testo della pagina (alt, titolo del link), tenuta fuori dalle foto", () => {
+    const r = immaginiDaCandidati([
+      c(D + "2518288-C?w=445", { galleria: true, testo: "Planimetria piano terra" }),
+      c(D + "2518289-C?w=445", { galleria: true, testo: "Foto 2" }),
+      c(D + "2518290-C", { galleria: true }),
+      c(D + "2518290-C", { w: 0, h: 0, daLink: true, testo: "pianta appartamento" }),
+      c(D + "2518291-C", { galleria: true }),
+    ]);
+    expect(r.foto).toEqual([D + "2518289-C", D + "2518291-C"]);
+    expect(r.planimetrie).toEqual([
+      { u: D + "2518288-C", testo: "Planimetria piano terra", da: "testo" },
+      { u: D + "2518290-C", testo: "pianta appartamento", da: "testo" },
+    ]);
+  });
+  it("il codice eseguito nella pagina è JavaScript valido", () => {
+    expect(() => new Function(`return ${ESTRAI_CANDIDATI}`)).not.toThrow();
   });
   it("numero d'ordine sopra PVP, Fallco e Aste Giudiziarie, sotto il limite dell'intero", () => {
     expect(ordineFotoAl(1)).toBe(2_100_000_001);

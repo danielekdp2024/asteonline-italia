@@ -32,9 +32,6 @@ import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
-
-/** Allegato o immagine del PVP (fonte vuota nelle righe più vecchie = PVP). */
-export const SOLO_PVP = "coalesce(l.fonte, 'pvp') = 'pvp'";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
@@ -94,6 +91,7 @@ interface Riga {
   riscaldamento: string | null;
   piani_edificio: number | null;
   descrizione_ai: string | null;
+  perizia_esterna: boolean | null;
   ha_perizia: boolean;
   foto_esterne: boolean;
   foto: string[] | null; // drive_file_id in ordine
@@ -120,8 +118,9 @@ async function main() {
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
-            -- perizia: solo quelle del PVP (Daniele, 19/12); i siti di pubblicità non si citano mai
-            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and ${SOLO_PVP} and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
+            -- perizie di QUALUNQUE portale (Daniele 19/12 22:30: PVP, Fallco, Aste Giudiziarie, astalegale… si usano tutte)
+            (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
+            exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
             -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
             -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
@@ -130,13 +129,8 @@ async function main() {
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
             exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
      from aste a
-     -- analisi della perizia: valgono solo se letta da perizie del PVP, oppure da una perizia esterna identica
-     -- (stesso sha256) a una scaricata dal PVP. Se la perizia c'è solo su un sito di pubblicità, i dati non si mostrano.
+     -- analisi della perizia da qualunque portale (Daniele 19/12 22:30)
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
-       and not exists (select 1 from allegati l where l.id_allegato = any(c.perizie) and not ${SOLO_PVP}
-                         and not exists (select 1 from allegati p where p.id_annuncio = a.id_annuncio and ${SOLO_PVP.replace(/l\./g, "p.")}
-                                           and p.drive_file_id is not null and p.drive_file_id <> 'non-disponibile'
-                                           and l.sha256 is not null and p.sha256 = l.sha256))
      where ${ASTA_IN_VENDITA} and a.dettaglio_completo
        and a.categoria not in ('beni_mobili', 'crediti_societa')
        and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
@@ -249,8 +243,10 @@ async function main() {
       pianiEd: r.piani_edificio,
       descrAi: senzaNomi(r.descrizione_ai),
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
-      perEst: false, // i siti di pubblicità non si citano più (19/12): i dati vengono solo da perizie del PVP
-      noPer: !r.ha_perizia, // nessuna perizia pubblicata sul PVP
+      // perizia presa da un sito di pubblicità: come prima del 19/12, così la frase della scheda resta vera; le citazioni
+      // di provenienza si tolgono con la PR dedicata (Daniele 19/12 22:30, punto 2)
+      perEst: r.esito === "ok" && !!r.perizia_esterna,
+      noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
       agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,

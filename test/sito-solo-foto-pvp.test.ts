@@ -1,6 +1,6 @@
 /**
- * Foto e perizie pubbliche: SOLO PVP (Daniele, 19/12/2026). Le foto di astalegale, Aste Giudiziarie e Fallco stanno
- * nell'archivio interno; le analisi di una perizia presa solo da un sito di pubblicità non si mostrano.
+ * Foto pubbliche: SOLO PVP (Daniele, 19/12/2026); perizie e dati da qualunque portale (19/12 22:30). Le foto di astalegale, Aste Giudiziarie e Fallco stanno
+ * nell'archivio interno; le perizie (e i loro dati) si usano da qualunque portale.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -9,16 +9,16 @@ import { describe, expect, it } from "vitest";
 
 const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
 
-describe("sito: solo foto e perizie del PVP", () => {
+describe("sito: solo foto del PVP, perizie da tutti i portali", () => {
   it("la galleria legge solo immagini con fonte 'pvp'", () => {
     expect(sorgente).toMatch(/i\.drive_file_id is not null and i\.fonte = 'pvp'\) foto/);
   });
   it("le foto esterne già sul server non contano come online", () => {
     expect(sorgente).toMatch(/fotoOnline\.has\(id\) && !r\.foto_esterne/);
   });
-  it("analisi della perizia solo da perizie PVP o da una identica (sha256) a una del PVP", () => {
-    expect(sorgente).toContain(`export const SOLO_PVP = "coalesce(l.fonte, 'pvp') = 'pvp'";`);
-    expect(sorgente).toMatch(/l\.sha256 is not null and p\.sha256 = l\.sha256/);
-    expect(sorgente).toMatch(/perEst: false/);
+  it("perizie e dati da QUALUNQUE portale (Daniele 19/12 22:30): nessun filtro sulla fonte delle perizie", () => {
+    expect(sorgente).toMatch(/left join caratteristiche c on c\.id_annuncio = a\.id_annuncio and c\.esito = 'ok'\n\s+where/);
+    expect(sorgente).not.toMatch(/SOLO_PVP/);
+    expect(sorgente).toMatch(/perEst: r\.esito === "ok" && !!r\.perizia_esterna/);
   });
 });

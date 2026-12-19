@@ -271,7 +271,9 @@ export const ESTRAI_SCHEDA_AL = `(() => {
   for (const a of document.querySelectorAll('a[href*="documents.astalegale.net/file/"]')) {
     const u = base(a.href); if (vistiA.has(u)) continue; vistiA.add(u);
     const voce = a.closest('.list-group-item, li') || a.parentElement;
-    allegati.push({ u, nome: pulisci(voce ? voce.innerText : a.innerText).replace(/\\s*\\(.*?\\)\\s*$/, '').slice(0, 80) });
+    // indizi sul tipo di file, senza richieste: icone, attributi del link, nome del file se scritto in pagina
+    const indizi = [a.getAttribute('download'), a.getAttribute('type'), a.getAttribute('title'), ...[...(voce || a).querySelectorAll('i,svg,img,span,use')].map(x => [x.getAttribute('class'), x.getAttribute('href'), x.getAttribute('xlink:href'), x.getAttribute('src'), x.getAttribute('alt')].join(' '))].filter(Boolean).join(' ').replace(/\\s+/g, ' ').slice(0, 300);
+    allegati.push({ u, nome: pulisci(voce ? voce.innerText : a.innerText).replace(/\\s*\\(.*?\\)\\s*$/, '').slice(0, 80), indizi });
   }
   const api = performance.getEntriesByType('resource').map(r => r.name).filter(n => /\\/api\\//.test(n) && !/media\\/file/.test(n)).slice(0, 30);
   return { galleria: { dichiarate, inPagina: inPagina.length, trovate, fonte }, planimetrie, allegati, api };
@@ -280,15 +282,22 @@ export const ESTRAI_SCHEDA_AL = `(() => {
 export type SchedaAL = {
   galleria: { dichiarate: number | null; inPagina: number; trovate: string[]; fonte: string };
   planimetrie: { u: string; sezione: string; dichiarate: number | null }[];
-  allegati: { u: string; nome: string }[];
+  allegati: { u: string; nome: string; indizi?: string }[];
   api: string[];
 };
 
 /** Planimetrie: immagini /file/ della sezione «Planimetria» e allegati il cui nome dice planimetria. Il resto si ignora. */
 export function dividiSchedaAL(s: SchedaAL) {
-  const pl = new Map<string, { u: string; da: string }>();
-  for (const p of s.planimetrie) if (RX_PLANIMETRIA.test(p.sezione)) pl.set(p.u, { u: p.u, da: `sezione «${p.sezione}»` });
-  for (const a of s.allegati) if (RX_PLANIMETRIA.test(a.nome) && !pl.has(a.u)) pl.set(a.u, { u: a.u, da: `allegato «${a.nome}»` });
+  type Tipo = "immagine" | "pdf" | "sconosciuto";
+  const pl = new Map<string, { u: string; da: string; tipo: Tipo }>();
+  // la sezione «Planimetria» le mostra come immagini nella pagina
+  for (const p of s.planimetrie) if (RX_PLANIMETRIA.test(p.sezione)) pl.set(p.u, { u: p.u, da: `sezione «${p.sezione}»`, tipo: "immagine" });
+  for (const a of s.allegati) {
+    if (!RX_PLANIMETRIA.test(a.nome) || pl.has(a.u)) continue;
+    const i = a.indizi ?? "";
+    const tipo: Tipo = /pdf/i.test(i) ? "pdf" : /jpe?g|png|webp|file-image|\bimage\b|immagine/i.test(i) ? "immagine" : "sconosciuto";
+    pl.set(a.u, { u: a.u, da: `allegato «${a.nome}»`, tipo });
+  }
   const ignorati = s.allegati.filter((a) => !pl.has(a.u));
   const senzaSezione = s.planimetrie.filter((p) => !RX_PLANIMETRIA.test(p.sezione));
   return { foto: s.galleria.trovate, planimetrie: [...pl.values()], ignorati, senzaSezione };

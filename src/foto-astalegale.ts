@@ -49,6 +49,7 @@ class SenzaSessione extends Error {}
 type Riga = {
   id: number; url: string; esito: string; foto: number; planimetrie?: number; esempi?: string[];
   esempiPlanimetrie?: Planimetria[] | { u: string; da: string }[];
+  indiziPl?: string[];
   dichiarate?: number | null; inPagina?: number; fonteElenco?: string; ignorati?: string[]; senzaSezione?: { u: string; sezione: string }[]; api?: string[];
   /** con --dettaglio: tutte le immagini di documents.astalegale.net con il loro testo, per il controllo a mano */
   immagini?: { u: string; testo: string }[];
@@ -98,6 +99,7 @@ async function main() {
     const fine = Date.now() + MINUTI * 60_000;
     const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0, planimetrie: 0, conPlanimetrie: 0 };
     let erroriDiFila = 0;
+    const tipiPl = { immagine: 0, pdf: 0, sconosciuto: 0 };
       let codice = 0;
     let i = 0;
     for (const a of aste) {
@@ -135,9 +137,10 @@ async function main() {
           foto = dv.foto.length;
           conta.planimetrie += dv.planimetrie.length - planimetrie.length;
           if (dv.planimetrie.length && !planimetrie.length) conta.conPlanimetrie++;
+          for (const x of dv.planimetrie) tipiPl[x.tipo]++;
           righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, dichiarate: sch.galleria.dichiarate, inPagina: sch.galleria.inPagina,
             fonteElenco: sch.galleria.fonte, planimetrie: dv.planimetrie.length, esempi: dv.foto.slice(0, 2), esempiPlanimetrie: dv.planimetrie.slice(0, 2),
-            ignorati: dv.ignorati.map((x) => x.nome), senzaSezione: dv.senzaSezione, api: DETTAGLIO ? sch.api : undefined });
+            ignorati: dv.ignorati.map((x) => x.nome), indiziPl: dv.planimetrie.length ? sch.allegati.filter((x) => dv.planimetrie.some((y) => y.u === x.u)).map((x) => x.indizi ?? "") : undefined, senzaSezione: dv.senzaSezione, api: DETTAGLIO ? sch.api : undefined });
           console.log(`   asta ${a.id}: galleria ${sch.galleria.dichiarate ?? "?"} dichiarate, ${foto} trovate (${sch.galleria.inPagina} in pagina${sch.galleria.fonte ? ", " + sch.galleria.fonte : ""}), ` +
             `planimetrie ${dv.planimetrie.length}, altri allegati ignorati ${dv.ignorati.length}${dv.senzaSezione.length ? `, ${dv.senzaSezione.length} immagini /file/ senza sezione` : ""}`);
         } else {
@@ -195,6 +198,7 @@ async function main() {
       if (i % 25 === 0) console.log(`   ${i}/${aste.length} — con foto ${conta.conFoto}, foto ${conta.foto}`);
     }
     if (PROVA) {
+      console.log(`   planimetrie per tipo: immagini ${tipiPl.immagine}, PDF ${tipiPl.pdf}, non determinabile dalla pagina ${tipiPl.sconosciuto}`);
       for (const r of righe.filter((r) => r.esempi?.length).slice(0, 5)) console.log(`   esempio asta ${r.id}: ${r.esempi!.join("  ")}`);
     }
     console.log(

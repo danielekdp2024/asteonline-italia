@@ -4,7 +4,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SOLO_PVP } from "../src/sito/esporta.js";
+
+// solo il testo del sorgente: importare esporta.ts lancerebbe l'esportazione (main() all'avvio, vuole il database)
 
 const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
 
@@ -16,7 +17,7 @@ describe("sito: solo foto e perizie del PVP", () => {
     expect(sorgente).toMatch(/fotoOnline\.has\(id\) && !r\.foto_esterne/);
   });
   it("analisi della perizia solo da perizie PVP o da una identica (sha256) a una del PVP", () => {
-    expect(SOLO_PVP).toBe("coalesce(l.fonte, 'pvp') = 'pvp'");
+    expect(sorgente).toContain(`export const SOLO_PVP = "coalesce(l.fonte, 'pvp') = 'pvp'";`);
     expect(sorgente).toMatch(/l\.sha256 is not null and p\.sha256 = l\.sha256/);
     expect(sorgente).toMatch(/perEst: false/);
   });

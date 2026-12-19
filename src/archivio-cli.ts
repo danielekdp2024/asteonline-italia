@@ -17,7 +17,7 @@
  * Uscita di «salva»: 0 finito o fermo per regola, 2 blocco (portale spento, avviso a Daniele), 4 giro già in corso, 1 errore.
  */
 import "dotenv/config";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { connettiPostgres, Repo } from "./db/repo.js";
 import { CARTELLA_ARCHIVIO, DestinazioneDisco, DestinazioneDrive, notifica, RX_SCHEDA, type Destinazione } from "./archivio/archivio.js";
@@ -112,6 +112,7 @@ async function importa(db: ArchivioDb, p: Portale, vero: boolean) {
 }
 
 function prendiLucchetto(p: Portale): string | null {
+  mkdirSync(".cache", { recursive: true });
   const f = `.cache/archivio-${p}.lock`;
   if (existsSync(f)) {
     const pid = Number(readFileSync(f, "utf8"));

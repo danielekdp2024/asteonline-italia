@@ -82,10 +82,8 @@ async function importa(db: ArchivioDb, p: Portale, vero: boolean) {
     const foto = await conn.q<{ id_annuncio: string; ordine: number; url_pvp: string; drive_file_id: string; drive_link: string | null; sigla_provincia: string | null }>(
       `select i.id_annuncio, i.ordine, i.url_pvp, i.drive_file_id, i.drive_link, a.sigla_provincia from immagini i join aste a using (id_annuncio)
        where i.fonte = $1 and i.drive_file_id is not null order by i.id_annuncio, i.ordine`, [fonte]);
-    const perizie = await conn.q<{ id_annuncio: string; id_allegato: string; link_pvp: string; drive_file_id: string; drive_link: string | null; sha256: string | null; dimensione: number | null; sigla_provincia: string | null }>(
-      `select l.id_annuncio, l.id_allegato, l.link_pvp, l.drive_file_id, l.drive_link, l.sha256, l.dimensione, a.sigla_provincia from allegati l join aste a using (id_annuncio)
-       where l.fonte = $1 and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'`, [fonte]);
-    console.log(`📥 ${p}: in Supabase ${foto.length} foto di ${new Set(foto.map((x) => x.id_annuncio)).size} aste e ${perizie.length} perizie/allegati.`);
+    // SOLO foto (Daniele 19/12 22:30): le perizie dei portali NON vanno nell'archivio interno, restano dove sono e si usano
+    console.log(`📥 ${p}: in Supabase ${foto.length} foto di ${new Set(foto.map((x) => x.id_annuncio)).size} aste (le perizie non si toccano).`);
     if (!vero) {
       console.log("   Solo conteggio (aggiungi --vero per copiarle nell'archivio e spostare i file su Drive). Supabase non si tocca mai qui.");
       return;
@@ -93,7 +91,7 @@ async function importa(db: ArchivioDb, p: Portale, vero: boolean) {
     const dest = new DestinazioneDrive();
     const conto = { spostati: 0, gia: 0, errori: 0 };
     let diFila = 0;
-    const totale = foto.length + perizie.length;
+    const totale = foto.length;
     // un file alla volta; un errore su un file non ferma il resto (20 di fila sì); rilanciabile: chi è già al suo posto si salta
     const sposta = async (id: string, parti: string[], riga: Parameters<ArchivioDb["salvaFile"]>[0]) => {
       try {
@@ -112,14 +110,9 @@ async function importa(db: ArchivioDb, p: Portale, vero: boolean) {
       await sposta(f.drive_file_id, [p, f.sigla_provincia || "ND", String(f.id_annuncio)], { portale: p, id_annuncio: Number(f.id_annuncio), url: f.url_pvp, tipo: "foto",
         formato: "?", ordine: f.ordine, piccola: false, byte: 0, sha256: "", drive_id: f.drive_file_id, drive_link: f.drive_link, origine: "importata da Supabase (giri fino al 17/12)" });
     }
-    for (const l of perizie) {
-      await sposta(l.drive_file_id, [p, l.sigla_provincia || "ND", String(l.id_annuncio)], { portale: p, id_annuncio: Number(l.id_annuncio), url: l.link_pvp, tipo: "perizia",
-        formato: "pdf", ordine: 200, piccola: false, byte: l.dimensione ?? 0, sha256: l.sha256 ?? "", drive_id: l.drive_file_id, drive_link: l.drive_link,
-        origine: "importata da Supabase (giri fino al 17/12)" });
-    }
     console.log(`   fine: spostati ${conto.spostati}, già a posto ${conto.gia}, errori ${conto.errori}`);
-    db.evento(p, "importazione", `${foto.length} foto e ${perizie.length} perizie da Supabase; file spostati nella cartella dell'archivio`);
-    console.log(`✅ ${p}: ${foto.length} foto e ${perizie.length} perizie nell'archivio. Le righe in Supabase restano: si tolgono solo con l'ok di Daniele.`);
+    db.evento(p, "importazione", `${foto.length} foto da Supabase; file spostati nella cartella dell'archivio (perizie escluse)`);
+    console.log(`✅ ${p}: ${foto.length} foto nell'archivio (perizie escluse). Le righe in Supabase restano: si tolgono solo con l'ok di Daniele.`);
   } finally {
     await conn.chiudi();
   }

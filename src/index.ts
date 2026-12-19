@@ -225,7 +225,8 @@ async function main() {
     if (!LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"))) {
       // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
       // FONTI_MAX=0 (variabile del repository) spegne la fase: dal 17/12 non si usano Fallco né altri portali
-      const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 150));
+      // 19/12: spenta anche senza la variabile — foto e perizie dei portali vanno solo nell'archivio interno (npm run archivio)
+      const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 0));
       if (limiteFonti > 0) await perizieDaFonti(ctx, { limite: limiteFonti });
       else console.log("\n🔎 Siti di pubblicità (Fallco Aste): fase spenta (FONTI_MAX=0)");
     }

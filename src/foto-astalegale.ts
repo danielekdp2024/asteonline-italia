@@ -25,7 +25,7 @@ import { ArchivioDrive, type Archivio } from "./storage/archivio.js";
 import { idEsterno } from "./fasi/fonti.js";
 import { eImmagineVera } from "./fonti/astegiudiziarie.js";
 import {
-  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, immaginiDaCandidati, ordineFotoAl, type Planimetria, PORTALE_AL, SITO_AL, type Candidato,
+  classificaPagina, ESTRAI_CANDIDATI, eUrlAstalegale, immaginiDaCandidati, ordineFotoAl, type Planimetria, ESTRAI_SCHEDA_AL, dividiSchedaAL, type SchedaAL, PORTALE_AL, SITO_AL, type Candidato,
 } from "./fonti/astalegale.js";
 import { SchedaChrome } from "./fonti/chrome.js";
 import { conTurno, PortaleSpento } from "./fonti/turno.js";
@@ -48,7 +48,8 @@ class SenzaSessione extends Error {}
 
 type Riga = {
   id: number; url: string; esito: string; foto: number; planimetrie?: number; esempi?: string[];
-  esempiPlanimetrie?: Planimetria[];
+  esempiPlanimetrie?: Planimetria[] | { u: string; da: string }[];
+  dichiarate?: number | null; inPagina?: number; fonteElenco?: string; ignorati?: string[]; senzaSezione?: { u: string; sezione: string }[]; api?: string[];
   /** con --dettaglio: tutte le immagini di documents.astalegale.net con il loro testo, per il controllo a mano */
   immagini?: { u: string; testo: string }[];
 };
@@ -97,8 +98,7 @@ async function main() {
     const fine = Date.now() + MINUTI * 60_000;
     const conta = { conFoto: 0, foto: 0, senzaFoto: 0, nonTrovate: 0, errori: 0, planimetrie: 0, conPlanimetrie: 0 };
     let erroriDiFila = 0;
-    let verificaGrande: { url: string; status: number | null; w: number; h: number; tipo: string } | null = null;
-    let codice = 0;
+      let codice = 0;
     let i = 0;
     for (const a of aste) {
       if (Date.now() > fine) {
@@ -128,22 +128,18 @@ async function main() {
         conta.planimetrie += planimetrie.length;
         if (planimetrie.length) conta.conPlanimetrie++;
         if (PROVA) {
-          foto = elenco.length;
-          const immagini = DETTAGLIO
-            ? [...new Map(p.candidati.filter((c) => /^https:\/\/documents\.astalegale\.net\//.test(c.u)).map((c) => [c.u.split("?")[0], { u: c.u.split("?")[0], testo: c.testo ?? "" }])).values()]
-            : undefined;
-          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, planimetrie: planimetrie.length, esempi: elenco.slice(0, 2),
-            esempiPlanimetrie: planimetrie.slice(0, 2), immagini });
-          if (!verificaGrande && elenco.length) {
-            // una sola volta in tutta la prova: la versione grande della prima foto si carica davvero? La si carica
-            // dentro la scheda già aperta (come fa la pagina con le sue foto), senza aprirla come pagina: aprirla
-            // la faceva scaricare (18/12)
-            const dim = await s.valuta<{ w: number; h: number } | null>(`new Promise((r) => { const i = new Image();
-              i.onload = () => r({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => r(null);
-              setTimeout(() => r(null), 15000); i.src = ${JSON.stringify(elenco[0])}; })`);
-            verificaGrande = { url: elenco[0], status: dim ? 200 : null, ...(dim ? { ...dim, tipo: "immagine" } : { w: 0, h: 0, tipo: "non caricata" }) };
-            console.log(`   🔎 foto grande: ${verificaGrande.status} ${verificaGrande.tipo} ${verificaGrande.w}×${verificaGrande.h} — ${elenco[0]}`);
-          }
+          // 19/12: foto = solo galleria (/images/), tutte; planimetrie = solo allegati /file/ della sezione o col nome
+          // «planimetria»; gli altri allegati si ignorano
+          const sch = await s.valuta<SchedaAL>(ESTRAI_SCHEDA_AL);
+          const dv = dividiSchedaAL(sch);
+          foto = dv.foto.length;
+          conta.planimetrie += dv.planimetrie.length - planimetrie.length;
+          if (dv.planimetrie.length && !planimetrie.length) conta.conPlanimetrie++;
+          righe.push({ id: a.id, url: a.url, esito: foto ? "con_foto" : "senza_foto", foto, dichiarate: sch.galleria.dichiarate, inPagina: sch.galleria.inPagina,
+            fonteElenco: sch.galleria.fonte, planimetrie: dv.planimetrie.length, esempi: dv.foto.slice(0, 2), esempiPlanimetrie: dv.planimetrie.slice(0, 2),
+            ignorati: dv.ignorati.map((x) => x.nome), senzaSezione: dv.senzaSezione, api: DETTAGLIO ? sch.api : undefined });
+          console.log(`   asta ${a.id}: galleria ${sch.galleria.dichiarate ?? "?"} dichiarate, ${foto} trovate (${sch.galleria.inPagina} in pagina${sch.galleria.fonte ? ", " + sch.galleria.fonte : ""}), ` +
+            `planimetrie ${dv.planimetrie.length}, altri allegati ignorati ${dv.ignorati.length}${dv.senzaSezione.length ? `, ${dv.senzaSezione.length} immagini /file/ senza sezione` : ""}`);
         } else {
           for (const [n, f] of elenco.entries()) {
             const img = await apri(f);

@@ -212,3 +212,84 @@ export const ESTRAI_CANDIDATI = `(() => {
 export function ordineFotoAl(n: number): number {
   return 2_100_000_000 + Math.min(Math.max(0, Math.floor(n)), 99);
 }
+
+/**
+ * Scheda astalegale (19/12, lettura della 4645771). La pagina ha tre sezioni:
+ * - «Foto»: galleria di documents.astalegale.net/images/… in uno slider «virtuale» (in pagina ci sono solo 3 foto e
+ *   4 miniature, il contatore «1 / N» e il testo alternativo «Foto N» dicono quante sono in tutto);
+ * - «Planimetria»: immagini di documents.astalegale.net/file/… in un secondo slider;
+ * - «Documenti»: elenco di allegati scaricabili (/file/…?cd=true) con il nome (Avviso di Vendita, Ordinanza, Perizia,
+ *   Documento con foto…): non si prendono e non contano come immagini, tranne quelli col nome «planimetria».
+ * L'elenco completo della galleria si cerca nei dati dello slider dentro la pagina (nessuna richiesta in più).
+ */
+export const ESTRAI_SCHEDA_AL = `(() => {
+  const base = (s) => { try { const u = new URL(s, location.href); return u.origin + u.pathname } catch { return '' } };
+  const RXI = /https:\\/\\/documents\\.astalegale\\.net\\/images\\/0\\/[0-9a-f]{32}\\/[0-9A-Za-z_-]+/g;
+  const pulisci = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+  // sezione di un elemento: risalendo, il primo titolo o pulsante di scheda che lo precede
+  const sezione = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      const pane = e.getAttribute && (e.getAttribute('aria-labelledby') || (e.id && document.querySelector('[aria-controls="' + e.id + '"],[data-bs-target="#' + e.id + '"],[href="#' + e.id + '"]') && e.id));
+      if (pane) { const t = document.getElementById(e.getAttribute('aria-labelledby')) || document.querySelector('[aria-controls="' + e.id + '"],[data-bs-target="#' + e.id + '"],[href="#' + e.id + '"]'); if (t) return pulisci(t.innerText).slice(0, 60); }
+      for (let p = e.previousElementSibling, k = 0; p && k < 3; p = p.previousElementSibling, k++) {
+        const t = pulisci(p.innerText);
+        if (/^(h[1-6]|button)$/i.test(p.tagName) || (t && t.length < 40 && /foto|planimetr|document/i.test(t))) return t.slice(0, 60);
+      }
+    }
+    return '';
+  };
+  const contatore = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const m = pulisci(e.innerText).match(/^\\d+ \\/ (\\d+)$/); if (m) return Number(m[1]); } return null; };
+  // galleria
+  const imgG = [...document.querySelectorAll('img')].filter(i => /documents\\.astalegale\\.net\\/images\\//.test(i.currentSrc || i.src));
+  const inPagina = [...new Set(imgG.map(i => base(i.currentSrc || i.src)))];
+  let dichiarate = imgG.length ? contatore(imgG[0]) : null;
+  const daAlt = Math.max(0, ...imgG.map(i => { const m = (i.alt || '').match(/^Foto (\\d+)$/); return m ? Number(m[1]) : 0 }));
+  if (!dichiarate && daAlt) dichiarate = daAlt;
+  // elenco completo: dati dei componenti Vue sopra lo slider (nessuna richiesta in più)
+  const dalloSlider = new Set(); let fonte = '';
+  try {
+    const visti = new WeakSet(); let passi = 0;
+    const scan = (v, d) => {
+      if (passi++ > 200000 || d > 8 || v == null) return;
+      if (typeof v === 'string') { for (const m of v.match(RXI) || []) dalloSlider.add(m); return; }
+      if (typeof v !== 'object' || visti.has(v) || v instanceof Node || v === window) return;
+      visti.add(v);
+      for (const k of Object.keys(v).slice(0, 500)) { if (k === 'parent' || k === 'root' || k === 'appContext' || k === 'vnode' || k === 'subTree') continue; try { scan(v[k], d + 1) } catch {} }
+    };
+    const sw = imgG.length ? imgG[0].closest('.swiper') : null;
+    let c = sw && (sw.__vueParentComponent || (sw.parentElement && sw.parentElement.__vueParentComponent));
+    for (let k = 0; c && k < 6 && dalloSlider.size < 2; k++, c = c.parent) { scan(c.props, 0); scan(c.setupState, 0); scan(c.data, 0); }
+    if (dalloSlider.size) fonte = 'dati dello slider';
+    if (sw && sw.swiper && sw.swiper.virtual && Array.isArray(sw.swiper.virtual.slides)) { scan(sw.swiper.virtual.slides, 0); fonte = fonte || 'slider'; }
+  } catch (e) { fonte = 'errore: ' + e }
+  const trovate = [...new Set([...inPagina, ...dalloSlider])];
+  // planimetrie e altri allegati
+  const imgF = [...document.querySelectorAll('img')].filter(i => /documents\\.astalegale\\.net\\/file\\//.test(i.currentSrc || i.src));
+  const planimetrie = []; const vistiP = new Set();
+  for (const i of imgF) { const u = base(i.currentSrc || i.src); if (vistiP.has(u)) continue; vistiP.add(u); planimetrie.push({ u, sezione: sezione(i), dichiarate: contatore(i) }); }
+  const allegati = []; const vistiA = new Set();
+  for (const a of document.querySelectorAll('a[href*="documents.astalegale.net/file/"]')) {
+    const u = base(a.href); if (vistiA.has(u)) continue; vistiA.add(u);
+    const voce = a.closest('.list-group-item, li') || a.parentElement;
+    allegati.push({ u, nome: pulisci(voce ? voce.innerText : a.innerText).replace(/\\s*\\(.*?\\)\\s*$/, '').slice(0, 80) });
+  }
+  const api = performance.getEntriesByType('resource').map(r => r.name).filter(n => /\\/api\\//.test(n) && !/media\\/file/.test(n)).slice(0, 30);
+  return { galleria: { dichiarate, inPagina: inPagina.length, trovate, fonte }, planimetrie, allegati, api };
+})()`;
+
+export type SchedaAL = {
+  galleria: { dichiarate: number | null; inPagina: number; trovate: string[]; fonte: string };
+  planimetrie: { u: string; sezione: string; dichiarate: number | null }[];
+  allegati: { u: string; nome: string }[];
+  api: string[];
+};
+
+/** Planimetrie: immagini /file/ della sezione «Planimetria» e allegati il cui nome dice planimetria. Il resto si ignora. */
+export function dividiSchedaAL(s: SchedaAL) {
+  const pl = new Map<string, { u: string; da: string }>();
+  for (const p of s.planimetrie) if (RX_PLANIMETRIA.test(p.sezione)) pl.set(p.u, { u: p.u, da: `sezione «${p.sezione}»` });
+  for (const a of s.allegati) if (RX_PLANIMETRIA.test(a.nome) && !pl.has(a.u)) pl.set(a.u, { u: a.u, da: `allegato «${a.nome}»` });
+  const ignorati = s.allegati.filter((a) => !pl.has(a.u));
+  const senzaSezione = s.planimetrie.filter((p) => !RX_PLANIMETRIA.test(p.sezione));
+  return { foto: s.galleria.trovate, planimetrie: [...pl.values()], ignorati, senzaSezione };
+}

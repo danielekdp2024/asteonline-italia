@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { classificaPagina, eUrlAstalegale, fotoDaCandidati, immaginiDaCandidati, ESTRAI_CANDIDATI, fotoGrande, ePlanimetria, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
+import { classificaPagina, eUrlAstalegale, fotoDaCandidati, immaginiDaCandidati, ESTRAI_CANDIDATI, ESTRAI_SCHEDA_AL, dividiSchedaAL, fotoGrande, ePlanimetria, ordineFotoAl, type Candidato } from "../src/fonti/astalegale.js";
 import { conTurno, PortaleSpento } from "../src/fonti/turno.js";
 import type { Query, Transazione } from "../src/db/repo.js";
 
@@ -92,6 +92,20 @@ describe("astalegale.net: foto tra le immagini della pagina", () => {
   });
   it("il codice eseguito nella pagina è JavaScript valido", () => {
     expect(() => new Function(`return ${ESTRAI_CANDIDATI}`)).not.toThrow();
+  });
+  it("19/12: foto = galleria intera; planimetrie = sezione «Planimetria» o allegato col nome; altri allegati ignorati", () => {
+    const F = "https://documents.astalegale.net/file/0/ab/";
+    const r = dividiSchedaAL({
+      galleria: { dichiarate: 3, inPagina: 2, trovate: [D + "1-C", D + "2-C", D + "3-C"], fonte: "slider" },
+      planimetrie: [{ u: F + "10-C", sezione: "Planimetria", dichiarate: 1 }, { u: F + "11-C", sezione: "", dichiarate: null }],
+      allegati: [{ u: F + "20-C", nome: "Perizia 1" }, { u: F + "21-C", nome: "Planimetria 2" }, { u: F + "22-C", nome: "Avviso di Vendita" }],
+      api: [],
+    });
+    expect(r.foto).toHaveLength(3);
+    expect(r.planimetrie.map((p) => p.u)).toEqual([F + "10-C", F + "21-C"]);
+    expect(r.ignorati.map((a) => a.nome)).toEqual(["Perizia 1", "Avviso di Vendita"]);
+    expect(r.senzaSezione.map((p) => p.u)).toEqual([F + "11-C"]);
+    expect(() => new Function(`return ${ESTRAI_SCHEDA_AL}`)).not.toThrow();
   });
   it("numero d'ordine sopra PVP, Fallco e Aste Giudiziarie, sotto il limite dell'intero", () => {
     expect(ordineFotoAl(1)).toBe(2_100_000_001);

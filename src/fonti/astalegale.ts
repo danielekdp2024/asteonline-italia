@@ -3,8 +3,8 @@
  * confermato da Daniele il 17/12/2026). Qui solo le regole pure (indirizzi, foto, blocchi): la lettura delle pagine
  * è in src/foto-astalegale.ts, dal Chrome dedicato del servizio.
  *
- * ATTENZIONE: la struttura della scheda non è ancora stata vista (prima prova da fare). Il riconoscimento delle foto
- * è prudente e generico; la prova di sola lettura stampa gli indirizzi trovati per controllarli a mano.
+ * Struttura della scheda letta il 19/12 (asta 4645771): vedi ESTRAI_SCHEDA_AL. Prove di sola lettura su 5 e 295 aste
+ * il 19/12 (foto trovate = dichiarate ovunque).
  */
 export const PORTALE_AL = "astalegale.net";
 export const SITO_AL = "astalegale";          // valore di fonti_esterne.sito e immagini.fonte
@@ -213,6 +213,54 @@ export function ordineFotoAl(n: number): number {
   return 2_100_000_000 + Math.min(Math.max(0, Math.floor(n)), 99);
 }
 
+/** Numero d'ordine delle planimetrie-immagine in `immagini` (tipo 'planimetria'): subito dopo le foto, mai insieme. */
+export function ordinePlanimetriaAl(n: number): number {
+  return 2_100_000_100 + Math.min(Math.max(0, Math.floor(n)), 99);
+}
+
+/**
+ * Id (negativo) di un file astalegale in `allegati` e nel nome su Drive: -(3·10^15 + asta·1000 + k), k = 0…199
+ * (foto 1–99, planimetrie 100–199). Unico per asta e lontano da Fallco (~ -1,8·10^12); sotto 2^53.
+ */
+export function idFileAl(idAnnuncio: number, ordine: number): number {
+  return -(3_000_000_000_000_000 + idAnnuncio * 1000 + (ordine - 2_100_000_000));
+}
+
+/** Foto salvate al massimo per asta (Daniele, 19/12): le stesse 8 che il sito mostra. */
+export const FOTO_PER_ASTA_AL = 8;
+
+/** Che file è, dai primi byte (non dal nome né dalle intestazioni). */
+export type TipoFile = "jpg" | "png" | "webp" | "pdf" | "html" | "altro";
+export function tipoFile(b: Buffer): TipoFile {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (b.length >= 12 && b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP") return "webp";
+  // %PDF può essere preceduto da qualche byte (ammesso dalle specifiche): si cerca nei primi 1024
+  if (b.subarray(0, 1024).includes(Buffer.from("%PDF-"))) return "pdf";
+  if (/^\s*(<!doctype html|<html|<head|<body)/i.test(b.subarray(0, 512).toString("latin1"))) return "html";
+  return "altro";
+}
+export const eImmagineAl = (t: TipoFile) => t === "jpg" || t === "png" || t === "webp";
+
+/**
+ * Esito di un file letto dalla scheda: si salva, si salta (tolto o non immagine), oppure ci si ferma (blocco, sessione
+ * PRO caduta: al posto del file arriva una pagina). Mai ritentativi.
+ */
+export function esitoFile(status: number | null, b: Buffer): { tipo: "ok"; file: TipoFile } | { tipo: "salta"; motivo: string } | { tipo: "blocco"; motivo: string } | { tipo: "senza_sessione" } {
+  if (status === 401 || status === 403 || status === 429) return { tipo: "blocco", motivo: `HTTP ${status} su un file` };
+  if (status !== 200) return { tipo: "salta", motivo: `HTTP ${status ?? "?"}` };
+  const f = tipoFile(b);
+  if (f === "html") {
+    const testo = b.subarray(0, 20000).toString("utf8");
+    const m = RX_BLOCCO_AL.exec(testo);
+    if (m) return { tipo: "blocco", motivo: `al posto del file la pagina dice «${m[0]}»` };
+    if (/type=["']?password|\/(account\/)?(login|accedi)\b/i.test(testo)) return { tipo: "senza_sessione" };
+    return { tipo: "salta", motivo: "pagina al posto del file" };
+  }
+  if (f === "altro") return { tipo: "salta", motivo: "file non riconosciuto" };
+  return { tipo: "ok", file: f };
+}
+
 /**
  * Scheda astalegale (19/12, lettura della 4645771). La pagina ha tre sezioni:
  * - «Foto»: galleria di documents.astalegale.net/images/… in uno slider «virtuale» (in pagina ci sono solo 3 foto e
@@ -262,7 +310,8 @@ export const ESTRAI_SCHEDA_AL = `(() => {
     if (dalloSlider.size) fonte = 'dati dello slider';
     if (sw && sw.swiper && sw.swiper.virtual && Array.isArray(sw.swiper.virtual.slides)) { scan(sw.swiper.virtual.slides, 0); fonte = fonte || 'slider'; }
   } catch (e) { fonte = 'errore: ' + e }
-  const trovate = [...new Set([...inPagina, ...dalloSlider])];
+  // ordine della galleria: quello dei dati dello slider quando li contengono tutte (in pagina ce ne sono solo 3, a rotazione)
+  const trovate = inPagina.every(u => dalloSlider.has(u)) && dalloSlider.size ? [...dalloSlider] : [...new Set([...inPagina, ...dalloSlider])];
   // planimetrie e altri allegati
   const imgF = [...document.querySelectorAll('img')].filter(i => /documents\\.astalegale\\.net\\/file\\//.test(i.currentSrc || i.src));
   const planimetrie = []; const vistiP = new Set();

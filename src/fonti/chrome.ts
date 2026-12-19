@@ -99,6 +99,40 @@ export class SchedaChrome {
     return Buffer.from(r.body, r.base64Encoded ? "base64" : "utf8");
   }
 
+  /**
+   * Legge un file (foto, planimetria) DA DENTRO la scheda già aperta, con i cookie della sessione PRO, senza aprire
+   * pagine e senza scaricamenti (19/12): Network.loadNetworkResource è il caricamento che DevTools usa per i file
+   * collegati a una pagina. Una richiesta al sito, nessun ritentativo. Si ferma oltre `mbMax` MB.
+   */
+  async carica(url: string, mbMax = 15, timeoutMs = 60000): Promise<{ status: number | null; corpo: Buffer; tipo: string }> {
+    const lavoro = (async () => {
+      const albero = await this.invia<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree");
+      const r = await this.invia<{ resource: { success: boolean; httpStatusCode?: number; stream?: string; netErrorName?: string; headers?: Record<string, string> } }>(
+        "Network.loadNetworkResource",
+        { frameId: albero.frameTree.frame.id, url, options: { disableCache: false, includeCredentials: true } },
+      );
+      const res = r.resource;
+      const tipo = Object.entries(res.headers ?? {}).find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
+      if (!res.stream) return { status: res.httpStatusCode ?? null, corpo: Buffer.alloc(0), tipo };
+      const pezzi: Buffer[] = [];
+      let tot = 0;
+      try {
+        for (;;) {
+          const p = await this.invia<{ data: string; base64Encoded?: boolean; eof: boolean }>("IO.read", { handle: res.stream, size: 1 << 20 });
+          const b = Buffer.from(p.data, p.base64Encoded ? "base64" : "utf8");
+          tot += b.length;
+          if (tot > mbMax * 1e6) throw new Error(`file oltre ${mbMax} MB`);
+          pezzi.push(b);
+          if (p.eof) break;
+        }
+      } finally {
+        await this.invia("IO.close", { handle: res.stream }).catch(() => {});
+      }
+      return { status: res.httpStatusCode ?? null, corpo: Buffer.concat(pezzi), tipo };
+    })();
+    return Promise.race([lavoro, new Promise<never>((_, ko) => setTimeout(() => ko(new Error(`Chrome: file non letto in ${timeoutMs / 1000} s`)), timeoutMs))]);
+  }
+
   async chiudi() {
     try {
       this.ws.close();

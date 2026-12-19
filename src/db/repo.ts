@@ -408,6 +408,31 @@ export class Repo {
     );
   }
 
+  /**
+   * Archivio interno dei portali (Daniele, 19/12 17:29): aste in corso, solo immobili, vendita oltre 48 ore, SENZA foto
+   * PVP, con la scheda sul portale (`rxScheda` sull'indirizzo in siti[].urlInserizione). Prima il Lazio, poi le
+   * altre, dalla vendita più vicina. Sola lettura: cosa è già fatto lo sa il database locale dell'archivio.
+   */
+  async astePerArchivio(rxScheda: string, ids?: number[]) {
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null; regione: string | null }>(
+      `select id_annuncio, url, sigla_provincia, regione from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.regione, a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         where a.stato = 'in_corso'
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome') + interval '48 hours'
+           and a.categoria not in ('beni_mobili', 'crediti_societa')
+           and coalesce(s->>'urlInserizione', '') ~* $1
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp' and i.drive_file_id is not null)
+           and ($2::bigint[] is null or a.id_annuncio = any($2::bigint[]))
+         order by a.id_annuncio, e.n
+       ) x
+       order by (regione = 'Lazio') desc nulls last, data_ora_vendita`,
+      [rxScheda, ids ?? null],
+    );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
   /** Foto (o planimetria-immagine, tipo 'planimetria': mai nella galleria) presa da un sito esterno, già su Drive. */
   async salvaImmagineEsterna(idAnnuncio: number, ordine: number, url: string, driveId: string, link: string, fonte: string,
                              tipo: "foto" | "planimetria" = "foto", piccola = false) {

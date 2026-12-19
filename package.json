@@ -26,7 +26,8 @@
     "sito:comuni": "tsx src/sito/comuni.ts",
     "foto:ag": "tsx src/foto-ag.ts",
     "foto:astalegale": "tsx src/foto-astalegale.ts",
-    "portale": "tsx src/portale.ts"
+    "portale": "tsx src/portale.ts",
+    "archivio": "tsx src/archivio-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

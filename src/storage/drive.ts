@@ -89,6 +89,46 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /**
+   * Carica (o ritrova, con la stessa `chiave`) un file in <radice>/<parti…>/ (archivio interno dei portali, 19/12).
+   */
+  async caricaIn(parti: string[], nome: string, contenuto: Buffer, mime: string, chiave: string): Promise<{ id: string; link: string }> {
+    const esistente = await this.api.files.list({
+      q: `appProperties has { key='archivio_chiave' and value='${chiave.replace(/'/g, "")}' } and trashed=false`,
+      fields: "files(id, webViewLink)",
+      spaces: "drive",
+    });
+    const f = esistente.data.files?.[0];
+    if (f?.id) return { id: f.id, link: f.webViewLink ?? "" };
+    const padre = await this.percorso(...parti);
+    const creato = await this.api.files.create({
+      requestBody: { name: nome, parents: [padre], appProperties: { archivio_chiave: chiave } },
+      media: { mimeType: mime, body: Readable.from(contenuto) },
+      fields: "id, webViewLink",
+    });
+    return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
+  }
+
+  /** Id di <radice>/<parti…> se esiste, senza crearla. */
+  async trovaCartella(...parti: string[]): Promise<string | null> {
+    let padre: string | null = null;
+    for (const nome of [this.nomeRadice, ...parti]) {
+      const q: string = [`mimeType='${CARTELLA}'`, `name='${nome.replace(/'/g, "\\'")}'`, "trashed=false", padre ? `'${padre}' in parents` : "'root' in parents"].join(" and ");
+      const r = await this.api.files.list({ q, fields: "files(id)", spaces: "drive" });
+      const id: string | null | undefined = r.data.files?.[0]?.id;
+      if (!id) return null;
+      padre = id;
+    }
+    return padre;
+  }
+
+  /** Sposta un file (già dell'app) in <radice>/<parti…>/, senza copiarlo né cancellarlo. */
+  async spostaIn(fileId: string, parti: string[]) {
+    const padre = await this.percorso(...parti);
+    const f = await this.api.files.get({ fileId, fields: "parents" });
+    await this.api.files.update({ fileId, addParents: padre, removeParents: (f.data.parents ?? []).join(","), fields: "id" });
+  }
+
   /** Scarica il contenuto di un file creato dall'app. */
   async scarica(fileId: string): Promise<Buffer> {
     const r = await this.api.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer" });

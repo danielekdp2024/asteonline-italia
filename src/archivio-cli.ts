@@ -91,19 +91,33 @@ async function importa(db: ArchivioDb, p: Portale, vero: boolean) {
       return;
     }
     const dest = new DestinazioneDrive();
-    let n = 0;
+    const conto = { spostati: 0, gia: 0, errori: 0 };
+    let diFila = 0;
+    const totale = foto.length + perizie.length;
+    // un file alla volta; un errore su un file non ferma il resto (20 di fila sì); rilanciabile: chi è già al suo posto si salta
+    const sposta = async (id: string, parti: string[], riga: Parameters<ArchivioDb["salvaFile"]>[0]) => {
+      try {
+        (await dest.sposta(id, parti)) ? conto.spostati++ : conto.gia++;
+        db.salvaFile(riga);
+        diFila = 0;
+      } catch (e) {
+        conto.errori++;
+        db.evento(p, "importazione-errore", `${id}: ${e instanceof Error ? e.message : e}`.slice(0, 300));
+        if (++diFila >= 20) throw new Error(`20 errori di fila (ultimo: ${e instanceof Error ? e.message : e})`);
+      }
+      const n = conto.spostati + conto.gia + conto.errori;
+      if (n % 250 === 0) console.log(`   ${n}/${totale} (spostati ${conto.spostati}, già a posto ${conto.gia}, errori ${conto.errori})`);
+    };
     for (const f of foto) {
-      await dest.sposta(f.drive_file_id, [p, f.sigla_provincia || "ND", String(f.id_annuncio)]);
-      db.salvaFile({ portale: p, id_annuncio: Number(f.id_annuncio), url: f.url_pvp, tipo: "foto", formato: "?", ordine: f.ordine, piccola: false,
-        byte: 0, sha256: "", drive_id: f.drive_file_id, drive_link: f.drive_link, origine: "importata da Supabase (giri fino al 17/12)" });
-      if (++n % 200 === 0) console.log(`   ${n}/${foto.length + perizie.length}`);
+      await sposta(f.drive_file_id, [p, f.sigla_provincia || "ND", String(f.id_annuncio)], { portale: p, id_annuncio: Number(f.id_annuncio), url: f.url_pvp, tipo: "foto",
+        formato: "?", ordine: f.ordine, piccola: false, byte: 0, sha256: "", drive_id: f.drive_file_id, drive_link: f.drive_link, origine: "importata da Supabase (giri fino al 17/12)" });
     }
     for (const l of perizie) {
-      await dest.sposta(l.drive_file_id, [p, l.sigla_provincia || "ND", String(l.id_annuncio)]);
-      db.salvaFile({ portale: p, id_annuncio: Number(l.id_annuncio), url: l.link_pvp, tipo: "perizia", formato: "pdf", ordine: 200, piccola: false,
-        byte: l.dimensione ?? 0, sha256: l.sha256 ?? "", drive_id: l.drive_file_id, drive_link: l.drive_link, origine: "importata da Supabase (giri fino al 17/12)" });
-      n++;
+      await sposta(l.drive_file_id, [p, l.sigla_provincia || "ND", String(l.id_annuncio)], { portale: p, id_annuncio: Number(l.id_annuncio), url: l.link_pvp, tipo: "perizia",
+        formato: "pdf", ordine: 200, piccola: false, byte: l.dimensione ?? 0, sha256: l.sha256 ?? "", drive_id: l.drive_file_id, drive_link: l.drive_link,
+        origine: "importata da Supabase (giri fino al 17/12)" });
     }
+    console.log(`   fine: spostati ${conto.spostati}, già a posto ${conto.gia}, errori ${conto.errori}`);
     db.evento(p, "importazione", `${foto.length} foto e ${perizie.length} perizie da Supabase; file spostati nella cartella dell'archivio`);
     console.log(`✅ ${p}: ${foto.length} foto e ${perizie.length} perizie nell'archivio. Le righe in Supabase restano: si tolgono solo con l'ok di Daniele.`);
   } finally {

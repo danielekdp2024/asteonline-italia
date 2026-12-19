@@ -123,10 +123,20 @@ export class Drive {
   }
 
   /** Sposta un file (già dell'app) in <radice>/<parti…>/, senza copiarlo né cancellarlo. */
-  async spostaIn(fileId: string, parti: string[]) {
+  /** Sposta un file in <radice>/<parti…> (stesso id: chi lo legge per id continua a trovarlo). false se era già lì. */
+  async spostaIn(fileId: string, parti: string[]): Promise<boolean> {
     const padre = await this.percorso(...parti);
     const f = await this.api.files.get({ fileId, fields: "parents" });
-    await this.api.files.update({ fileId, addParents: padre, removeParents: (f.data.parents ?? []).join(","), fields: "id" });
+    const prima = f.data.parents ?? [];
+    if (prima.length === 1 && prima[0] === padre) return false;
+    await this.api.files.update({ fileId, addParents: padre, removeParents: prima.filter((x) => x !== padre).join(",") || undefined, fields: "id" });
+    return true;
+  }
+
+  /** Permessi «chiunque abbia il link» del file (per l'archivio interno non ce ne devono essere). */
+  async permessiPubblici(fileId: string): Promise<string[]> {
+    const r = await this.api.permissions.list({ fileId, fields: "permissions(id,type,role)" });
+    return (r.data.permissions ?? []).filter((x) => x.type === "anyone").map((x) => x.id!);
   }
 
   /** Scarica il contenuto di un file creato dall'app. */

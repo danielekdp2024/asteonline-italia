@@ -46,6 +46,9 @@ export class DestinazioneDrive implements Destinazione {
   sposta(fileId: string, parti: string[]) {
     return this.drive.spostaIn(fileId, parti);
   }
+  permessiPubblici(fileId: string) {
+    return this.drive.permessiPubblici(fileId);
+  }
 }
 
 export class DestinazioneDisco implements Destinazione {

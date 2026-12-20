@@ -6,6 +6,8 @@
  * - una richiesta che dopo i ritenti continua a fallire lancia ErroreRichiestaFallita: chi la fa decide se saltarla
  * - dopo MAX_RICHIESTE_FALLITE_CONSECUTIVE richieste DIVERSE fallite di fila (nessun successo in mezzo)
  *   l'esecuzione si interrompe (ErroreFatale): il PVP è giù, non è un file rotto
+ * - al primo contatto della raccolta (primoContatto) si insiste per PRIMO_CONTATTO_MINUTI prima di arrendersi
+ * - quando la rete non risponde il motivo scritto nel registro è quello tecnico (motivoTecnico), non solo «fetch failed»
  */
 export const USER_AGENT =
   process.env.PVP_USER_AGENT ??
@@ -17,6 +19,13 @@ const ATTESE_RETRY_MS = [5000, 15000, 45000];
 const MAX_TENTATIVI = 3; // primo tentativo + 2 ritenti (attese 5 s e 15 s)
 const MAX_RICHIESTE_FALLITE_CONSECUTIVE = 3;
 const TIMEOUT_MS = 60000;
+/**
+ * Minuti per cui si insiste al primo contatto con il PVP (Daniele 20/12). Il 16/12 e il 19/12 il PVP non accettava la
+ * connessione all'avvio: tre tentativi in 50 secondi e la raccolta del giorno era persa. PVP_PRIMO_CONTATTO_MINUTI=0
+ * toglie l'insistenza.
+ */
+export const PRIMO_CONTATTO_MINUTI = Number(process.env.PVP_PRIMO_CONTATTO_MINUTI ?? 12);
+const PRIMO_CONTATTO_PAUSA_MS = 60000;
 
 export class ErroreFatale extends Error {}
 /** La richiesta ha esaurito i tentativi (es. un solo file che dà 500): non dice che il PVP è giù. */
@@ -59,6 +68,59 @@ function richiestaFallita(url: string, motivo: string): never {
   throw new ErroreRichiestaFallita(url, motivo);
 }
 
+/**
+ * Motivo tecnico di una richiesta che non è arrivata al server. Node dice solo «fetch failed»: il perché (tempo di
+ * connessione scaduto, nome non risolto, connessione chiusa…) sta in `cause`, con un codice (es. UND_ERR_CONNECT_TIMEOUT,
+ * ENOTFOUND, ECONNRESET). Contiene al massimo nome e porta del server, mai intestazioni o corpo della richiesta.
+ */
+export function motivoTecnico(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const pezzi: string[] = [];
+  const guarda = (c: unknown) => {
+    if (!c || typeof c !== "object") return;
+    const { code, message } = c as { code?: unknown; message?: unknown };
+    if (typeof code === "string" && code) pezzi.push(code);
+    if (typeof message === "string" && message && message !== code) pezzi.push(message);
+  };
+  const causa = (e as { cause?: unknown }).cause;
+  guarda(causa);
+  // più indirizzi provati (IPv4 e IPv6): Node li raccoglie in un AggregateError senza messaggio proprio
+  const interni = (causa as { errors?: unknown } | undefined)?.errors;
+  if (Array.isArray(interni)) for (const i of interni.slice(0, 3)) guarda(i);
+  const dettaglio = [...new Set(pezzi)].join(": ").slice(0, 200);
+  return dettaglio ? `${e.message} (${dettaglio})` : e.message;
+}
+
+/**
+ * Primo contatto della raccolta con il PVP: se la richiesta esaurisce i tentativi perché il PVP non risponde, non ci si
+ * arrende subito. Pausa di un minuto e si riprova, per `minuti` in tutto; poi l'errore sale come prima (e la raccolta
+ * finisce in errore). Non si insiste sui rifiuti (HTTP 4xx diversi da 429): riprovare non li cambia.
+ * Vale solo qui: più avanti nella raccolta un file rotto si salta e tre richieste fallite di fila fermano tutto, come prima.
+ */
+export async function primoContatto<T>(fn: () => Promise<T>, minuti = PRIMO_CONTATTO_MINUTI): Promise<T> {
+  const fine = Date.now() + minuti * 60000;
+  for (let giro = 1; ; giro++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof ErroreRichiestaFallita) || /^HTTP 4(?!29)\d\d$/.test(e.motivo)) throw e;
+      if (Date.now() + PRIMO_CONTATTO_PAUSA_MS >= fine) {
+        if (giro === 1) throw e;
+        const finale = new ErroreRichiestaFallita(e.url, e.motivo);
+        finale.message =
+          `Richiesta fallita al primo contatto con il PVP: ho insistito per ${minuti} minuti ` +
+          `(${giro} giri da ${MAX_TENTATIVI} tentativi). Ultimo motivo: ${e.motivo} su ${e.url}`;
+        throw finale;
+      }
+      // i giri sono sulla stessa richiesta: non contano come «richieste diverse fallite di fila»
+      richiesteFalliteConsecutive = 0;
+      const restano = Math.max(1, Math.round((fine - Date.now()) / 60000));
+      console.warn(`  ⏳ primo contatto con il PVP non riuscito (${e.motivo}): riprovo tra ${PRIMO_CONTATTO_PAUSA_MS / 1000}s, insisto ancora per ${restano} min`);
+      await dormi(PRIMO_CONTATTO_PAUSA_MS);
+    }
+  }
+}
+
 async function eseguiConRetry(url: string, init: RequestInit): Promise<Response> {
   for (let tentativo = 0; ; tentativo++) {
     await attendiTurno();
@@ -86,7 +148,7 @@ async function eseguiConRetry(url: string, init: RequestInit): Promise<Response>
       }
     } catch (e) {
       if (e instanceof ErroreNonTrovato || e instanceof ErroreFatale || e instanceof ErroreRichiestaFallita) throw e;
-      motivo = e instanceof Error ? e.message : String(e);
+      motivo = motivoTecnico(e);
     }
     statistiche.errori++;
     if (tentativo + 1 >= MAX_TENTATIVI) richiestaFallita(url, motivo);

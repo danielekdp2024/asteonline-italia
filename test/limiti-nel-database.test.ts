@@ -47,14 +47,15 @@ beforeAll(async () => {
   }
   await db.exec(`insert into listino (prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente, attivo)
                  values ('10', 'Pacchetto da 10 schede', 1900, 10, 12, false, true) on conflict do nothing;
-                 insert into omaggi (codice, schede, scade_il, per_email) values ('PROVA', 3, now() + interval '10 years', 1);`);
+                 -- per_email alto: qui si provano i limiti orari dei pagamenti, non l'uso unico del codice (quello è in omaggi-tetto.test.ts)
+                 insert into omaggi (codice, schede, scade_il, per_email) values ('PROVA', 3, now() + interval '10 years', 1000);`);
 }, 60000);
 
 beforeEach(async () => {
   await db.exec(`delete from richieste_annuncio; delete from crediti; delete from pagamenti; delete from contatti_liste;
                  delete from sito_segreti;
                  update sito_limiti set valore = case chiave when 'liste_nuovi_giorno' then 300 when 'richieste_giorno' then 500
-                   when 'richieste_email_ora' then 10 when 'richieste_doppione_minuti' then 30 when 'pagamenti_email_ora' then 10 end;`);
+                   when 'richieste_email_ora' then 10 when 'richieste_doppione_minuti' then 30 when 'pagamenti_email_ora' then 10 else valore end;`);
 });
 
 describe("impronta IP obbligatoria per chi chiama dal sito", () => {

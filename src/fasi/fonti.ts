@@ -1,7 +1,7 @@
 /**
  * Fase 3 — perizie e foto mancanti dai siti di pubblicità indicati dal PVP.
- * Per ora solo Fallco Aste (fallcoaste.it): le condizioni di astegiudiziarie.it vietano
- * l'accesso automatico, quindi quel sito NON si usa.
+ * Qui solo Fallco Aste (fallcoaste.it), dentro la raccolta notturna. Le foto di astegiudiziarie.it
+ * hanno un lavoro a parte, di giorno (src/foto-ag.ts): decisione di Daniele del 17/12/2026, sentito il legale.
  * Stesse regole del PVP: una richiesta alla volta, con pausa, stop dopo 3 errori.
  */
 import { createHash } from "node:crypto";

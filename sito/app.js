@@ -468,6 +468,7 @@
   var fcCasa = $('consulenza').parentNode, fcDopo = $('consulenza').nextSibling;
   function moduloIn(dove){
     var f = $('consulenza'), home = dove === 'home';
+    moduloDaCapo(); // su un'altra asta (o in fondo alla home) si può chiedere di nuovo: il modulo torna compilabile
     if (home) { $('consulenza-home').appendChild(f); astaCorrente = null; }
     else if (f.parentNode !== fcCasa) fcCasa.insertBefore(f, fcDopo);
     $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
@@ -627,6 +628,26 @@
   function primoErrore(lista){ var f = lista.filter(Boolean)[0]; if (f) f.focus(); }
 
   var fc = $('consulenza');
+  // doppio invio (audit M2, Daniele 15/12): ogni compilazione ha un gettone casuale; richiesta.php scarta un gettone già
+  // visto, quindi un secondo invio dello stesso modulo non manda una seconda mail. Dopo l'invio il modulo lascia il posto
+  // a un pannello di conferma; «Invia un'altra richiesta» lo riapre vuoto, con un gettone nuovo.
+  function nuovoGettone(){
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var s = ''; for (var i = 0; i < 4; i++) s += Math.random().toString(36).slice(2, 10);
+    return s + Date.now().toString(36);
+  }
+  var gettone = nuovoGettone();
+  function pannelloFatto(mostra){
+    Array.prototype.forEach.call(fc.children, function(el){
+      if (el.id === 'h-modulo') return;
+      el.hidden = el.hasAttribute('data-fatto') ? !mostra : mostra;
+    });
+  }
+  function moduloDaCapo(){
+    if ($('c-fatto').hidden) return;
+    fc.reset(); stato(fc, ''); gettone = nuovoGettone(); pannelloFatto(false);
+  }
+  $('c-altra').addEventListener('click', function(){ moduloDaCapo(); $('c-nome').focus(); });
   fc.addEventListener('submit', function(e){
     e.preventDefault();
     var nome = $('c-nome'), rec = $('c-rec'), okEmail = $('c-ok-email'), okTel = $('c-ok-tel');
@@ -643,13 +664,14 @@
     dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
     dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
     dati.append('origine', astaCorrente ? '' : origineConsulenza);
+    dati.append('gettone', gettone);
     invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
     fetch('richiesta.php', { method: 'POST', body: dati })
       .then(function(r){ return r.json().catch(function(){ return { ok: false }; }); })
       .then(function(x){
         if (!x.ok) throw new Error(x.errore || '');
-        fc.reset();
-        stato(fc, 'Richiesta inviata. Ti ricontatteremo nel più breve tempo possibile. La prima consulenza è sempre gratuita.');
+        fc.reset(); stato(fc, '');
+        pannelloFatto(true); $('c-fatto').focus();
       })
       .catch(function(err){ stato(fc, (err && err.message) || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'); })
       .then(function(){ invia.disabled = false; invia.textContent = 'Invia la richiesta'; });

@@ -66,7 +66,7 @@ echo "$*" >> "${registro}"
 case "$*" in
   *"-X PUT"*"/enable"*) exit \${ESITO_PUT:-0} ;;
   "api repos/"*"/actions/workflows/raccolta.yml --jq .state") echo "\${STATO_RACCOLTA:-active}" ;;
-  "api repos/"*"/actions/workflows/"*" --jq .state") echo "active" ;;
+  "api repos/"*"/actions/workflows/"*" --jq .state") echo "\${STATO_ALTRI:-active}" ;;
   "run list"*) echo 1 ;;
   *) exit 1 ;;
 esac
@@ -99,9 +99,31 @@ esac
     expect(r.codice).toBe(0);
   });
   it.skipIf(!haZsh)("--prova: dice che la riaccenderebbe e non tocca niente", () => {
+    const r = lancia(["--prova"], { STATO_RACCOLTA: "disabled_inactivity" });
+    expect(accensioni(r.chiamate)).toEqual([]);
+    expect(r.uscita).toMatch(/PROVA: raccolta\.yml è «disabled_inactivity», lo riaccenderei/);
+  });
+  it.skipIf(!haZsh)("raccolta spenta a mano: non la riaccende, avvisa e non avvia niente", () => {
+    const r = lancia([], { STATO_RACCOLTA: "disabled_manually" });
+    expect(accensioni(r.chiamate)).toEqual([]);
+    expect(r.uscita).toMatch(/raccolta\.yml è «disabled_manually» \(non spento da GitHub per inattività\): non lo riaccendo/);
+    expect(r.chiamate.some((x) => x.startsWith("notifica:") && x.includes("non lo riaccendo"))).toBe(true);
+    expect(r.uscita).toMatch(/non avvio niente/);
+    expect(r.chiamate.some((x) => x.startsWith("run list") || x.startsWith("workflow run"))).toBe(false);
+    expect(r.codice).toBe(0);
+  });
+  it.skipIf(!haZsh)("un altro workflow spento a mano: solo l'avviso, la raccolta prosegue come prima", () => {
+    const r = lancia([], { STATO_ALTRI: "disabled_manually" });
+    expect(accensioni(r.chiamate)).toEqual([]);
+    expect(r.chiamate.some((x) => x.startsWith("notifica:") && x.includes("pulizia-richieste.yml") && x.includes("non lo riaccendo"))).toBe(true);
+    expect(r.chiamate.some((x) => x.startsWith("run list"))).toBe(true);
+    expect(r.codice).toBe(0);
+  });
+  it.skipIf(!haZsh)("--prova con un workflow spento a mano: lo dice e non manda notifiche", () => {
     const r = lancia(["--prova"], { STATO_RACCOLTA: "disabled_manually" });
     expect(accensioni(r.chiamate)).toEqual([]);
-    expect(r.uscita).toMatch(/PROVA: raccolta\.yml è «disabled_manually», lo riaccenderei/);
+    expect(r.uscita).toMatch(/non lo riaccendo/);
+    expect(r.chiamate.some((x) => x.startsWith("notifica:"))).toBe(false);
   });
   it.skipIf(!haZsh)("accensione non riuscita: errore nel registro e notifica, ma lo script non si ferma lì", () => {
     const r = lancia([], { STATO_RACCOLTA: "disabled_inactivity", ESITO_PUT: "1" });

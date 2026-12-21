@@ -5,9 +5,8 @@
  * - foto pubbliche, in quest'ordine: PVP (mai modificate); se mancano, astalegale.net; se mancano anche quelle, Fallco.
  *   Una sola fonte per asta: non si mescolano foto di portali diversi.
  * - dei portali vanno online solo le versioni pulite (pulizia/archivio.py): niente filigrane, loghi o scritte del
- *   portale; le «scartata» restano fuori. Fallco: solo «pulita» (le sue foto senza watermark hanno spesso i marchi di
- *   altri siti: GiustiziaIVG, IVG Modena, i-asta… controllo a campione del 21/12); astalegale: «pulita» o «invariata»
- *   (le piccole col solo marchio della fotocamera, ok di Daniele). Ogni foto deve avere passato il controllo delle
+ *   portale; le «scartata» restano fuori. «pulita» = watermark tolto; «invariata» = foto senza watermark, intera, senza
+ *   tagli né ritocchi (decisione di Daniele del 21/12, vale per Fallco e astalegale). Ogni foto deve avere passato il controllo delle
  *   scritte (colonna «testo» = ok: niente marchi di siti, niente scritte con possibili nomi).
  * - Aste Giudiziarie: mai (solo archivio interno finché non conferma lo stesso accordo).
  * - planimetrie (solo astalegale): SOLO nella Scheda Analisi. Nel sito c'è solo il numero, per la voce
@@ -50,7 +49,6 @@ export interface ElencoPulite {
 /** Il file di una riga del registro si può pubblicare? (portale ammesso ed esito pulito) */
 export function pubblicabile(r: RigaRegistro): boolean {
   if (!(PORTALI_PUBBLICABILI as readonly string[]).includes(r.portale) || !ESITI_PUBBLICABILI.has(r.esito) || !r.pulito) return false;
-  if (r.portale === "fallcoaste.it" && r.esito !== "pulita") return false;
   return r.tipo !== "foto" || r.testo === "ok";
 }
 

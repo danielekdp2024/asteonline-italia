@@ -241,11 +241,10 @@ def main():
 
 
 def pubblicabile(r) -> bool:
-    """Stessa regola di src/sito/pulite.ts: Fallco solo «pulita» (le «invariata» di Fallco hanno spesso marchi di altri
-    siti, controllo a campione del 21/12), astalegale «pulita» o «invariata»; foto solo con il controllo delle scritte."""
+    """Stessa regola di src/sito/pulite.ts: «pulita» (watermark tolto) o «invariata» (senza watermark, foto intera senza
+    tagli né ritocchi, decisione di Daniele del 21/12); le foto solo se il controllo delle scritte dice «ok», così quelle
+    con marchi o scritte di altri siti restano fuori."""
     if not r.get("pulito"):
-        return False
-    if r["portale"] == "fallcoaste.it" and r["esito"] != "pulita":
         return False
     if r["esito"] not in ("pulita", "invariata"):
         return False

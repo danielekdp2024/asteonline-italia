@@ -38,6 +38,7 @@ describe("workflow: chi usa database o FTP gira nell'ambiente «produzione»", (
       "raccolta.yml/sito",
       "ricostruisci-manifest.yml/manifest",
       "sito-dati.yml/sito",
+      "togli-foto-esterne.yml/togli",
     ]);
   });
   it("ognuno dichiara l'ambiente e parte con il controllo, subito dopo il checkout", () => {

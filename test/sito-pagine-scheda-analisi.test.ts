@@ -73,6 +73,15 @@ describe("punti di attenzione: i testi", () => {
     expect(notaPrezzoBase({ base: 100000, off: 75000 })).toBe("Prezzo base: il riferimento fissato dal tribunale. Puoi offrire anche meno, fino all'offerta minima.");
     expect(notaPrezzoBase({ base: 100000, off: 100000 })).toBe("Prezzo base: il riferimento fissato dal tribunale.");
     expect(notaPrezzoBase({ base: 100000, off: null })).toBe("Prezzo base: il riferimento fissato dal tribunale.");
+  });
+  it("riquadro laterale della pagina dell'asta: offerta minima e valore di stima, senza prezzo base (Daniele, 21/12/2026)", () => {
+    const riquadro = home.slice(home.indexOf('<div class="box prezzo-box">'), home.indexOf('id="sc-vai-modulo"'));
+    expect(riquadro).toContain('<span class="m">Offerta minima</span><br><strong id="sc-off">');
+    expect(riquadro).toContain('id="sc-stima"');
+    expect(riquadro).not.toMatch(/sc-base|Prezzo base/i);
+    expect(app).not.toContain("sc-base");
+    expect(app.match(/Prezzo base/g)!.length).toBe(app.match(/\['Prezzo base', euro\(a\.base\)\]|'Prezzo base: il riferimento/g)!.length);
+    expect(home).toContain('<p class="m" id="sc-nota-base"></p>');
     expect(home).toContain('<p class="m" id="sc-nota-base"></p>');
   });
   it("il testo «Nessun punto di attenzione» non c'è più, da nessuna parte", () => {

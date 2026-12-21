@@ -476,7 +476,6 @@
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);
     $('sc-off').textContent = euro(a.off);
-    $('sc-base').textContent = 'Prezzo base ' + euro(a.base);
     var diff = a.stima && a.off && a.stima > a.off ? Math.round((1 - a.off / a.stima) * 100) : 0;
     $('sc-stima').hidden = !a.stima;
     $('sc-stima').innerHTML = a.stima ? 'Valore di perizia ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di perizia</b>' : '') : '';

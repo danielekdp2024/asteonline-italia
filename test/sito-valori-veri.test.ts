@@ -4,12 +4,15 @@
  * che vanno su Aruba) li contiene, e se le pagine del sito provano a leggerli.
  *
  * Decisioni di Daniele del 21/12 pomeriggio:
- *   - dei punti di attenzione esce solo quanti sono (`npa`, da 1 a 3); con 0 e con la perizia non letta `npa` manca;
+ *   - dei punti di attenzione non esce niente, nemmeno quanti sono (Daniele, 21/12/2026: solo a pagamento);
+ *   - nessun segnale di problema grave: l'asta con un problema grave esce come un'asta senza la nostra descrizione;
  *   - occupazione e difformità si tolgono dalla NOSTRA descrizione; quella ufficiale del PVP non si tocca.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAMPI_VIETATI, RISERVATO, datiPubblici, npaPubblico, puntiDiAttenzione, senzaOccupazioneEConformita, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
+import { CAMPI_VIETATI, RISERVATO, datiPubblici, senzaOccupazioneEConformita, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
+import { problemiGravi } from "../src/sito/problemi-gravi.js";
+import { haRibassi, sqlPrecedenti } from "../src/sito/storia.js";
 
 const OGGI = new Date("2026-12-21T10:00:00Z");
 const DESCR_PVP = "Appartamento al piano secondo, occupato dal debitore. Sono presenti difformità catastali sanabili.";
@@ -56,7 +59,7 @@ describe("esportazione pubblica: niente valori veri di occupazione e conformità
     for (const stato_occupazione of OCCUPAZIONI.filter((o) => o && o !== "altro") as string[]) {
       const { breve, scheda } = pubblici(riga({ stato_occupazione, descrizione_ai: `Appartamento di 58 mq. Stato: ${stato_occupazione}. Con cantina.` }));
       const { descr, ind, ...resto } = scheda;
-      expect(JSON.stringify(breve.npa)).not.toContain(stato_occupazione);
+      expect(JSON.stringify(breve)).not.toContain(stato_occupazione);
       expect(JSON.stringify({ ...resto, ind: undefined })).not.toContain(stato_occupazione);
       expect(RISERVATO.test(JSON.stringify({ ...resto, pvp: undefined }))).toBe(false);
       expect(descr).toBe(DESCR_PVP); // quella ufficiale resta com'è
@@ -98,40 +101,91 @@ describe("esportazione pubblica: niente valori veri di occupazione e conformità
   });
 });
 
-describe("punti di attenzione: esce solo quanti sono, e solo da 1 in su", () => {
-  const base = { esito: "ok", abusi: false, costo_regolarizzazione: null, stato_occupazione: "libero", occupazione_pvp: null, spese_condominiali_insolute: null };
+describe("punti di attenzione: solo a pagamento, numero compreso", () => {
+  const NEUTRA = "Appartamento di 58 mq al secondo piano con ascensore. Completano la proprietà una cantina e un posto auto.";
 
-  it("i tre tipi: conformità, occupazione, spese condominiali", () => {
-    expect(puntiDiAttenzione(base)).toBe(0);
-    expect(puntiDiAttenzione({ ...base, abusi: true })).toBe(1);
-    expect(puntiDiAttenzione({ ...base, costo_regolarizzazione: "1500.00" })).toBe(1); // costo indicato anche senza «abusi»
-    expect(puntiDiAttenzione({ ...base, abusi: true, costo_regolarizzazione: "1500.00" })).toBe(1); // è un tipo solo
-    for (const s of ["occupato dal debitore", "locato a terzi", "occupato senza titolo", "altro"]) expect(puntiDiAttenzione({ ...base, stato_occupazione: s })).toBe(1);
-    // la perizia non lo dice: vale ciò che dichiara l'annuncio del PVP
-    expect(puntiDiAttenzione({ ...base, stato_occupazione: null, occupazione_pvp: "OCCUPATO" })).toBe(1);
-    expect(puntiDiAttenzione({ ...base, stato_occupazione: null, occupazione_pvp: "Libero" })).toBe(0);
-    expect(puntiDiAttenzione({ ...base, stato_occupazione: null, occupazione_pvp: null })).toBe(0);
-    expect(puntiDiAttenzione({ ...base, spese_condominiali_insolute: "0.00" })).toBe(0);
-    expect(puntiDiAttenzione({ ...base, spese_condominiali_insolute: "800.00" })).toBe(1);
-    expect(puntiDiAttenzione({ ...base, abusi: true, stato_occupazione: "locato a terzi", spese_condominiali_insolute: "800.00" })).toBe(3);
-    expect(puntiDiAttenzione({ ...base, esito: null, abusi: true })).toBeNull(); // perizia non letta
-    expect(puntiDiAttenzione({ ...base, esito: "errore", abusi: true })).toBeNull();
+  it("i file pubblici sono identici qualunque cosa dica la perizia su occupazione, conformità e spese", () => {
+    const attesi = JSON.stringify(pubblici(riga({ descrizione_ai: NEUTRA, pertinenze: ["cantina"] })));
+    for (const stato_occupazione of OCCUPAZIONI)
+      for (const abusi of [true, false, null])
+        for (const costo_regolarizzazione of ["3500.00", null])
+          for (const spese_condominiali_insolute of ["1200.00", null]) {
+            const file = pubblici(riga({ descrizione_ai: NEUTRA, pertinenze: ["cantina"], stato_occupazione, abusi, costo_regolarizzazione, spese_condominiali_insolute }));
+            expect(JSON.stringify(file)).toBe(attesi);
+            expect(JSON.stringify(file)).not.toMatch(/npa|punti|attenzione/i);
+          }
+  });
+});
+
+describe("problemi gravi: riconosciuti, ma senza nessun segnale nei file pubblici", () => {
+  const GRAVE = { conformita_urbanistica_nota: "Fabbricato abusivo, domanda di condono respinta e non sanabile",
+    costi_regolarizzazione: "21750 | demolizione e smaltimento del fabbricato abusivo" };
+  const NOSTRA = "Villino di 105 mq su un piano, con corte esclusiva.";
+
+  it("gli stessi esempi del servizio (asteonline-abbinamento, tests_servizio/dati/problemi_gravi.json)", () => {
+    const esempi = JSON.parse(readFileSync("test/dati/problemi-gravi.json", "utf8")) as { testo: string; attese: string[] }[];
+    expect(esempi.length).toBeGreaterThanOrEqual(20);
+    for (const x of esempi) expect(problemiGravi({ abusi_nota: x.testo }), x.testo).toEqual(x.attese);
+    expect(problemiGravi(null)).toEqual([]);
+    expect(problemiGravi({ sintesi: 3, costi_regolarizzazione: null })).toEqual([]);
+    expect(problemiGravi(GRAVE)).toEqual(["non_sanabile", "condono", "demolizione"]);
+    expect(problemiGravi({ costi_regolarizzazione: [{ euro: 5000, motivo: "ripristino dello stato dei luoghi" }] })).toEqual(["ripristino"]);
   });
 
-  it("nei file pubblici: 1, 2 o 3; con 0 e con la perizia non letta il campo manca in tutti e due i casi", () => {
-    const zero = riga({ abusi: false, costo_regolarizzazione: null, stato_occupazione: "libero", spese_condominiali_insolute: null });
-    const nonLetta = riga({ esito: null });
-    for (const r of [zero, nonLetta]) {
-      expect(npaPubblico(r)).toBeUndefined();
-      const { breve, scheda } = pubblici(r);
-      expect("npa" in breve).toBe(false);
-      expect("npa" in scheda).toBe(false);
-      expect(JSON.stringify(breve)).not.toContain("npa");
+  it("asta con problema grave: solo la descrizione ufficiale del PVP, non la nostra", () => {
+    const { scheda } = pubblici(riga({ descrizione_ai: NOSTRA, testi_perizia: GRAVE }));
+    expect(scheda.descrAi).toBeNull();
+    expect(scheda.descr).toBe(DESCR_PVP);
+    expect(pubblici(riga({ descrizione_ai: NOSTRA, testi_perizia: {} })).scheda.descrAi).toBe(NOSTRA);
+    // perizia non letta: i testi non contano
+    expect(pubblici(riga({ esito: null, descrizione_ai: NOSTRA, testi_perizia: GRAVE })).scheda.descrAi).toBe(NOSTRA);
+  });
+
+  it("nessun segnale: i file di un'asta con problema grave sono identici a quelli di un'asta senza la nostra descrizione", () => {
+    const grave = pubblici(riga({ descrizione_ai: NOSTRA, testi_perizia: GRAVE }));
+    const senzaDescrizione = pubblici(riga({ descrizione_ai: null, testi_perizia: {} }));
+    expect(JSON.stringify(grave)).toBe(JSON.stringify(senzaDescrizione));
+    for (const file of [grave.breve, grave.scheda]) {
+      expect(JSON.stringify(file)).not.toMatch(/grav|problem|testi_perizia|non sanabil|condono|demoli|pristino/i);
+      for (const campo of CAMPI_VIETATI) expect(file).not.toHaveProperty(campo);
+      expect(verificaPubblico(file, riga({ testi_perizia: GRAVE }))).toEqual([]);
     }
-    expect(pubblici(riga({ abusi: false, costo_regolarizzazione: null, spese_condominiali_insolute: null })).breve.npa).toBe(1);
-    expect(pubblici(riga({ spese_condominiali_insolute: null })).breve.npa).toBe(2);
-    expect(pubblici(riga()).breve.npa).toBe(3);
-    expect(pubblici(riga()).scheda.npa).toBe(3);
+  });
+
+  it("il controllo ferma l'esportazione se la nostra descrizione esce lo stesso, o se compare un campo che lo segnala", () => {
+    const { scheda } = pubblici(riga({ descrizione_ai: NOSTRA, testi_perizia: GRAVE }));
+    expect(verificaPubblico({ ...scheda, descrAi: NOSTRA }, riga({ testi_perizia: GRAVE }))).toEqual(["asta con problema grave: la nostra descrizione non deve uscire"]);
+    for (const campo of ["grave", "gravi", "problema", "problemi_gravi", "testi_perizia", "npa"])
+      expect(verificaPubblico({ ...scheda, [campo]: true })).toEqual([`campo vietato «${campo}»`]);
+    expect(verificaPubblico({ ...scheda, stato: "da demolire" })).toEqual(["«stato» parla di occupazione o conformità"]);
+    expect(verificaPubblico({ ...scheda, risc: "da rimettere in pristino" })).toEqual(["«risc» parla di occupazione o conformità"]);
+  });
+});
+
+describe("storia dei ribassi: solo sì o no, con la stessa regola della Scheda Analisi", () => {
+  const P = (d: string, b: number | string | null, c = true) => ({ d, b, c });
+  it("sì solo con avvisi precedenti sicuri e un prezzo base sceso", () => {
+    expect(haRibassi([P("2026-11-12", 100000), P("2026-11-30", "80000.00")], "60000.00", "2027-01-20")).toBe(true);
+    expect(haRibassi([P("2026-11-12", 100000)], 100000, "2027-01-20")).toBe(false);            // prezzo invariato: nessun ribasso
+    expect(haRibassi([], 60000, "2027-01-20")).toBe(false);
+    expect(haRibassi(null, 60000, "2027-01-20")).toBe(false);
+    expect(haRibassi([P("2026-11-12", 100000, false)], 60000, "2027-01-20")).toBe(false);      // altro comune
+    expect(haRibassi([P("2026-11-12", null)], 60000, "2027-01-20")).toBe(false);               // prezzo mancante
+    expect(haRibassi([P("2026-11-12", 50000)], 60000, "2027-01-20")).toBe(false);              // il prezzo risale
+    expect(haRibassi([P("2026-11-12", 100000), P("2026-11-30", 120000)], 60000, "2027-01-20")).toBe(false);
+    expect(haRibassi([P("2026-11-12", 100000), P("2026-11-12", 80000)], 60000, "2027-01-20")).toBe(false);   // due lo stesso giorno
+    expect(haRibassi([P("2027-02-01", 100000)], 60000, "2027-01-20")).toBe(false);             // non è precedente
+    expect(haRibassi([P("2026-11-12", 100000)], null, "2027-01-20")).toBe(false);
+  });
+  it("nei file esce solo true; la lettura dal database è a parte e non scrive", () => {
+    expect(pubblici(riga({ storia_ribassi: true })).scheda.storia).toBe(true);
+    expect("storia" in pubblici(riga({ storia_ribassi: false })).scheda).toBe(false);
+    expect("storia" in pubblici(riga()).scheda).toBe(false);
+    expect(verificaPubblico({ storia: false })).toEqual(["storia può essere solo true o assente"]);
+    const sql = sqlPrecedenti("(a.stato = 'in_corso')");
+    expect(sql).not.toMatch(/\b(insert|update|delete)\b/i);
+    expect(sql).toContain("b.numero_lotto is not distinct from a.numero_lotto");
+    expect(readFileSync("src/sito/esporta.ts", "utf8")).toContain("r.storia_ribassi = conRibassi.has(String(r.id_annuncio));");
   });
 });
 
@@ -144,9 +198,7 @@ describe("il controllo che ferma l'esportazione", () => {
     expect(verificaPubblico({ ...scheda, extra: { abusi: true } })).toEqual(["campo vietato «extra.abusi»"]);
     expect(verificaPubblico({ ...scheda, descrAi: "Immobile occupato dal debitore." })).toEqual(["«descrAi» parla di occupazione o conformità"]);
     expect(verificaPubblico({ ...scheda, pert: ["box", "cantina locata"] })).toEqual(["«pert[1]» parla di occupazione o conformità"]);
-    expect(verificaPubblico({ ...scheda, npa: 0 })[0]).toContain("npa deve essere 1, 2 o 3");
-    expect(verificaPubblico({ ...scheda, npa: 4 })[0]).toContain("npa deve essere 1, 2 o 3");
-    expect(verificaPubblico({ ...scheda, npa: 2 }, riga())).toEqual(["npa non corrisponde ai punti di attenzione della perizia"]);
+    expect(verificaPubblico({ ...scheda, npa: 2 })).toEqual(["campo vietato «npa»"]);        // il numero dei punti non esce più
     // la descrizione ufficiale del PVP può nominarli: non è un problema
     expect(verificaPubblico({ descr: DESCR_PVP, ind: "Via Libero Rossi 3", com: "Occhiobello" })).toEqual([]);
   });

@@ -366,6 +366,7 @@
           <section class="box" aria-labelledby="h-vendita">
             <h2 id="h-vendita">Dati della vendita</h2>
             <dl class="dati" id="sc-dati"></dl>
+            <p class="m" id="sc-nota-base"></p>
           </section>
           <section class="box" aria-labelledby="h-descr">
             <h2 id="h-descr">Descrizione</h2>
@@ -373,6 +374,8 @@
           </section>
           <section class="box" aria-labelledby="h-doc">
             <h2 id="h-doc">Documenti ufficiali</h2>
+            <p><strong id="sc-leggi-perizia">Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.</strong></p>
+            <p><a id="sc-pvp" href="https://pvp.giustizia.it" target="_blank" rel="noopener">Apri l'asta sul Portale delle Vendite Pubbliche</a></p>
             <p class="m">Avviso di vendita, perizia e ordinanza sono i documenti ufficiali dell'asta.</p>
             <p class="m" id="sc-avvertenza">Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p>
           </section>
@@ -385,12 +388,13 @@
           </div>
           <section class="box scheda-analisi" id="sc-analisi" aria-labelledby="h-analisi">
             <h2 id="h-analisi">Scheda Analisi di questa asta</h2>
-            <p class="punti" id="sc-punti"></p>
             <p>Dentro trovi:</p>
             <ul>
-              <li>occupazione e conformità<span data-se="paginaPerizia" hidden>, con la pagina della perizia</span></li>
+              <li>i punti di attenzione, l'occupazione e la conformità<span data-se="paginaPerizia" hidden>, con la pagina della perizia</span></li>
+              <li>i costi e le spese a tuo carico indicati in perizia</li>
               <li data-se="costoTotale" hidden>quanto ti costa davvero: il costo totale stimato dell'operazione</li>
-              <li>il confronto con i prezzi della zona</li>
+              <li id="sc-li-zona" hidden>il confronto con i prezzi della zona</li>
+              <li id="sc-li-storia" hidden>la storia dei ribassi</li>
               <li id="sc-li-plan" hidden>la planimetria</li>
               <li>cosa controllare prima di fare un'offerta</li>
             </ul>
@@ -463,8 +467,8 @@
 </footer>
 
 
-<script src="funzioni-scheda.js?v=f8faff56"></script>
-<script src="app.js?v=e11f74c2"></script>
+<script src="funzioni-scheda.js?v=59ad864b"></script>
+<script src="app.js?v=f8430d74"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

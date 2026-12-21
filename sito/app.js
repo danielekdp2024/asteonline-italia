@@ -47,26 +47,37 @@
     return g;
   }
   // </galleria>
-  // Occupazione e conformità stanno solo nella Scheda Analisi (Daniele, 21/12/2026): sulle card resta, se c'è, solo
-  // QUANTI punti di attenzione ha la perizia (a.npa, da 1 a 3). Con 0 o con la perizia non letta nessun bollino.
-  // <punti> (funzione pura, provata in test/sito-pagine-scheda-analisi.test.ts)
-  function puntiCard(n) {
-    n = Number(n);
-    if (!(n >= 1 && n <= 3)) return '';
-    return 'Almeno ' + n + (n === 1 ? ' punto' : ' punti') + ' di attenzione';
-  }
-  function puntiPagina(n) {
-    var t = puntiCard(n);
-    return t ? t + (Number(n) === 1 ? ' trovato in perizia' : ' trovati in perizia') : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi';
-  }
-  // la voce «Planimetria» e la frase sotto la sintesi dipendono dagli interruttori di funzioni-scheda.js
+  // Occupazione e conformità stanno solo nella Scheda Analisi (Daniele, 21/12/2026).
+  // I punti di attenzione sono solo nella Scheda Analisi, numero compreso (Daniele, 21/12/2026): nei dati del sito non c'è
+  // niente che li riguardi, e le voci qui sotto sono uguali per tutte le aste (cambiano solo con categoria e interruttori).
+  // <punti> (funzioni pure, provate in test/sito-pagine-scheda-analisi.test.ts)
+  // le voci dipendono dagli interruttori di funzioni-scheda.js: una voce non promette ciò che il PDF non contiene
   function planimetriaInScheda(f, a){ return !!(f && f.planimetria && a && a.plan === true); }
+  function storiaInScheda(f, a){ return !!(f && f.storia && a && a.storia === true); }
+  // il confronto con la zona nel PDF c'è solo per le abitazioni
+  function zonaInScheda(a){ return !!(a && a.cat === 'residenziale'); }
+  function vociScheda(f, a){
+    var v = ['Punti di attenzione', 'Occupazione', 'Conformità', 'Costi e spese a tuo carico'];
+    if (zonaInScheda(a)) v.push('Confronto con la zona');
+    if (storiaInScheda(f, a)) v.push('Storia dei ribassi');
+    if (planimetriaInScheda(f, a)) v.push('Planimetria');
+    return v;
+  }
   function fraseScheda(f){
     return f && f.costoTotale ? 'Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi.'
       : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi.';
   }
+  // prezzo base (Daniele, 21/12/2026): se coincide con l'offerta minima non si dice che si può offrire meno
+  function notaPrezzoBase(a){
+    var t = 'Prezzo base: il riferimento fissato dal tribunale.';
+    return a && a.base && a.off && Math.abs(a.base - a.off) >= 1 ? t + ' Puoi offrire anche meno, fino all\'offerta minima.' : t;
+  }
+  var LEGGI_PERIZIA = 'Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.';
+  function linkPvp(a){
+    return a && typeof a.pvp === 'string' && a.pvp.indexOf('https://pvp.giustizia.it/') === 0 ? a.pvp
+      : (a && /^\d+$/.test(String(a.id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + a.id : 'https://pvp.giustizia.it');
+  }
   // </punti>
-  function badge(a){ var p = puntiCard(a.npa); return p ? '<div class="badge"><span class="b pa">' + p + '</span></div>' : ''; }
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
   function card(a){
     var foto = a.foto ? '<img src="dati/foto/' + a.id + '/1-p.webp" alt="" loading="lazy" onerror="this.remove()">' : '';
@@ -75,10 +86,9 @@
     return '<article class="asta card">' +
       '<div class="foto">' + CASA + foto + flag(a) + '</div>' +
       '<div class="corpo">' +
-        '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">Prezzo base ' + euro(a.base) + (a.stima ? ' · Perizia ' + euro(a.stima) : '') + '</span></div>' +
+        '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">' + (a.stima ? 'Valore di stima ' + euro(a.stima) : '') + '</span></div>' +
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
-        badge(a) +
         '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Vedi l\'asta</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
       '</div></article>';
   }
@@ -427,13 +437,12 @@
     $('sc-galleria').classList.toggle('galleria--vuota', !a.foto);
     // sintesi
     var k = [];
-    // occupazione e conformità non sono nei dati del sito: le due voci portano al riquadro della Scheda Analisi
-    k.push(['sa', 'Occupazione', NELLA_SCHEDA]);
-    k.push(['sa', 'Conformità', NELLA_SCHEDA]);
-    // planimetria: solo se la funzione è attiva nel PDF e questa asta ne ha una utilizzabile (mai il file, solo sì/no)
-    var conPlan = planimetriaInScheda(window.SCHEDA_ANALISI, a);
-    if (conPlan) k.push(['sa', 'Planimetria', NELLA_SCHEDA]);
-    $('sc-li-plan').hidden = !conPlan;
+    // punti di attenzione, occupazione, conformità, costi: non sono nei dati del sito, le voci portano al riquadro della
+    // Scheda Analisi. Storia dei ribassi e planimetria solo se questa asta le ha e la funzione è attiva nel PDF
+    vociScheda(window.SCHEDA_ANALISI, a).forEach(function(v){ k.push(['sa', v, NELLA_SCHEDA]); });
+    $('sc-li-zona').hidden = !zonaInScheda(a);
+    $('sc-li-storia').hidden = !storiaInScheda(window.SCHEDA_ANALISI, a);
+    $('sc-li-plan').hidden = !planimetriaInScheda(window.SCHEDA_ANALISI, a);
     if (a.mq) k.push(['', 'Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo + (a.mqTipo === 'commerciale' ? '' : '') : '')]);
     if (a.cam) k.push(['', 'Camere', a.cam + (a.bagni ? ' · ' + a.bagni + (a.bagni === 1 ? ' bagno' : ' bagni') : '')]);
     else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
@@ -451,8 +460,7 @@
     }).join('');
     // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
     $('sc-fonte').textContent = fraseScheda(window.SCHEDA_ANALISI) + ' Se preferisci parlarne, la prima consulenza è gratuita.';
-    // riquadro «Scheda Analisi di questa asta»: quanti punti di attenzione (mai quali) e il pulsante con il numero dell'asta
-    $('sc-punti').textContent = puntiPagina(a.npa) + '.';
+    // riquadro «Scheda Analisi di questa asta»: il pulsante porta il numero dell'asta
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
@@ -460,6 +468,10 @@
       a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
       a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
     $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
+    $('sc-nota-base').textContent = notaPrezzoBase(a);
+    // su tutte le aste: l'invito a leggere la perizia e il link all'asta sul Portale delle Vendite Pubbliche
+    $('sc-leggi-perizia').textContent = LEGGI_PERIZIA;
+    $('sc-pvp').href = linkPvp(a);
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);

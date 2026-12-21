@@ -36,6 +36,7 @@ import { ArchivioDrive } from "../storage/archivio.js";
 import { fotoDichiarate, limiteFoto, limiteFotoValido } from "./dati.js";
 import { datiPubblici, planimetriePronte, verificaPubblico, type Riga } from "./pubblico.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
+import { asteConRibassi } from "./storia.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -60,6 +61,12 @@ async function main() {
             c.pertinenze, c.creato_il perizia_letta_il,
             c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
             c.valore_stima, c.riscaldamento, c.piani_edificio, c.descrizione descrizione_ai,
+            -- testi in cui si cercano i problemi gravi: servono solo a decidere, non escono nei file pubblici
+            jsonb_build_object('conformita_urbanistica_nota', c.dati->'conformita_urbanistica_nota',
+              'conformita_catastale_nota', c.dati->'conformita_catastale_nota', 'abusi_nota', c.dati->'abusi_nota',
+              'sintesi', c.dati->'sintesi', 'descrizione', c.dati->'descrizione',
+              'costi_regolarizzazione', c.dati->'costi_regolarizzazione',
+              'costo_regolarizzazione_motivo', c.dati->'costo_regolarizzazione_motivo') testi_perizia,
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
@@ -84,6 +91,8 @@ async function main() {
   // lettura a parte e tollerante: se la tabella non c'è ancora, l'elenco delle aste esce lo stesso
   const conPlanimetria = await planimetriePronte(conn.q);
   for (const r of righe) r.planimetria_pronta = conPlanimetria.has(String(r.id_annuncio));
+  const conRibassi = await asteConRibassi(conn.q, ASTA_IN_VENDITA);
+  for (const r of righe) r.storia_ribassi = conRibassi.has(String(r.id_annuncio));
   const [ultima] = await conn.q<{ fine: Date }>(
     "select fine from esecuzioni where stato = 'ok' and fine is not null order by fine desc limit 1",
   );

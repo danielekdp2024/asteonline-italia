@@ -10,12 +10,17 @@
  *     perizia non letta il campo manca: da questo campo i due casi non si distinguono.
  * `verificaPubblico` è il controllo che ferma l'esportazione se un file li contiene (test/sito-valori-veri.test.ts).
  */
+import { problemiGravi } from "./problemi-gravi.js";
 import { bandiera, cittaTribunale, modalita, nomeTipologia, parole, senzaNomi } from "./dati.js";
 
 /** Una riga dell'interrogazione di esporta.ts: l'asta con la lettura della perizia (solo se riuscita). */
 export interface Riga {
   /** c'è una planimetria già ripulita dai dati personali, usabile nella Scheda Analisi. Solo sì/no: mai il file. */
   planimetria_pronta?: boolean | null;
+  /** in archivio ci sono avvisi precedenti dello stesso lotto con un prezzo base più alto (vedi storia.ts). Solo sì/no. */
+  storia_ribassi?: boolean | null;
+  /** i testi della perizia in cui si cercano i problemi gravi (vedi problemi-gravi.ts). NON escono mai nei file pubblici. */
+  testi_perizia?: unknown;
   id_annuncio: string;
   categoria: string;
   tipologie_pvp: string[];
@@ -80,32 +85,11 @@ const maiuscola = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isoData = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
- * Quanti punti di attenzione ha la perizia, fra i tre tipi che il database conosce: conformità (difformità o un costo
- * di regolarizzazione), occupazione (immobile non libero), spese condominiali arretrate. null = perizia non letta.
- * La Scheda Analisi può trovarne altri (formalità che restano, agibilità): per questo sul sito si dice «almeno».
- */
-export function puntiDiAttenzione(
-  r: Pick<Riga, "esito" | "abusi" | "costo_regolarizzazione" | "stato_occupazione" | "occupazione_pvp" | "spese_condominiali_insolute">,
-): number | null {
-  if (r.esito !== "ok") return null;
-  const conformita = r.abusi === true || (num(r.costo_regolarizzazione) ?? 0) > 0;
-  const occupazione = r.stato_occupazione ? r.stato_occupazione !== "libero" : !!r.occupazione_pvp && !/liber/i.test(r.occupazione_pvp);
-  const condominio = (num(r.spese_condominiali_insolute) ?? 0) > 0;
-  return Number(conformita) + Number(occupazione) + Number(condominio);
-}
-
-/** Il numero che può uscire: da 1 a 3. Con 0 punti e con la perizia non letta non esce niente (undefined). */
-export function npaPubblico(r: Parameters<typeof puntiDiAttenzione>[0]): number | undefined {
-  const n = puntiDiAttenzione(r);
-  return n != null && n >= 1 ? n : undefined;
-}
-
-/**
  * Parole che dicono occupazione o conformità. Larga apposta: meglio togliere una frase innocua («libero su tre lati»)
  * che lasciarne una che rivela il dato.
  */
 export const RISERVATO =
-  /(?<![a-zà-ù])(?:liber[oaie](?![a-zà-ù])|liberat|occupa[tnz]|inoccupat|locat[oaie](?![a-zà-ù])|locazion|locatari|sfitt|affitt|inquilin|conduttor|conduzion|comodat|detenut|detenzion|detien|abitat[oaie] d|nella disponibilit|in uso a|titolo opponibil|opponibil|senza titolo|sine titulo|ordine di liberazione|rilasci|sgomber|difform|abus|sanator|sanabil|sanat[oaie](?![a-zà-ù])|insanabil|condon|irregolar|regolarizz|regolarit|conformit|conform[ei](?![a-zà-ù])|non autorizzat|in assenza di (?:titolo|permesso|autorizzazion|concession)|privo di (?:titolo|permesso|autorizzazion|concession)|demoli|rimessa in pristino|ripristino dello stato)/i;
+  /(?<![a-zà-ù])(?:liber[oaie](?![a-zà-ù])|liberat|occupa[tnz]|inoccupat|locat[oaie](?![a-zà-ù])|locazion|locatari|sfitt|affitt|inquilin|conduttor|conduzion|comodat|detenut|detenzion|detien|abitat[oaie] d|nella disponibilit|in uso a|titolo opponibil|opponibil|senza titolo|sine titulo|ordine di liberazione|rilasci|sgomber|difform|abus|sanator|sanabil|sanat[oaie](?![a-zà-ù])|insanabil|condon|irregolar|regolarizz|regolarit|conformit|conform[ei](?![a-zà-ù])|non autorizzat|in assenza di (?:titolo|permesso|autorizzazion|concession)|privo di (?:titolo|permesso|autorizzazion|concession)|demoli|in pristino|ripristin)/i;
 
 /** Fine di una frase della nostra descrizione: punto (o ; ! ?), spazio e una maiuscola. «n. 5» e «mq. 80» non spezzano. */
 const FRASI = /(?<=[.!?;])\s+(?=[A-ZÀ-Ý«"'(])/;
@@ -126,7 +110,6 @@ export interface Contesto {
   oggi: Date;
 }
 
-/** La riga dell'indice (card, ricerca, occasioni) e la scheda completa di un'asta, come vanno nei file pubblici. */
 /**
  * Aste con una planimetria utilizzabile nella Scheda Analisi (Daniele, 21/12/2026): dal database arriva solo il numero
  * dell'asta, mai un file, un percorso o la provenienza. La tabella `planimetrie_pronte` la scrive il Mac mini: una riga
@@ -143,10 +126,13 @@ export async function planimetriePronte(q: (sql: string) => Promise<{ id_annunci
   }
 }
 
+/** La riga dell'indice (card, ricerca, occasioni) e la scheda completa di un'asta, come vanno nei file pubblici. */
 export function datiPubblici(r: Riga, c: Contesto) {
   const letta = r.esito === "ok";
   const tipologiaAi = letta ? pulito(r.tipologia_ai) : null;
-  const npa = npaPubblico(r);
+  // problema grave in perizia (abuso non sanabile, condono respinto, demolizione, ripristino): esce solo la descrizione
+  // ufficiale del PVP, senza la nostra e senza dire perché (Daniele, 21/12/2026). Nessun campo lo segnala.
+  const grave = letta && problemiGravi(r.testi_perizia).length > 0;
   const breve = {
     id: Number(r.id_annuncio),
     tip: tipologiaAi ? maiuscola(tipologiaAi) : nomeTipologia(r.tipologie_pvp, r.categoria),
@@ -164,8 +150,6 @@ export function datiPubblici(r: Riga, c: Contesto) {
     base: num(r.prezzo_base),
     data: r.vendita,
     foto: c.nFoto,
-    // quanti punti di attenzione, mai quali; il campo c'è solo da 1 in su (JSON.stringify salta undefined)
-    npa,
     mq: r.mq,
     cam: r.camere,
     bagni: r.bagni,
@@ -194,7 +178,7 @@ export function datiPubblici(r: Riga, c: Contesto) {
     risc: pulito(r.riscaldamento),
     pianiEd: r.piani_edificio,
     // la NOSTRA descrizione: senza nomi e senza le frasi su occupazione e conformità
-    descrAi: senzaOccupazioneEConformita(senzaNomi(r.descrizione_ai)),
+    descrAi: grave ? null : senzaOccupazioneEConformita(senzaNomi(r.descrizione_ai)),
     perizia: letta ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
     // perizia presa da un sito di pubblicità: come prima del 19/12, così la frase della scheda resta vera; le citazioni
     // di provenienza si tolgono con la PR dedicata (Daniele 19/12 22:30, punto 2)
@@ -202,6 +186,8 @@ export function datiPubblici(r: Riga, c: Contesto) {
     noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
     // planimetria: solo «c'è» (true) per la voce con il lucchetto; assente negli altri casi. Mai nome, indirizzo o file.
     plan: r.planimetria_pronta === true ? true : undefined,
+    // storia dei ribassi: solo «c'è» (true), per la voce con il lucchetto. Gli avvisi di vendita sono pubblici.
+    storia: r.storia_ribassi === true ? true : undefined,
     pvp: r.link_pvp,
     geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
     agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,
@@ -211,7 +197,10 @@ export function datiPubblici(r: Riga, c: Contesto) {
 
 /** Campi che non devono esistere in nessun file pubblico, a nessun livello. */
 export const CAMPI_VIETATI = ["occ", "ab", "stato_occupazione", "abusi", "occupazione", "occupazione_pvp", "conformita", "difformita",
-  "costo_regolarizzazione", "spese_condominiali_insolute", "punti", "planimetria", "planimetrie"];
+  "costo_regolarizzazione", "spese_condominiali_insolute", "punti", "planimetria", "planimetrie",
+  // Daniele, 21/12/2026: i punti di attenzione sono solo a pagamento, numero compreso; nessun segnale di problema grave
+  "npa", "punti_attenzione", "grave", "gravi", "problema", "problemi", "problema_grave", "problemi_gravi", "testi_perizia",
+  "abusi_nota", "sintesi"];
 /** L'unico campo di testo che può nominare occupazione e conformità: la descrizione ufficiale del PVP. */
 const TESTO_UFFICIALE = new Set(["descr"]);
 /** Campi dell'annuncio ufficiale (luoghi, tribunale, lotto, link): non vengono dalla perizia, non si controllano. */
@@ -221,7 +210,7 @@ const DELL_ANNUNCIO = new Set(["com", "pr", "prov", "reg", "trib", "ind", "rge",
  * Controllo sul file pubblico già costruito (indice o scheda): torna l'elenco di ciò che non dovrebbe esserci.
  * Vuoto = va bene. L'esportazione lo chiama per ogni asta e, se trova qualcosa, si ferma prima di scrivere e di caricare.
  */
-export function verificaPubblico(file: Record<string, unknown>, r?: Parameters<typeof puntiDiAttenzione>[0]): string[] {
+export function verificaPubblico(file: Record<string, unknown>, r?: Pick<Riga, "esito" | "testi_perizia">): string[] {
   const problemi: string[] = [];
   const visita = (o: unknown, percorso: string) => {
     if (Array.isArray(o)) return o.forEach((x, i) => visita(x, `${percorso}[${i}]`));
@@ -237,10 +226,9 @@ export function verificaPubblico(file: Record<string, unknown>, r?: Parameters<t
   };
   visita(file, "");
   if ("plan" in file && file.plan !== undefined && file.plan !== true) problemi.push("plan può essere solo true o assente");
-  if ("npa" in file && file.npa !== undefined) {
-    const n = file.npa;
-    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 3) problemi.push(`npa deve essere 1, 2 o 3 (è ${JSON.stringify(n)})`);
-    if (r && npaPubblico(r) !== n) problemi.push("npa non corrisponde ai punti di attenzione della perizia");
-  }
+  if ("storia" in file && file.storia !== undefined && file.storia !== true) problemi.push("storia può essere solo true o assente");
+  // asta con problema grave: la nostra descrizione non deve uscire (resta solo quella ufficiale del PVP)
+  if (r && r.esito === "ok" && file.descrAi && problemiGravi(r.testi_perizia).length > 0)
+    problemi.push("asta con problema grave: la nostra descrizione non deve uscire");
   return problemi;
 }

@@ -12,13 +12,14 @@ const home = readFileSync("sito/index.html", "utf8");
 const pagamento = readFileSync("sito/pagamento.html", "utf8");
 const analisi = readFileSync("sito/analisi.html", "utf8");
 const pezzo = (testo: string, nome: string) => testo.slice(testo.indexOf(`// <${nome}>`), testo.indexOf(`// </${nome}>`));
-const { puntiCard, puntiPagina, planimetriaInScheda, fraseScheda } = new Function(
-  `${pezzo(app, "punti")}; return { puntiCard, puntiPagina, planimetriaInScheda, fraseScheda };`)() as {
-  puntiCard: (n: unknown) => string; puntiPagina: (n: unknown) => string;
+const { vociScheda, planimetriaInScheda, storiaInScheda, fraseScheda, notaPrezzoBase, linkPvp, LEGGI_PERIZIA } = new Function(
+  `${pezzo(app, "punti")}; return { vociScheda, planimetriaInScheda, storiaInScheda, fraseScheda, notaPrezzoBase, linkPvp, LEGGI_PERIZIA };`)() as {
+  vociScheda: (f: unknown, a: unknown) => string[]; storiaInScheda: (f: unknown, a: unknown) => boolean;
+  notaPrezzoBase: (a: unknown) => string; linkPvp: (a: unknown) => string; LEGGI_PERIZIA: string;
   planimetriaInScheda: (f: unknown, a: unknown) => boolean; fraseScheda: (f: unknown) => string };
 
 // Interruttori di sito/funzioni-scheda.js: il testo che il visitatore vede con un dato insieme di voci accese.
-type Voci = { costoTotale?: boolean; paginaPerizia?: boolean; planimetria?: boolean; esempio?: string };
+type Voci = { costoTotale?: boolean; paginaPerizia?: boolean; planimetria?: boolean; storia?: boolean; esempio?: string };
 const funzioni = readFileSync("sito/funzioni-scheda.js", "utf8");
 const SPENTE: Voci = JSON.parse(funzioni.match(/var F = (\{[^}]*\});/)![1].replace(/'/g, '"').replace(/(\w+):/g, '"$1":'));
 function visibile(html: string, voci: Voci): string {
@@ -28,23 +29,51 @@ function visibile(html: string, voci: Voci): string {
     .replace(/<(span|li|a)([^>]*) data-senza="(\w+)"[^>]*>([\s\S]*?)<\/\1>/g, (_t, tag, _a, k, dentro) => (v[k] ? "" : `<${tag}>${dentro}</${tag}>`))
     .replace(/<[^>]+>/g, "").replace(/[ \t]+/g, " ");
 }
-const ACCESE: Voci = { costoTotale: true, paginaPerizia: true, planimetria: true, esempio: "assets/esempio.pdf" };
+const ACCESE: Voci = { costoTotale: true, paginaPerizia: true, planimetria: true, storia: true, esempio: "assets/esempio.pdf" };
 const descrizioneOfferta = new Function(`${pezzo(pagamento, "offerta")}; return descrizioneOfferta;`)() as (p: object) => string;
 
 describe("punti di attenzione: i testi", () => {
-  it("card: «Almeno N punti di attenzione»; con 0 o senza dato nessun bollino", () => {
-    expect(puntiCard(1)).toBe("Almeno 1 punto di attenzione");
-    expect(puntiCard(2)).toBe("Almeno 2 punti di attenzione");
-    expect(puntiCard(3)).toBe("Almeno 3 punti di attenzione");
-    for (const n of [0, undefined, null, "", 4, -1, "x"]) expect(puntiCard(n), String(n)).toBe("");
+  it("punti di attenzione solo a pagamento: nessun numero e nessun «Almeno N» in card e pagine", () => {
+    for (const x of [app, home, pagamento, analisi]) {
+      expect(x).not.toMatch(/Almeno \d|Almeno ' \+|punt[oi] di attenzione trovat/);     // «almeno 1 camera» della ricerca resta
+      expect(x).not.toMatch(/\bnpa\b|puntiCard|puntiPagina/);
+    }
+    expect(home).not.toContain('id="sc-punti"');
+    expect(app).not.toContain("badge(a)");
   });
-  it("pagina dell'asta: con 0 e con la perizia non letta la stessa frase", () => {
-    expect(puntiPagina(1)).toBe("Almeno 1 punto di attenzione trovato in perizia");
-    expect(puntiPagina(2)).toBe("Almeno 2 punti di attenzione trovati in perizia");
-    expect(puntiPagina(3)).toBe("Almeno 3 punti di attenzione trovati in perizia");
-    const senza = "Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi";
-    expect(puntiPagina(0)).toBe(senza);
-    expect(puntiPagina(undefined)).toBe(senza);
+  it("voci con il lucchetto: cinque fisse; storia dei ribassi e planimetria solo se l'asta le ha e la funzione è attiva", () => {
+    const casa = { cat: "residenziale" };
+    expect(vociScheda(SPENTE, casa)).toEqual(["Punti di attenzione", "Occupazione", "Conformità", "Costi e spese a tuo carico", "Confronto con la zona"]);
+    // le voci sono le stesse per ogni abitazione: non dipendono da niente che venga dalla perizia
+    expect(vociScheda(SPENTE, { ...casa, npa: 3, grave: true, descrAi: null })).toEqual(vociScheda(SPENTE, casa));
+    // il confronto con la zona nel PDF c'è solo per le abitazioni
+    expect(vociScheda(SPENTE, { cat: "commerciale" })).toEqual(["Punti di attenzione", "Occupazione", "Conformità", "Costi e spese a tuo carico"]);
+    expect(vociScheda(ACCESE, { ...casa, storia: true, plan: true }).slice(5)).toEqual(["Storia dei ribassi", "Planimetria"]);
+    expect(vociScheda(ACCESE, casa)).toHaveLength(5);                                   // funzione attiva ma l'asta non le ha
+    expect(vociScheda(SPENTE, { ...casa, storia: true, plan: true })).toHaveLength(5);  // l'asta le ha ma la funzione è spenta
+    expect(storiaInScheda({ storia: true }, { storia: "sì" })).toBe(false);             // solo true
+    expect(app).toContain("vociScheda(window.SCHEDA_ANALISI, a).forEach(function(v){ k.push(['sa', v, NELLA_SCHEDA]); });");
+    expect(app).toContain("var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';");
+  });
+  it("su tutte le aste: l'invito a leggere la perizia e il link all'asta sul PVP", () => {
+    expect(LEGGI_PERIZIA).toBe("Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.");
+    expect(home).toContain('<strong id="sc-leggi-perizia">' + LEGGI_PERIZIA + "</strong>");
+    expect(home).toContain('<a id="sc-pvp" href="https://pvp.giustizia.it" target="_blank" rel="noopener">Apri l\'asta sul Portale delle Vendite Pubbliche</a>');
+    expect(app).toContain("$('sc-pvp').href = linkPvp(a);");
+    expect(linkPvp({ id: 9000001, pvp: "https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001" })).toBe("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001");
+    expect(linkPvp({ id: 9000001, pvp: "https://altro.example/x" })).toBe("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001");
+    expect(linkPvp({ id: "x" })).toBe("https://pvp.giustizia.it");
+  });
+  it("prezzo base: via dalle card, resta nei dati della vendita con la sua spiegazione", () => {
+    const carta = app.slice(app.indexOf("function card(a){"), app.indexOf("// ───────────── numeri in apertura"));
+    expect(carta).not.toMatch(/Prezzo base|a\.base/);
+    expect(carta).toContain("<span class=\"etq\">Offerta minima</span><strong>' + euro(a.off)");
+    expect(carta).toContain("(a.stima ? 'Valore di stima ' + euro(a.stima) : '')");
+    expect(app).toContain("['Prezzo base', euro(a.base)]");
+    expect(notaPrezzoBase({ base: 100000, off: 75000 })).toBe("Prezzo base: il riferimento fissato dal tribunale. Puoi offrire anche meno, fino all'offerta minima.");
+    expect(notaPrezzoBase({ base: 100000, off: 100000 })).toBe("Prezzo base: il riferimento fissato dal tribunale.");
+    expect(notaPrezzoBase({ base: 100000, off: null })).toBe("Prezzo base: il riferimento fissato dal tribunale.");
+    expect(home).toContain('<p class="m" id="sc-nota-base"></p>');
   });
   it("il testo «Nessun punto di attenzione» non c'è più, da nessuna parte", () => {
     for (const t of [app, home, pagamento, analisi]) expect(t).not.toMatch(/Nessun punto di attenzione/i);
@@ -58,11 +87,10 @@ describe("card e pagina dell'asta", () => {
     for (const vecchio of ["Libero", "Occupato", "Occupazione da verificare", "Nessuna difformità", "Difformità segnalate", "Difformità da verificare", "Segnalate in perizia", "Nessuna in perizia"])
       expect(app, vecchio).not.toContain(vecchio);
   });
-  it("pagina dell'asta: «Informazioni sull'asta», le due voci con il lucchetto e la frase approvata", () => {
+  it("pagina dell'asta: «Informazioni sull'asta», le voci con il lucchetto e la frase approvata", () => {
     expect(home).toContain('<h2 id="h-sintesi">Informazioni sull\'asta</h2>');
     expect(home).not.toContain("In sintesi");
-    expect(app).toContain("k.push(['sa', 'Occupazione', NELLA_SCHEDA]);");
-    expect(app).toContain("k.push(['sa', 'Conformità', NELLA_SCHEDA]);");
+    expect(vociScheda(SPENTE, {}).slice(0, 4)).toEqual(["Punti di attenzione", "Occupazione", "Conformità", "Costi e spese a tuo carico"]);
     expect(app).toContain("var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';");
     // la frase approvata promette il costo: esce solo con il costo totale attivo nel PDF
     expect(fraseScheda({ costoTotale: true })).toBe("Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi.");
@@ -78,16 +106,18 @@ describe("card e pagina dell'asta", () => {
       ">Ricevi la Scheda Analisi</a>", "Le prime 2 sono gratuite, poi da 9 €. La ricevi per email in PDF."]) expect(riquadro, t).toContain(t);
     // con tutto acceso il riquadro dice i testi approvati; oggi (voci spente) non promette ciò che il PDF non ha
     const acceso = visibile(riquadro, ACCESE), oggi = visibile(riquadro, SPENTE);
-    for (const t of ["occupazione e conformità, con la pagina della perizia", "quanto ti costa davvero: il costo totale stimato dell'operazione", "Guarda un esempio"])
+    for (const t of ["i punti di attenzione, l'occupazione e la conformità, con la pagina della perizia", "i costi e le spese a tuo carico indicati in perizia", "quanto ti costa davvero: il costo totale stimato dell'operazione", "Guarda un esempio"])
       expect(acceso, t).toContain(t);
-    expect(oggi).toContain("occupazione e conformità\n");
+    expect(oggi).toContain("i punti di attenzione, l'occupazione e la conformità\n");
+    expect(oggi).toContain("i costi e le spese a tuo carico indicati in perizia");
     expect(oggi).not.toMatch(/pagina della perizia|costo totale|Guarda un esempio/);
     // la planimetria del riquadro la decide la pagina, asta per asta: nasce nascosta
     expect(riquadro).toContain('<li id="sc-li-plan" hidden>la planimetria</li>');
-    expect(app).toContain("$('sc-li-plan').hidden = !conPlan;");
+    expect(app).toContain("$('sc-li-plan').hidden = !planimetriaInScheda(window.SCHEDA_ANALISI, a);");
+    expect(riquadro).toContain('<li id="sc-li-storia" hidden>la storia dei ribassi</li>');
+    expect(riquadro).toContain('<li id="sc-li-zona" hidden>il confronto con i prezzi della zona</li>');
     // il pulsante porta il numero dell'asta al modulo di richiesta
     expect(app).toContain("$('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);");
-    expect(app).toContain("$('sc-punti').textContent = puntiPagina(a.npa) + '.';");
   });
   it("il modulo di richiesta manda il numero dell'asta al posto del link", () => {
     expect(analisi).toContain("if (astaPvp) d.append('asta', astaPvp); else d.append('link', link_);");
@@ -154,8 +184,8 @@ describe("pagamento.html", () => {
 });
 
 describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Daniele, 21/12/2026)", () => {
-  it("oggi sono tutti spenti: costo totale, pagina della perizia, planimetria, esempio", () => {
-    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, esempio: "" });
+  it("oggi sono tutti spenti: costo totale, pagina della perizia, planimetria, storia dei ribassi, esempio", () => {
+    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, esempio: "" });
   });
   it("home e pagamento caricano gli interruttori; ogni promessa condizionata nasce nascosta", () => {
     for (const [nome, pagina] of [["home", home], ["pagamento", pagamento]] as const) {
@@ -187,7 +217,7 @@ describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Dani
     expect(planimetriaInScheda({ planimetria: true }, {})).toBe(false);
     expect(planimetriaInScheda({ planimetria: true }, { plan: "pulite/pvp/x.jpg" })).toBe(false);     // mai un file: solo true
     expect(planimetriaInScheda(undefined, { plan: true })).toBe(false);
-    expect(app).toContain("if (conPlan) k.push(['sa', 'Planimetria', NELLA_SCHEDA]);");
+    expect(vociScheda({ planimetria: true }, { plan: true })).toContain("Planimetria");
   });
   it("planimetrie pronte: dal database solo il numero dell'asta; tabella assente o errore = nessuna, e il giro continua", async () => {
     const viste: string[] = [];

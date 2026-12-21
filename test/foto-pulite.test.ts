@@ -70,6 +70,9 @@ describe("elenco delle versioni pulite", () => {
   it("registro della pulizia letto dal TSV", () => {
     const r = leggiRegistro("portale\ttipo\toriginale\tsha256\tesito\tdettaglio\tpulito\nfallcoaste.it\tfoto\tfallcoaste.it/RM/1/a.png\ts\tpulita\td\tfallcoaste.it/RM/1/a.jpg\n");
     expect(r[0]).toMatchObject({ portale: "fallcoaste.it", esito: "pulita", pulito: "fallcoaste.it/RM/1/a.jpg" });
+    const crlf = leggiRegistro("portale\ttipo\toriginale\tsha256\tesito\tdettaglio\tpulito\ttesto\r\nfallcoaste.it\tfoto\tfallcoaste.it/RM/1/a.png\ts\tpulita\td\tfallcoaste.it/RM/1/a.jpg\tok\r\n");
+    expect(crlf[0].testo).toBe("ok");
+    expect(pubblicabile(crlf[0])).toBe(true);
   });
 });
 

@@ -23,7 +23,8 @@ const RADICE = process.env.PULITE_DIR ?? join(homedir(), "Library/Application Su
 const prova = process.argv.includes("--prova");
 
 export function leggiRegistro(testo: string): RigaRegistro[] {
-  const [testa, ...righe] = testo.split("\n").filter((r) => r.trim());
+  // il registro lo scrive Python (csv): righe che finiscono con \r\n
+  const [testa, ...righe] = testo.split(/\r?\n/).filter((r) => r.trim());
   const campi = testa.split("\t");
   return righe.map((r) => Object.fromEntries(campi.map((c, i) => [c, r.split("\t")[i] ?? ""])) as unknown as RigaRegistro);
 }

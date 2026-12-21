@@ -54,6 +54,14 @@ describe.skipIf(!HA_PHP)("firma del sito nelle chiamate al database", () => {
     expect(crea[0].firma).toBe("segreto-di-prova");
     expect(crea[0].corpo.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
   });
+  it("analizza.php: link scritto male e sito che non leggiamo danno lo stesso messaggio, senza chiamare il database", async () => {
+    const unico = "Asta non disponibile o annuncio non riconosciuto.";
+    for (const link of ["non-un-link", "http://www.immobiliare.it/annunci/1/", "https://www.subito.it/annunci/1/", "https://www.idealista.it.finto.com/immobile/1/"]) {
+      const r = await invia("analizza.php", { link, email: "mario@esempio.it", consenso_scheda: "1" });
+      expect([link, r.http, r.j]).toEqual([link, 400, { ok: false, errore: unico }]);
+    }
+    expect(chiamate.length).toBe(0);
+  });
   it("analizza.php con il numero dell'asta chiama richiesta_crea_asta (firma e impronta comprese), non richiesta_crea", async () => {
     const r = await invia("analizza.php", { asta: "4656821", email: "mario@esempio.it", consenso_scheda: "1", contatto: "0" });
     expect(r.http).toBe(200);

@@ -18,14 +18,24 @@
 </main>
 <script>
 (function(){
-  // Percorso del cliente dopo «Analizza» (testi esatti di Daniele, 9/12/2026). Nessun nome di portale.
+  // Percorso del cliente dopo «Analizza» (testi di Daniele del 9/12/2026, rivisti il 21/12: «Scheda Analisi», tempi veri di
+  // consegna, un solo messaggio per tutti i casi in cui la Scheda Analisi non si può fare). Nessun nome di portale.
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, giri = 0, codice = null, emailCliente = '', saldoInvio = null;
-  var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la scheda…' };
-  var TESTO_RITARDO = 'Stiamo preparando la tua scheda, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
-  var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La scheda non ti è stata scalata: ti scriviamo entro 24 ore.';
-  // Esito unico (Daniele, 9/12 notte): annuncio rimosso, asta conclusa, asta non trovata. Non è un errore tecnico.
-  var TITOLO_NON_DISPONIBILE = 'Questa asta al momento non è disponibile.';
-  var TESTO_NON_DISPONIBILE = 'L\'annuncio potrebbe essere stato rimosso oppure riferirsi a una vendita già conclusa. La scheda non ti è stata scalata.';
+  var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la Scheda Analisi…' };
+  var TESTO_RITARDO = 'Stiamo preparando la tua Scheda Analisi, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
+  var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La Scheda Analisi non ti è stata scalata: ti scriviamo entro 24 ore.';
+  // Un solo messaggio (Daniele, 21/12): annuncio tolto, asta conclusa o non trovata, link sbagliato o di un sito che non
+  // leggiamo. Non si dice quale dei casi è. Non è un errore tecnico.
+  var TITOLO_NON_DISPONIBILE = 'Asta non disponibile o annuncio non riconosciuto.';
+  var TESTO_NON_DISPONIBILE = 'La Scheda Analisi non ti è stata scalata.';
+  // Tempi veri (richieste dal 9 al 21/12/2026): una Scheda Analisi parte in meno di un minuto dalla richiesta, una alla volta.
+  // Con poche richieste davanti: «entro 5 minuti». Con la coda: un minuto a richiesta, arrotondato ai 5 minuti in su.
+  function tempoConsegna(posizione){
+    var n = typeof posizione === 'number' && posizione > 5 ? posizione : 0;
+    if (!n) return 'di solito entro 5 minuti';
+    var m = Math.ceil(n / 5) * 5;
+    return 'ci sono ' + (n - 1) + ' richieste prima della tua: di solito entro ' + (m <= 60 ? m + ' minuti' : 'circa ' + Math.ceil(m / 60) + ' ore');
+  }
   function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
   function el(tag, testo, cls){ var x = document.createElement(tag); if (testo) x.textContent = testo; if (cls) x.className = cls; return x; }
   function link(href, testo, cls){ var a = el('a', testo, cls); a.href = href; return a; }
@@ -39,29 +49,29 @@
   function pulsanteConsulenza(){ return link('index.html#consulenza', 'Richiedi una consulenza gratuita', 'btn btn--primary'); }
 
   // 1. subito dopo l'invio il modulo lascia il posto alla conferma; sotto, l'avanzamento
-  function ricevuta(){
+  function ricevuta(posizione){
     $('f').hidden = true; $('intro').hidden = true;
-    var p = el('p'); p.append('Stiamo cercando l\'asta e preparando la tua scheda: te la mandiamo a ', el('strong', maschera(emailCliente)),
-      ', di solito entro 15 minuti. Puoi chiudere questa pagina.');
+    var p = el('p'); p.append('Stiamo cercando l\'asta e preparando la tua Scheda Analisi: te la mandiamo a ', el('strong', maschera(emailCliente)),
+      ', ' + tempoConsegna(posizione) + '. Puoi chiudere questa pagina.');
     var av = el('p', '', 'avanzamento'); av.id = 'avanzamento'; av.hidden = true;
     mostra(el('p', 'Richiesta ricevuta.', 'titolo-esito'), p, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), av);
   }
-  // 3. scheda inviata
+  // 3. Scheda Analisi inviata
   function inviata(x){
     var dove = maschera(emailCliente) || x.email || 'la tua email', g = x.schede_gratuite, pg = x.schede_pagate, saldo = el('p');
     if (typeof g === 'number' && typeof pg === 'number') {
-      if (pg > 0) saldo.textContent = resta(g + pg, 'scheda', 'schede');
-      else if (g > 0) saldo.textContent = resta(g, 'scheda gratuita', 'schede gratuite');
-      else saldo.append('Hai usato le tue schede gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
+      if (pg > 0) saldo.textContent = resta(g + pg, 'Scheda Analisi', 'Schede Analisi');
+      else if (g > 0) saldo.textContent = resta(g, 'Scheda Analisi gratuita', 'Schede Analisi gratuite');
+      else saldo.append('Hai usato le tue Schede Analisi gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
     } else if (typeof saldoInvio === 'number') {           // database senza la migration 0017: solo il totale
-      if (saldoInvio > 0) saldo.textContent = resta(saldoInvio, 'scheda', 'schede');
-      else saldo.append('Hai usato le tue schede gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
+      if (saldoInvio > 0) saldo.textContent = resta(saldoInvio, 'Scheda Analisi', 'Schede Analisi');
+      else saldo.append('Hai usato le tue Schede Analisi gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
     }
     var altro = el('button', 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
-    mostra(el('p', 'Scheda inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
+    mostra(el('p', 'Scheda Analisi inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
   }
-  // 4. asta non disponibile (annuncio rimosso, asta conclusa, asta non trovata)
+  // 4. asta non disponibile o annuncio non riconosciuto: un solo messaggio
   function nonTrovata(){
     mostra(el('p', TITOLO_NON_DISPONIBILE, 'titolo-esito'), el('p', TESTO_NON_DISPONIBILE), el('p', 'Vuoi che verifichiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
   }
@@ -73,14 +83,14 @@
     if (!codice) return;
     fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
       if (!x.ok) { avanzamento(''); return attendi(30000); }
-      if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
+      if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda Analisi inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
       if (x.stato === 'attesa_pagamento') { servePagamento(); return; }
       if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
       if (x.stato === 'errore') { chiudi(); mostra(el('p', TESTO_TECNICO), pulsanteConsulenza()); return; }
       // 5. oltre 15 minuti (errori temporanei o servizio fermo): messaggio onesto, si continua a controllare più piano
       var lento = (x.minuti >= 15) || (x.attesa_tecnica && Date.now() - avvio > 15 * 60000) || x.servizio_attivo === false;
       avanzamento(lento ? TESTO_RITARDO : (AVANZAMENTO[x.stato] || AVANZAMENTO.in_ricerca_perizia));
-      if (x.minuti >= 60) { chiudi(); return; }                 // dopo un'ora si smette di controllare: la scheda arriva per email
+      if (x.minuti >= 60) { chiudi(); return; }                 // dopo un'ora si smette di controllare: la Scheda Analisi arriva per email
       attendi(lento ? 30000 : 5000);
     }).catch(function(){ attendi(15000); });
   }
@@ -90,16 +100,17 @@
     chiudi();
     try { sessionStorage.setItem('aoi-attesa', JSON.stringify({ codice: codice, email: emailCliente })); } catch (e) {}
     $('f').hidden = true; $('intro').hidden = true;
-    mostra(el('p', 'Hai usato le tue schede gratuite. La tua richiesta è salvata: scegli un pacchetto e, appena il pagamento è confermato, la prepariamo e te la inviamo per email.'),
+    mostra(el('p', 'Hai usato le tue Schede Analisi gratuite. La tua richiesta è salvata: scegli un pacchetto e, appena il pagamento è confermato, la prepariamo e te la inviamo per email.'),
            link('pagamento.html', 'Scegli il pacchetto', 'btn btn--primary'));
   }
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
     var link_ = $('a-link').value.trim(), email = $('a-email').value.trim();
     // quali portali si leggono lo decide analizza.php (messaggio neutro per gli altri): qui solo un link completo
-    var e1 = err('a-link-err', /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link_) ? '' : 'Incolla il link completo dell\'annuncio (deve cominciare con https://).');
+    // campo vuoto: si chiede il link; link scritto male: lo stesso messaggio unico degli altri casi (Daniele, 21/12)
+    var e1 = err('a-link-err', !link_ ? 'Incolla il link dell\'annuncio.' : /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link_) ? '' : TITOLO_NON_DISPONIBILE);
     var e2 = err('a-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
-    var e3 = err('a-ok-scheda-err', $('a-ok-scheda').checked ? '' : 'Per ricevere la scheda spunta la casella sull\'invio per email.');
+    var e3 = err('a-ok-scheda-err', $('a-ok-scheda').checked ? '' : 'Per ricevere la Scheda Analisi spunta la casella sull\'invio per email.');
     if (e1 || e2 || e3) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
     var b = $('f').querySelector('button[type=submit]'), d = new FormData();
     d.append('link', link_); d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
@@ -110,7 +121,7 @@
       $('a-stato').textContent = ''; giri = 0; avvio = Date.now(); codice = x.codice; emailCliente = email;
       saldoInvio = typeof x.saldo === 'number' ? x.saldo : null;
       if (x.serve_pagamento) { servePagamento(); return; }
-      ricevuta(); attendi(3000);
+      ricevuta(x.posizione); attendi(3000);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });
   });
   // arrivo dalla home («Ho visto un annuncio»): link già compilato, si continua dall'email; il link esce dall'indirizzo

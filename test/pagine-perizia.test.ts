@@ -3,7 +3,7 @@
  * Testi inventati: nessun dato di una perizia vera.
  */
 import { describe, expect, it } from "vitest";
-import { ARGOMENTI, leggiPagine, normalizza, pagineVerificate, testoConPagine, type FilePerizia } from "../src/perizie/pagine.js";
+import { ARGOMENTI, TETTO_TOKEN, leggiPagine, normalizza, pagineVerificate, testoConPagine, type FilePerizia } from "../src/perizie/pagine.js";
 
 const FILE: FilePerizia[] = [{ pagine: [
   { n: 5, testo: "QUESITO 4. Stato di occupazione.\nL'immobile risulta abitato\ndall'esecutato e dalla sua famiglia." },
@@ -49,7 +49,8 @@ describe("pagina della perizia: seconda lettura", () => {
     expect(ultimo).toContain("Lotto: 2");
     expect(ultimo).toContain("- occupazione: occupato dal debitore");
     expect(ultimo).not.toContain("agibilità");
-    expect(viste[0].max_tokens).toBe(2000);
+    expect(viste[0].max_tokens).toBe(TETTO_TOKEN);
+    expect(TETTO_TOKEN).toBeGreaterThanOrEqual(4000);
   });
 
   it("niente da chiedere o niente pagine: nessuna chiamata; risposta interrotta: nessuna pagina", async () => {

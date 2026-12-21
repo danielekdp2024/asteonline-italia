@@ -60,6 +60,8 @@ export interface EsitoPagine {
   tokenUscita: number;
 }
 
+export const TETTO_TOKEN = 6000;
+
 export const testoConPagine = (f: FilePerizia): string => f.pagine.map((p) => `=== pagina ${p.n} ===\n${p.testo}`).join("\n");
 
 /** Confronto senza maiuscole, accenti, punteggiatura e a capo: così un a capo o un accento letto male non scarta la pagina. */
@@ -103,7 +105,9 @@ export async function leggiPagine(
   blocchi.push({ type: "text", text: `Lotto: ${lotto ?? "unico"}\nDati già estratti, di cui serve la pagina:\n${elenco}` });
   const r = await client.messages.parse({
     model: MODELLO_PERIZIE,
-    max_tokens: 2000,
+    // il modello ragiona prima di rispondere e il ragionamento conta nel tetto: con 2000 la risposta veniva troncata
+    // (prova del 21/12/2026). Se resta troncata lo stesso, stop non è «end_turn» e non si tiene nessuna pagina.
+    max_tokens: TETTO_TOKEN,
     system: SISTEMA_PAGINE,
     messages: [{ role: "user", content: blocchi }],
     output_config: { format: zodOutputFormat(PaginePerizia) },

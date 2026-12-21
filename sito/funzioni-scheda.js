@@ -1,0 +1,18 @@
+/* Interruttori della Scheda Analisi (Daniele, 21/12/2026): le pagine promettono solo ciò che il PDF contiene davvero.
+   Una voce si accende (true) SOLO quando la funzione è in produzione nel servizio che prepara il PDF:
+     costoTotale    il «Costo totale stimato» (imposte e compenso del delegato)
+     paginaPerizia  la pagina della perizia accanto ai punti di attenzione
+     planimetria    la planimetria dentro il PDF (nella pagina di un'asta la voce esce solo se quell'asta ne ha una)
+     esempio        indirizzo del PDF di esempio approvato, es. 'assets/esempio-scheda-analisi.pdf'; '' = nessun esempio
+   Nelle pagine: data-se="voce" si vede solo con la voce accesa, data-senza="voce" solo con la voce spenta.
+   Senza JavaScript restano nascoste tutte le promesse condizionate (hanno l'attributo hidden). */
+(function(){
+  var F = { costoTotale: false, paginaPerizia: false, planimetria: false, esempio: '' };
+  window.SCHEDA_ANALISI = F;
+  function applica(){
+    document.querySelectorAll('[data-se]').forEach(function(e){ e.hidden = !F[e.getAttribute('data-se')]; });
+    document.querySelectorAll('[data-senza]').forEach(function(e){ e.hidden = !!F[e.getAttribute('data-senza')]; });
+    document.querySelectorAll('a[data-se="esempio"]').forEach(function(e){ if (F.esempio) e.href = F.esempio; });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applica); else applica();
+})();

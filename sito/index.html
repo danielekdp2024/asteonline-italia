@@ -9,7 +9,7 @@
 <meta name="site-kind" content="other">
 <meta name="theme-color" content="#0C2A52">
 <meta property="og:title" content="AsteOnline Italia: aste immobiliari giudiziarie in tutta Italia">
-<meta property="og:description" content="L'essenziale di ogni asta in una scheda chiara, e una consulenza con chi le aste le segue da anni: la prima è sempre gratuita.">
+<meta property="og:description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.asteonlineitalia.it/">
 <meta property="og:image" content="https://www.asteonlineitalia.it/assets/share.jpg">
@@ -243,7 +243,7 @@
     <div class="wrap">
       <div class="testa">
         <h2 id="h-prezzi">La Scheda Analisi: quello che ti serve per decidere</h2>
-        <p class="muted measure">Le informazioni sull'asta sono gratuite. La Scheda Analisi ti dice se conviene offrire e quanto: costo totale stimato, rischi con il rimando alla perizia, confronto con la zona, planimetria quando c'è, e cosa controllare prima dell'offerta.</p>
+        <p class="muted measure">Le informazioni sull'asta sono gratuite. La Scheda Analisi <span data-se="costoTotale" hidden>ti dice se conviene offrire e quanto: costo totale stimato, </span><span data-senza="costoTotale">ti dà quello che serve per decidere: </span>rischi<span data-se="paginaPerizia" hidden> con il rimando alla perizia</span>, confronto con la zona<span data-se="planimetria" hidden>, planimetria quando c'è</span> e cosa controllare prima dell'offerta.</p>
       </div>
       <p class="prezzi-gratis"><strong>Le prime 2 Schede Analisi sono gratuite.</strong></p>
       <ul class="prezzi">
@@ -307,7 +307,7 @@
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
-        <li><h3>Cosa è gratuito?</h3><p>Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi, costi e planimetria sono nella Scheda Analisi. Per i nostri clienti la ricerca e le schede delle aste sono gratuite per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di Schede Analisi ai prezzi indicati. Le prime due Schede Analisi sono sempre gratuite.</p></li>
+        <li><h3>Cosa è gratuito?</h3><p>Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi<span data-se="planimetria" hidden>, costi e planimetria</span><span data-senza="planimetria"> e costi</span> sono nella Scheda Analisi. Per i nostri clienti la ricerca e le schede delle aste sono gratuite per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di Schede Analisi ai prezzi indicati. Le prime due Schede Analisi sono sempre gratuite.</p></li>
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali.</p></li>
@@ -388,13 +388,14 @@
             <p class="punti" id="sc-punti"></p>
             <p>Dentro trovi:</p>
             <ul>
-              <li>occupazione e conformità, con la pagina della perizia</li>
-              <li>quanto ti costa davvero: il costo totale stimato dell'operazione</li>
+              <li>occupazione e conformità<span data-se="paginaPerizia" hidden>, con la pagina della perizia</span></li>
+              <li data-se="costoTotale" hidden>quanto ti costa davvero: il costo totale stimato dell'operazione</li>
               <li>il confronto con i prezzi della zona</li>
-              <li>la planimetria (solo se disponibile)</li>
+              <li id="sc-li-plan" hidden>la planimetria</li>
               <li>cosa controllare prima di fare un'offerta</li>
             </ul>
             <a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi la Scheda Analisi</a>
+            <a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>
             <p class="m">Le prime 2 sono gratuite, poi da 9 €. La ricevi per email in PDF.</p>
           </section>
           <form class="modulo" id="consulenza" data-day="blu" data-night="blu" novalidate aria-labelledby="h-modulo">
@@ -462,7 +463,8 @@
 </footer>
 
 
-<script src="app.js?v=e70fa588"></script>
+<script src="funzioni-scheda.js?v=f8faff56"></script>
+<script src="app.js?v=e11f74c2"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

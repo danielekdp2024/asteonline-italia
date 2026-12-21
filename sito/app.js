@@ -59,6 +59,12 @@
     var t = puntiCard(n);
     return t ? t + (Number(n) === 1 ? ' trovato in perizia' : ' trovati in perizia') : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi';
   }
+  // la voce «Planimetria» e la frase sotto la sintesi dipendono dagli interruttori di funzioni-scheda.js
+  function planimetriaInScheda(f, a){ return !!(f && f.planimetria && a && a.plan === true); }
+  function fraseScheda(f){
+    return f && f.costoTotale ? 'Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi.'
+      : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi.';
+  }
   // </punti>
   function badge(a){ var p = puntiCard(a.npa); return p ? '<div class="badge"><span class="b pa">' + p + '</span></div>' : ''; }
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
@@ -424,6 +430,10 @@
     // occupazione e conformità non sono nei dati del sito: le due voci portano al riquadro della Scheda Analisi
     k.push(['sa', 'Occupazione', NELLA_SCHEDA]);
     k.push(['sa', 'Conformità', NELLA_SCHEDA]);
+    // planimetria: solo se la funzione è attiva nel PDF e questa asta ne ha una utilizzabile (mai il file, solo sì/no)
+    var conPlan = planimetriaInScheda(window.SCHEDA_ANALISI, a);
+    if (conPlan) k.push(['sa', 'Planimetria', NELLA_SCHEDA]);
+    $('sc-li-plan').hidden = !conPlan;
     if (a.mq) k.push(['', 'Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo + (a.mqTipo === 'commerciale' ? '' : '') : '')]);
     if (a.cam) k.push(['', 'Camere', a.cam + (a.bagni ? ' · ' + a.bagni + (a.bagni === 1 ? ' bagno' : ' bagni') : '')]);
     else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
@@ -440,7 +450,7 @@
         : '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>';
     }).join('');
     // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
-    $('sc-fonte').textContent = 'Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi. Se preferisci parlarne, la prima consulenza è gratuita.';
+    $('sc-fonte').textContent = fraseScheda(window.SCHEDA_ANALISI) + ' Se preferisci parlarne, la prima consulenza è gratuita.';
     // riquadro «Scheda Analisi di questa asta»: quanti punti di attenzione (mai quali) e il pulsante con il numero dell'asta
     $('sc-punti').textContent = puntiPagina(a.npa) + '.';
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);

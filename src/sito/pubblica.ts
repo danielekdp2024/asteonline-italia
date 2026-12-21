@@ -23,7 +23,7 @@ const SITO = "sito";
  * gestione/ (cruscotto interno). Il giro tocca solo i file del suo manifest: quelli esclusi sul server restano come sono.
  * Attenzione: un file tolto da questo elenco viene CANCELLATO dal server al giro successivo.
  */
-export const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", "richiesta.php", "analizza.php", "analisi.html", "assets",
+export const FILE_SITO = ["index.html", "app.js", "funzioni-scheda.js", "styles.css", "privacy.html", "richiesta.php", "analizza.php", "analisi.html", "assets",
   // liste del sito (Daniele, 11/12): «Avvisami quando esce» ed ebook «Il prezzo basso non basta»
   "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php",
   // pagamenti (Daniele 15/12, audit M11): prima si caricavano a mano

@@ -14,6 +14,8 @@ import { bandiera, cittaTribunale, modalita, nomeTipologia, parole, senzaNomi } 
 
 /** Una riga dell'interrogazione di esporta.ts: l'asta con la lettura della perizia (solo se riuscita). */
 export interface Riga {
+  /** c'è una planimetria già ripulita dai dati personali, usabile nella Scheda Analisi. Solo sì/no: mai il file. */
+  planimetria_pronta?: boolean | null;
   id_annuncio: string;
   categoria: string;
   tipologie_pvp: string[];
@@ -182,6 +184,8 @@ export function datiPubblici(r: Riga, c: Contesto) {
     // di provenienza si tolgono con la PR dedicata (Daniele 19/12 22:30, punto 2)
     perEst: r.esito === "ok" && !!r.perizia_esterna,
     noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
+    // planimetria: solo «c'è» (true) per la voce con il lucchetto; assente negli altri casi. Mai nome, indirizzo o file.
+    plan: r.planimetria_pronta === true ? true : undefined,
     pvp: r.link_pvp,
     geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
     agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,
@@ -216,6 +220,7 @@ export function verificaPubblico(file: Record<string, unknown>, r?: Parameters<t
     if (typeof o === "string" && RISERVATO.test(o)) problemi.push(`«${percorso}» parla di occupazione o conformità`);
   };
   visita(file, "");
+  if ("plan" in file && file.plan !== undefined && file.plan !== true) problemi.push("plan può essere solo true o assente");
   if ("npa" in file && file.npa !== undefined) {
     const n = file.npa;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 3) problemi.push(`npa deve essere 1, 2 o 3 (è ${JSON.stringify(n)})`);

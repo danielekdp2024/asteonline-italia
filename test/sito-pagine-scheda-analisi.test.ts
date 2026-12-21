@@ -1,0 +1,126 @@
+/**
+ * Pagine del sito dopo le decisioni di Daniele del 21/12/2026: occupazione e conformità stanno solo nella Scheda Analisi.
+ * Qui i testi approvati (card, pagina dell'asta, home, pagamento) e le piccole funzioni che li scrivono.
+ * Il controllo sui valori veri nei file pubblici è in test/sito-valori-veri.test.ts.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const app = readFileSync("sito/app.js", "utf8");
+const home = readFileSync("sito/index.html", "utf8");
+const pagamento = readFileSync("sito/pagamento.html", "utf8");
+const analisi = readFileSync("sito/analisi.html", "utf8");
+const pezzo = (testo: string, nome: string) => testo.slice(testo.indexOf(`// <${nome}>`), testo.indexOf(`// </${nome}>`));
+const { puntiCard, puntiPagina } = new Function(`${pezzo(app, "punti")}; return { puntiCard, puntiPagina };`)() as {
+  puntiCard: (n: unknown) => string; puntiPagina: (n: unknown) => string };
+const descrizioneOfferta = new Function(`${pezzo(pagamento, "offerta")}; return descrizioneOfferta;`)() as (p: object) => string;
+
+describe("punti di attenzione: i testi", () => {
+  it("card: «Almeno N punti di attenzione»; con 0 o senza dato nessun bollino", () => {
+    expect(puntiCard(1)).toBe("Almeno 1 punto di attenzione");
+    expect(puntiCard(2)).toBe("Almeno 2 punti di attenzione");
+    expect(puntiCard(3)).toBe("Almeno 3 punti di attenzione");
+    for (const n of [0, undefined, null, "", 4, -1, "x"]) expect(puntiCard(n), String(n)).toBe("");
+  });
+  it("pagina dell'asta: con 0 e con la perizia non letta la stessa frase", () => {
+    expect(puntiPagina(1)).toBe("Almeno 1 punto di attenzione trovato in perizia");
+    expect(puntiPagina(2)).toBe("Almeno 2 punti di attenzione trovati in perizia");
+    expect(puntiPagina(3)).toBe("Almeno 3 punti di attenzione trovati in perizia");
+    const senza = "Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi";
+    expect(puntiPagina(0)).toBe(senza);
+    expect(puntiPagina(undefined)).toBe(senza);
+  });
+  it("il testo «Nessun punto di attenzione» non c'è più, da nessuna parte", () => {
+    for (const t of [app, home, pagamento, analisi]) expect(t).not.toMatch(/Nessun punto di attenzione/i);
+  });
+});
+
+describe("card e pagina dell'asta", () => {
+  it("card: «Vedi l'asta», niente bollini di occupazione e conformità", () => {
+    expect(app).toContain("Vedi l\\'asta</a>");
+    expect(app).not.toContain("Apri la scheda");
+    for (const vecchio of ["Libero", "Occupato", "Occupazione da verificare", "Nessuna difformità", "Difformità segnalate", "Difformità da verificare", "Segnalate in perizia", "Nessuna in perizia"])
+      expect(app, vecchio).not.toContain(vecchio);
+  });
+  it("pagina dell'asta: «Informazioni sull'asta», le due voci con il lucchetto e la frase approvata", () => {
+    expect(home).toContain('<h2 id="h-sintesi">Informazioni sull\'asta</h2>');
+    expect(home).not.toContain("In sintesi");
+    expect(app).toContain("k.push(['sa', 'Occupazione', NELLA_SCHEDA]);");
+    expect(app).toContain("k.push(['sa', 'Conformità', NELLA_SCHEDA]);");
+    expect(app).toContain("var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';");
+    expect(app).toContain("Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi. Se preferisci parlarne, la prima consulenza è gratuita.");
+    expect(app).not.toMatch(/occupazione e difformità sono da verificare|Quanto pesano le difformità/);
+  });
+  it("riquadro «Scheda Analisi di questa asta»: sotto il prezzo, sopra il modulo di consulenza, con il pulsante", () => {
+    const riquadro = home.slice(home.indexOf('id="sc-analisi"'), home.indexOf('id="consulenza"'));
+    expect(home.indexOf('class="box prezzo-box"')).toBeLessThan(home.indexOf('id="sc-analisi"'));
+    expect(home.indexOf('id="sc-analisi"')).toBeLessThan(home.indexOf('id="consulenza"'));
+    for (const t of ["Scheda Analisi di questa asta", "Dentro trovi:", "occupazione e conformità, con la pagina della perizia", "quanto ti costa davvero: il costo totale stimato dell'operazione",
+      "il confronto con i prezzi della zona", "la planimetria (solo se disponibile)", "cosa controllare prima di fare un'offerta", ">Ricevi la Scheda Analisi</a>",
+      "Le prime 2 sono gratuite, poi da 9 €. La ricevi per email in PDF."]) expect(riquadro, t).toContain(t);
+    // il pulsante porta il numero dell'asta al modulo di richiesta
+    expect(app).toContain("$('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);");
+    expect(app).toContain("$('sc-punti').textContent = puntiPagina(a.npa) + '.';");
+  });
+  it("il modulo di richiesta manda il numero dell'asta al posto del link", () => {
+    expect(analisi).toContain("if (astaPvp) d.append('asta', astaPvp); else d.append('link', link_);");
+    expect(analisi).toContain("/^[1-9][0-9]{0,8}$/.test(qa)");
+  });
+});
+
+describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
+  it("descrizione, sottotitolo, passo 2, esempio di ricerca, occasioni, FAQ", () => {
+    for (const t of [
+      `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">`,
+      `<p class="hero__lead">Prezzo, data di vendita, descrizione e link agli atti di ogni asta, gratis e in tutta Italia. Per rischi e costi c'è la Scheda Analisi.</p>`,
+      "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>",
+      "<span><i>Occupazione</i><b>Disponibile nella Scheda Analisi</b></span><span><i>Conformità</i><b>Disponibile nella Scheda Analisi</b></span>",
+      `<button class="esempio" type="button">Casa con giardino in Tuscia</button>`,
+      `id="occ-nota">Abitazioni con la perizia già letta, in vendita nelle prossime settimane. Prima quelle con foto.</p>`,
+      "Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia.",
+      "Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi, costi e planimetria sono nella Scheda Analisi.",
+      "Le prime due Schede Analisi sono sempre gratuite.",
+    ]) expect(home, t).toContain(t);
+    for (const vecchio of ["Casa libera", "prima quelle con foto e libere", ">Libero<", "Nessuna difformità in perizia", "schede analisi", "Stato di occupazione e difformità sono quelli indicati"])
+      expect(home, vecchio).not.toContain(vecchio);
+  });
+  it("menu e sezione «Schede Analisi e prezzi», fra il metodo e chi siamo", () => {
+    expect(home).toMatch(/<a href="#metodo">Metodo C\.A\.S\.A\.<\/a>\s*<a href="#prezzi">Schede Analisi e prezzi<\/a>\s*<a href="#chi">Chi siamo<\/a>/);
+    const [metodo, prezzi, chi] = ['<section id="metodo"', '<section id="prezzi"', '<section id="chi"'].map((s) => home.indexOf(s));
+    expect(metodo).toBeGreaterThan(0);
+    expect(prezzi).toBeGreaterThan(metodo);
+    expect(chi).toBeGreaterThan(prezzi);
+    const sezione = home.slice(prezzi, chi);
+    for (const t of ["La Scheda Analisi: quello che ti serve per decidere", "Le prime 2 Schede Analisi sono gratuite.", "<span>1 Scheda Analisi</span><strong>9 €</strong>",
+      "<span>3 Schede Analisi</span><strong>15 €</strong>", "<span>10 Schede Analisi</span><strong>19 €</strong>", "<strong>29 € al mese</strong><small>fino a 50 al mese</small>",
+      "Prezzi IVA inclusa, Schede valide 12 mesi. Hai un codice? Lo inserisci al pagamento.", 'href="pagamento.html">Acquista</a>']) expect(sezione, t).toContain(t);
+  });
+  it("il metodo C.A.S.A. e la citazione OMI non cambiano", () => {
+    expect(home).toContain("<h3>Analizzare l'immobile</h3><p>Perizia, occupazione, pesi, abusi.</p>");
+  });
+  it("ricerca e occasioni non usano più occupazione e conformità", () => {
+    expect(app).not.toMatch(/p\.libero|liber\[oa\]/);
+    const occasioni = app.slice(app.indexOf("function occasioni()"), app.indexOf("fProv.addEventListener('change', occasioni)"));
+    expect(occasioni).toContain("a.cat === 'residenziale' && (a.mq || a.cam) && a.off");
+    expect(occasioni).not.toMatch(/npa|a\.occ\b|b\.occ\b|\.ab\b/);
+  });
+});
+
+describe("pagamento.html", () => {
+  it("titolo e testo approvati; le frasi del recesso restano quelle", () => {
+    expect(pagamento).toContain("<title>Acquista le Schede Analisi | ASTEONLINE ITALIA</title>");
+    expect(pagamento).toContain('<h1 id="titolo">Acquista le Schede Analisi</h1>');
+    expect(pagamento).toContain("Ogni Scheda Analisi è lo studio completo di un'asta: costo totale stimato, rischi con il rimando alla perizia, confronto con i prezzi della zona e cosa controllare prima di offrire. La ricevi per email in PDF. Prezzi IVA inclusa.");
+    const principale = readFileSync("sito/pagamento.html", "utf8");
+    expect(principale).toContain("Chiedo che il servizio inizi subito e che le schede omaggio siano attivate ora.");
+  });
+  it("sotto il nome di ogni offerta non si ripete quante sono", () => {
+    expect(descrizioneOfferta({ nome: "1 Scheda Analisi", schede: 1, mesi_validita: 12 })).toBe("valida 12 mesi");
+    expect(descrizioneOfferta({ nome: "3 Schede Analisi", schede: 3, mesi_validita: 12 })).toBe("valide 12 mesi");
+    expect(descrizioneOfferta({ nome: "10 Schede Analisi", schede: 10, mesi_validita: 12 })).toBe("valide 12 mesi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile — fino a 50 Schede Analisi al mese", schede: 50, ricorrente: true })).toBe("disdici quando vuoi");
+    // se un nome del listino non dice quante sono, la riga sotto lo dice ancora
+    expect(descrizioneOfferta({ nome: "Pacchetto", schede: 3, mesi_validita: 12 })).toBe("3 schede, valide 12 mesi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile", schede: 50, ricorrente: true })).toBe("fino a 50 schede al mese, disdici quando vuoi");
+  });
+});

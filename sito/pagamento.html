@@ -1,4 +1,4 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acquista le schede | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0C2A52"><link rel="stylesheet" href="styles.css?v=1ca66f64">
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acquista le Schede Analisi | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0C2A52"><link rel="stylesheet" href="styles.css?v=1ca66f64">
 <style>.pag{max-width:42rem;margin:2.5rem auto;padding:0 1rem}.pag .campo{margin:.8rem 0}.pag input[type=text],.pag input[type=email]{width:100%;padding:.7rem;font:inherit}
 .pag .offerte{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));margin:1rem 0}.pag .offerta{border:1px solid #c9d3e0;border-radius:.5rem;padding:.8rem;cursor:pointer;display:block}
 .pag .offerta input{margin-right:.4rem}.pag .offerta strong{display:block;font-size:1.3rem;margin-top:.3rem}.pag .offerta:has(input:checked){border-color:#0C2A52;box-shadow:0 0 0 2px #0C2A52}
@@ -16,8 +16,8 @@
 @media(prefers-color-scheme:dark){.pag-testa{background:var(--blu)}}</style></head><body>
 <header class="pag-testa"><div><a href="index.html"><img src="assets/logo-asteonline-bianco.svg?v=b8648b51" alt="ASTEONLINE ITALIA, torna alla home"></a></div></header>
 <main class="pag">
-<h1 id="titolo">Acquista le schede</h1>
-<p id="intro">Ogni scheda è l'analisi completa di un'asta: la ricevi per email con la perizia letta e riassunta. Prezzi IVA inclusa.</p>
+<h1 id="titolo">Acquista le Schede Analisi</h1>
+<p id="intro">Ogni Scheda Analisi è lo studio completo di un'asta: costo totale stimato, rischi con il rimando alla perizia, confronto con i prezzi della zona e cosa controllare prima di offrire. La ricevi per email in PDF. Prezzi IVA inclusa.</p>
 <section id="esito" role="status" aria-live="polite" hidden></section>
 <section id="grazie" class="grazie" hidden>
   <div class="g-card g-ok" role="status">
@@ -212,7 +212,7 @@
       if (p && p.ricorrente) t = 'Il codice ' + cod + ' vale solo per i pacchetti di schede, non per l\u2019abbonamento: scegli un pacchetto.';
       else {
         t = 'Codice ' + cod + ' valido: ricevi ' + n + ' schede omaggio, valide fino al ' + fino + '. Totale 0 \u20ac: non servono i dati per la fattura.';
-        if (p && p.schede !== n) t += ' Attenzione: il codice d\u00e0 al massimo ' + n + ' schede a persona, quindi con il ' + p.nome.toLowerCase() + ' ricevi comunque ' + n + ' schede, non ' + p.schede + '.';
+        if (p && p.schede !== n) t += ' Attenzione: il codice d\u00e0 al massimo ' + n + ' schede a persona, quindi scegliendo \u00ab' + p.nome + '\u00bb ricevi comunque ' + n + ' schede, non ' + p.schede + '.';
       }
     } else if (cod && omaggio === false) t = 'Il codice ' + cod + ' non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.';
     nota.textContent = t; nota.hidden = !t;
@@ -233,6 +233,14 @@
   }
   $('p-promo').addEventListener('input', function(){ err('p-promo-err', ''); clearTimeout(attesaPromo); omaggio = null; aggiornaPromo(); attesaPromo = setTimeout(controllaPromo, 400); });
 
+  // <offerta> (funzione pura, provata in test/sito-pagine-scheda-analisi.test.ts)
+  function descrizioneOfferta(p) {
+    var dice = String(p.nome || '').indexOf(String(p.schede)) >= 0;   // il nome dice già quante schede
+    if (p.ricorrente) return (dice ? '' : 'fino a ' + p.schede + ' schede al mese, ') + 'disdici quando vuoi';
+    var una = p.schede === 1;
+    return (dice ? '' : (una ? '1 scheda, ' : p.schede + ' schede, ')) + (una ? 'valida ' : 'valide ') + p.mesi_validita + ' mesi';
+  }
+  // </offerta>
   // ── listino ──
   var listino = fetch('pagamento.php?listino=1').then(function(r){ return r.json(); }).then(function(x){ if (!x.ok) throw new Error(x.errore); return x; });
   listino.then(function(x){
@@ -242,7 +250,8 @@
       var l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('strong'), d = document.createElement('span');
       l.className = 'offerta'; i.type = 'radio'; i.name = 'prodotto'; i.value = p.prodotto; i.checked = p.prodotto === scelto;
       s.textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
-      d.className = 'muted'; d.textContent = p.ricorrente ? 'fino a ' + p.schede + ' schede al mese, disdici quando vuoi' : (p.schede === 1 ? '1 scheda' : p.schede + ' schede') + ', valide ' + p.mesi_validita + ' mesi';
+      // i nomi del listino dicono già quante sono («3 Schede Analisi», «… fino a 50 Schede Analisi al mese»): sotto non si ripete
+      d.className = 'muted'; d.textContent = descrizioneOfferta(p);
       i.addEventListener('change', function(){ testoRecesso(p); aggiornaPromo(); });
       if (i.checked) testoRecesso(p);
       l.append(i, document.createTextNode(p.nome), s, d); return l;

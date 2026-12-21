@@ -33,7 +33,8 @@ import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
+import { fotoDichiarate, limiteFoto, limiteFotoValido } from "./dati.js";
+import { datiPubblici, verificaPubblico, type Riga } from "./pubblico.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
@@ -41,63 +42,6 @@ const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
 
 
-interface Riga {
-  id_annuncio: string;
-  categoria: string;
-  tipologie_pvp: string[];
-  comune: string | null;
-  sigla_provincia: string | null;
-  provincia: string | null;
-  regione: string | null;
-  regione_stimata: string | null;
-  tribunale: string | null;
-  procedura: string | null;
-  anno_procedura: number | null;
-  numero_lotto: string | null;
-  indirizzo: string | null;
-  descrizione: string | null;
-  prezzo_base: string | null;
-  offerta_minima: string | null;
-  rialzo_minimo: string | null;
-  tipo_vendita: string | null;
-  modalita_vendita: string | null;
-  vendita: string; // ora italiana, "YYYY-MM-DDTHH:MI"
-  termine: string | null;
-  data_pubblicazione: Date | null;
-  ultimo_controllo: Date | null;
-  link_pvp: string;
-  lat: number | null;
-  lon: number | null;
-  // perizia letta con l'AI
-  esito: string | null;
-  tipologia_ai: string | null;
-  camere: number | null;
-  bagni: number | null;
-  locali: number | null;
-  vani_catastali: string | null;
-  mq: number | null;
-  mq_tipo: string | null;
-  piano: string | null;
-  ascensore: boolean | null;
-  stato_occupazione: string | null;
-  abusi: boolean | null;
-  pertinenze: string[] | null;
-  perizia_letta_il: Date | null;
-  stato_manutenzione: string | null;
-  anno_costruzione: number | null;
-  classe_energetica: string | null;
-  unita: number | null;
-  valore_stima: string | null;
-  riscaldamento: string | null;
-  piani_edificio: number | null;
-  descrizione_ai: string | null;
-  perizia_esterna: boolean | null;
-  ha_perizia: boolean;
-  foto_esterne: boolean;
-  foto: string[] | null; // drive_file_id in ordine
-}
-
-const num = (x: string | null) => (x == null ? null : Number(x));
 
 async function main() {
   const senzaFoto = process.argv.includes("--senza-foto");
@@ -110,9 +54,10 @@ async function main() {
             a.prezzo_base, a.offerta_minima, a.rialzo_minimo, a.tipo_vendita, a.modalita_vendita,
             to_char(a.data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita,
             to_char(a.termine_offerte, 'YYYY-MM-DD"T"HH24:MI') termine,
-            a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon,
+            a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon, a.stato_occupazione occupazione_pvp,
             c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
-            c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
+            c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.costo_regolarizzazione, c.spese_condominiali_insolute,
+            c.pertinenze, c.creato_il perizia_letta_il,
             c.stato_manutenzione, c.anno_costruzione, c.classe_energetica, c.unita,
             c.valore_stima, c.riscaldamento, c.piani_edificio, c.descrizione descrizione_ai,
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
@@ -170,7 +115,6 @@ async function main() {
   const tutte: number[] = [];
   for (const r of righe) {
     const id = Number(r.id_annuncio);
-    const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
@@ -188,69 +132,19 @@ async function main() {
     }
     if (preparate == null && !online) preparate = fotoLocali(dirFoto);
     const nFoto = fotoDichiarate(foto.length, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
-    const occ = occupazione(r.stato_occupazione);
-    const rge = r.procedura ? `${r.procedura}${r.anno_procedura ? "/" + r.anno_procedura : ""}` : null;
-    const comune = r.comune ?? null;
-
-    const breve = {
-      id,
-      tip: tipologia,
-      cat: r.categoria,
-      com: comune,
-      pr: r.sigla_provincia,
-      prov: r.provincia,
-      reg: r.regione,
-      trib: cittaTribunale(r.tribunale),
-      ind: r.indirizzo,
-      term: r.termine,
-      rge,
-      lotto: r.numero_lotto,
-      off: num(r.offerta_minima),
-      base: num(r.prezzo_base),
-      data: r.vendita,
-      foto: nFoto,
-      occ,
-      ab: r.esito === "ok" ? r.abusi : null,
-      mq: r.mq,
-      cam: r.camere,
-      bagni: r.bagni,
-      kw: parole(r.descrizione, (r.pertinenze ?? []).join(" ")),
-      stima: num(r.valore_stima),
-      fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi }),
-      pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
-    };
+    // I dati pubblici li costruisce pubblico.ts, che tiene fuori occupazione, conformità e punti di attenzione.
+    const { breve, scheda } = datiPubblici(r, { nFoto, oggi });
+    // REGOLA OBBLIGATORIA (Daniele, 21/12/2026): se un file pubblico contiene quei valori il giro si ferma qui, prima di
+    // scrivere e di caricare qualcosa. Il sito resta com'è.
+    const vietato = [...verificaPubblico(breve, r), ...verificaPubblico(scheda, r)];
+    if (vietato.length)
+      throw new GiroBloccato(
+        TITOLO_VALORI_VERI,
+        `Asta ${id}: ${[...new Set(vietato)].join("; ")}.\n\nIl giro si è fermato prima di caricare o cancellare qualcosa: il sito è rimasto com'è.\n` +
+          "Occupazione, conformità e punti di attenzione stanno solo nella Scheda Analisi: va corretta l'esportazione (src/sito/pubblico.ts).",
+      );
     tutte.push(id);
     if (regioneSulSito(r.regione_stimata)) indice.push(breve);
-
-    const scheda = {
-      ...breve,
-      descr: senzaNomi(r.descrizione?.trim()), // nomi e recapiti di periti, delegati, custodi: via (10/12)
-      rialzo: num(r.rialzo_minimo),
-      mod: modalita(r.modalita_vendita),
-      tipoVendita: r.tipo_vendita,
-      termine: r.termine,
-      vani: r.vani_catastali != null ? Number(r.vani_catastali) : null,
-      loc: r.locali,
-      mqTipo: r.mq_tipo,
-      piano: r.piano,
-      asc: r.ascensore,
-      pert: r.pertinenze ?? [],
-      stato: r.stato_manutenzione,
-      anno: r.anno_costruzione,
-      ape: r.classe_energetica,
-      unita: r.unita,
-      risc: r.riscaldamento,
-      pianiEd: r.piani_edificio,
-      descrAi: senzaNomi(r.descrizione_ai),
-      perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
-      // perizia presa da un sito di pubblicità: come prima del 19/12, così la frase della scheda resta vera; le citazioni
-      // di provenienza si tolgono con la PR dedicata (Daniele 19/12 22:30, punto 2)
-      perEst: r.esito === "ok" && !!r.perizia_esterna,
-      noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
-      pvp: r.link_pvp,
-      geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
-      agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,
-    };
     await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(scheda));
   }
 
@@ -290,8 +184,7 @@ async function main() {
   }
 }
 
-const maiuscola = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const isoData = (d: Date) => d.toISOString().slice(0, 10);
+const TITOLO_VALORI_VERI = "Sito non aggiornato: un file pubblico conteneva occupazione o conformità";
 
 main().catch((err) => {
   if (err instanceof GiroBloccato) {

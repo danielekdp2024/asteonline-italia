@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AsteOnline Italia: aste immobiliari giudiziarie in tutta Italia</title>
-<meta name="description" content="Cerca un'asta immobiliare: occupazione, difformità, prezzo e data in una scheda chiara. La prima consulenza è sempre gratuita.">
+<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">
 <meta name="page-type" content="service">
 <meta name="site-kind" content="other">
 <meta name="theme-color" content="#0C2A52">
@@ -26,6 +26,33 @@
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
 <link rel="modulepreload" href="assets/kit/moments/moments.js"><link rel="modulepreload" href="assets/kit/moments/lib.js">
 <link rel="modulepreload" href="assets/kit/moments/pinned-chapters/moment.js"><link rel="modulepreload" href="assets/kit/moments/word-highlight/moment.js">
+<!-- Stili della Scheda Analisi (21/12/2026): stanno qui, e non in styles.css, perché servono solo a questa pagina. -->
+<style>
+/* punti di attenzione sulle card: grigio, senza dettaglio (21/12/2026) */
+.b.pa{background:var(--perla);color:var(--muted-card)}
+/* voci «Disponibile nella Scheda Analisi»: un pulsante che porta al riquadro, con il colore d'accento */
+.kpi.sa{appearance:none;background:none;border:0;border-left:3px solid var(--accent, var(--rosso));border-radius:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.kpi.sa strong{font-size:var(--t-small);line-height:1.35;color:var(--accent, var(--rosso));text-decoration:underline;text-underline-offset:3px}
+.kpi.sa:hover strong{text-decoration-thickness:2px}
+/* riquadro «Scheda Analisi di questa asta» */
+.scheda-analisi{border-color:var(--accent, var(--rosso));scroll-margin-top:calc(var(--nav, 72px) + 16px)}
+.scheda-analisi .punti{font-weight:500}
+.scheda-analisi ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.scheda-analisi p{margin:0}
+@media (max-width:1023px){ .laterale .scheda-analisi{order:-1} }
+/* home: Schede Analisi e prezzi */
+.prezzi{list-style:none;margin:var(--s-5) 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:var(--s-4)}
+.prezzi li{border:1px solid var(--line, var(--bordi));border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:6px;background:var(--soft, transparent)}
+.prezzi span{font-size:var(--t-small);color:var(--muted)}
+.prezzi strong{font:500 28px var(--f-display);font-variant-numeric:tabular-nums}
+.prezzi small{font-size:var(--t-small);color:var(--muted)}
+.prezzi-gratis{margin:var(--s-5) 0 0}
+/* passo 2 di «Come funziona»: le due voci che rimandano alla Scheda Analisi */
+.mock__voci{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-3)}
+.mock__voci span{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--accent, var(--rosso));padding-left:10px}
+.mock__voci i{font-style:normal;font-size:var(--t-label);color:var(--muted-card)}
+.mock__voci b{font-weight:500;font-size:13px}
+</style>
 </head>
 <body>
 <!--
@@ -48,6 +75,7 @@
       <a href="#home">Cerca aste</a>
       <a href="#come">Come funziona</a>
       <a href="#metodo">Metodo C.A.S.A.</a>
+      <a href="#prezzi">Schede Analisi e prezzi</a>
       <a href="#chi">Chi siamo</a>
       <a href="#faq">Domande</a>
       <a class="btn btn--primary nav-cta" href="#consulenza">Richiedi consulenza</a>
@@ -73,7 +101,7 @@
       <div class="hero-text">
         <p class="avviso-dati">Aste aggiornate ogni notte</p>
         <h1 id="h-hero" tabindex="-1">Cerca la tua casa all'asta. Ti diciamo subito cosa sapere.</h1>
-        <p class="hero__lead">Occupazione, difformità, prezzo, data di vendita: l'essenziale di ogni asta in tutta Italia, in una scheda chiara. Per l'approfondimento, una consulenza con chi le aste le segue da anni: la prima è sempre gratuita.</p>
+        <p class="hero__lead">Prezzo, data di vendita, descrizione e link agli atti di ogni asta, gratis e in tutta Italia. Per rischi e costi c'è la Scheda Analisi.</p>
         <div class="btn-row"><a class="btn btn--secondary" href="#come">Scopri come funziona</a></div>
         <dl class="numeri">
           <div><dt>aste attive</dt><dd id="n-attive">–</dd></div>
@@ -104,7 +132,7 @@
           <div class="esempi">
             <span class="meta">Prova con:</span>
             <button class="esempio" type="button">Bilocale a Roma sotto i 120 mila</button>
-            <button class="esempio" type="button">Casa libera con giardino in Tuscia</button>
+            <button class="esempio" type="button">Casa con giardino in Tuscia</button>
             <button class="esempio" type="button">Box auto a Milano</button>
             <button class="esempio" type="button">Negozio da mettere a reddito a Napoli</button>
           </div>
@@ -142,7 +170,7 @@
         <div class="provincia"><label for="f-prov">Scegli la provincia</label><select id="f-prov"></select></div>
       </div>
       <div class="carte" data-ui id="occ-carte" aria-live="polite"></div>
-      <p class="nota-sel" id="occ-nota">Criterio di selezione: abitazioni con la perizia già letta, prima quelle con foto e libere, in vendita nelle prossime settimane.</p>
+      <p class="nota-sel" id="occ-nota">Abitazioni con la perizia già letta, in vendita nelle prossime settimane. Prima quelle con foto.</p>
     </div>
   </section>
 
@@ -166,14 +194,14 @@
           </li>
           <li class="mo-pc__step">
             <h3>2. Leggi l'essenziale</h3>
-            <p>Per ogni asta: offerta minima, data, tribunale, procedura, stato di occupazione e difformità indicate in perizia.</p>
+            <p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>
             <figure class="mo-pc__visual mo-pc__visual--lit">
-              <div class="mock" role="img" aria-label="Una scheda d'asta con offerta minima, stato Libero e nessuna difformità in perizia">
+              <div class="mock" role="img" aria-label="La pagina di un'asta con l'offerta minima; occupazione e conformità sono disponibili nella Scheda Analisi">
                 <i style="font-style:normal;font-size:13px;color:var(--muted-card)">Offerta minima</i>
                 <span class="mock__bar mock__bar--big"></span>
                 <b style="font-weight:500">Appartamento · Viterbo</b>
                 <span class="mock__bar"></span><span class="mock__bar mock__bar--s"></span>
-                <div class="badge"><span class="b ok">Libero</span><span class="b ok">Nessuna difformità in perizia</span></div>
+                <div class="mock__voci"><span><i>Occupazione</i><b>Disponibile nella Scheda Analisi</b></span><span><i>Conformità</i><b>Disponibile nella Scheda Analisi</b></span></div>
               </div>
             </figure>
           </li>
@@ -207,6 +235,25 @@
         <div class="lettera"><span aria-hidden="true">S</span><h3>Studiare rischi e sostenibilità</h3><p>Costo reale, tempi, mutuo verificato prima.</p></div>
         <div class="lettera agire"><span aria-hidden="true">A</span><h3>Agire</h3><p>Soglia di offerta, partecipare o rinunciare.</p></div>
       </div>
+    </div>
+  </section>
+
+  <!-- Schede Analisi e prezzi (testi approvati da Daniele il 21/12/2026). I prezzi sono quelli del listino di pagamento.html. -->
+  <section id="prezzi" data-day="perla" data-night="notte" aria-labelledby="h-prezzi" style="--h:1">
+    <div class="wrap">
+      <div class="testa">
+        <h2 id="h-prezzi">La Scheda Analisi: quello che ti serve per decidere</h2>
+        <p class="muted measure">Le informazioni sull'asta sono gratuite. La Scheda Analisi ti dice se conviene offrire e quanto: costo totale stimato, rischi con il rimando alla perizia, confronto con la zona, planimetria quando c'è, e cosa controllare prima dell'offerta.</p>
+      </div>
+      <p class="prezzi-gratis"><strong>Le prime 2 Schede Analisi sono gratuite.</strong></p>
+      <ul class="prezzi">
+        <li><span>1 Scheda Analisi</span><strong>9 €</strong></li>
+        <li><span>3 Schede Analisi</span><strong>15 €</strong></li>
+        <li><span>10 Schede Analisi</span><strong>19 €</strong></li>
+        <li><span>Abbonamento</span><strong>29 € al mese</strong><small>fino a 50 al mese</small></li>
+      </ul>
+      <p class="muted">Prezzi IVA inclusa, Schede valide 12 mesi. Hai un codice? Lo inserisci al pagamento.</p>
+      <div class="btn-row"><a class="btn btn--primary" href="pagamento.html">Acquista</a></div>
     </div>
   </section>
 
@@ -260,11 +307,11 @@
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
-        <li><h3>Cosa è gratuito?</h3><p>Per i nostri clienti la ricerca e le schede delle aste sono gratuite per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di schede analisi ai prezzi indicati. Le prime due schede analisi sono sempre gratuite.</p></li>
+        <li><h3>Cosa è gratuito?</h3><p>Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi, costi e planimetria sono nella Scheda Analisi. Per i nostri clienti la ricerca e le schede delle aste sono gratuite per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di Schede Analisi ai prezzi indicati. Le prime due Schede Analisi sono sempre gratuite.</p></li>
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali.</p></li>
-        <li><h3>I dati delle aste sono affidabili?</h3><p>Sono aggiornati ogni notte. Stato di occupazione e difformità sono quelli indicati in perizia. Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p></li>
+        <li><h3>I dati delle aste sono affidabili?</h3><p>Sono aggiornati ogni notte. Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia. Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p></li>
       </ul>
     </div>
   </section>
@@ -312,7 +359,7 @@
       <div class="colonne">
         <div class="principale">
           <section class="box" aria-labelledby="h-sintesi">
-            <h2 id="h-sintesi">In sintesi</h2>
+            <h2 id="h-sintesi">Informazioni sull'asta</h2>
             <div class="sintesi" id="sc-sintesi"></div>
             <p class="m" id="sc-fonte"></p>
           </section>
@@ -336,6 +383,20 @@
             <div class="data-box"><div><span class="m">Data vendita</span><br><b id="sc-data"></b></div><div class="giorni"><b id="sc-giorni"></b>giorni</div></div>
             <a class="btn btn--primary" id="sc-vai-modulo" href="#consulenza">Richiedi consulenza</a>
           </div>
+          <section class="box scheda-analisi" id="sc-analisi" aria-labelledby="h-analisi">
+            <h2 id="h-analisi">Scheda Analisi di questa asta</h2>
+            <p class="punti" id="sc-punti"></p>
+            <p>Dentro trovi:</p>
+            <ul>
+              <li>occupazione e conformità, con la pagina della perizia</li>
+              <li>quanto ti costa davvero: il costo totale stimato dell'operazione</li>
+              <li>il confronto con i prezzi della zona</li>
+              <li>la planimetria (solo se disponibile)</li>
+              <li>cosa controllare prima di fare un'offerta</li>
+            </ul>
+            <a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi la Scheda Analisi</a>
+            <p class="m">Le prime 2 sono gratuite, poi da 9 €. La ricevi per email in PDF.</p>
+          </section>
           <form class="modulo" id="consulenza" data-day="blu" data-night="blu" novalidate aria-labelledby="h-modulo">
             <h2 id="h-modulo">Richiedi consulenza su questa asta</h2>
             <p class="muted">La prima consulenza è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.</p>
@@ -401,7 +462,7 @@
 </footer>
 
 
-<script src="app.js?v=327fd53a"></script>
+<script src="app.js?v=e70fa588"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

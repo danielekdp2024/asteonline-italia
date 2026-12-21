@@ -47,11 +47,20 @@
     return g;
   }
   // </galleria>
-  function badge(a){
-    var occ = a.occ === 'libero' ? '<span class="b ok">Libero</span>' : a.occ === 'occupato' ? '<span class="b ko">Occupato</span>' : '<span class="b wa">Occupazione da verificare</span>';
-    var dif = a.ab === false ? '<span class="b ok">Nessuna difformità in perizia</span>' : a.ab === true ? '<span class="b ko">Difformità segnalate</span>' : '<span class="b wa">Difformità da verificare</span>';
-    return occ + dif;
+  // Occupazione e conformità stanno solo nella Scheda Analisi (Daniele, 21/12/2026): sulle card resta, se c'è, solo
+  // QUANTI punti di attenzione ha la perizia (a.npa, da 1 a 3). Con 0 o con la perizia non letta nessun bollino.
+  // <punti> (funzione pura, provata in test/sito-pagine-scheda-analisi.test.ts)
+  function puntiCard(n) {
+    n = Number(n);
+    if (!(n >= 1 && n <= 3)) return '';
+    return 'Almeno ' + n + (n === 1 ? ' punto' : ' punti') + ' di attenzione';
   }
+  function puntiPagina(n) {
+    var t = puntiCard(n);
+    return t ? t + (Number(n) === 1 ? ' trovato in perizia' : ' trovati in perizia') : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi';
+  }
+  // </punti>
+  function badge(a){ var p = puntiCard(a.npa); return p ? '<div class="badge"><span class="b pa">' + p + '</span></div>' : ''; }
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
   function card(a){
     var foto = a.foto ? '<img src="dati/foto/' + a.id + '/1-p.webp" alt="" loading="lazy" onerror="this.remove()">' : '';
@@ -63,8 +72,8 @@
         '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">Prezzo base ' + euro(a.base) + (a.stima ? ' · Perizia ' + euro(a.stima) : '') + '</span></div>' +
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
-        '<div class="badge">' + badge(a) + '</div>' +
-        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Apri la scheda</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
+        badge(a) +
+        '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Vedi l\'asta</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
       '</div></article>';
   }
 
@@ -86,10 +95,11 @@
     carica().then(function(d){
       var n = norm(v), limite = Date.now() + 5 * 86400000;
       var scelte = d.aste.filter(function(a){
-        return a.cat === 'residenziale' && (a.occ || a.ab != null) && a.off && new Date(a.data).getTime() > limite && (!n || norm(a.prov) === n);
+        // perizia già letta = l'asta ha i dati che vengono dalla perizia (superficie o camere); occupazione e conformità non c'entrano
+        return a.cat === 'residenziale' && (a.mq || a.cam) && a.off && new Date(a.data).getTime() > limite && (!n || norm(a.prov) === n);
       }).sort(function(a, b){
-        var pa = (a.foto ? 2 : 0) + (a.occ === 'libero' ? 1 : 0), pb = (b.foto ? 2 : 0) + (b.occ === 'libero' ? 1 : 0);
-        return pb - pa || a.data.localeCompare(b.data);
+        // prima quelle con foto, poi la vendita più vicina
+        return (b.foto ? 1 : 0) - (a.foto ? 1 : 0) || a.data.localeCompare(b.data);
       }).slice(0, 3);
       $('occ-carte').innerHTML = scelte.length ? scelte.map(card).join('') :
         '<div class="vuoto box"><h3>Nessuna occasione in questa provincia, per ora</h3><p class="muted">Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p><div class="btn-row"><a class="btn btn--secondary" href="#consulenza">Richiedi consulenza</a></div></div>';
@@ -150,8 +160,7 @@
     else if (/\b(negozi|negozio|ufficio|uffici|locale commerciale|commerciale)\b/.test(t)) p.tipo = 'commerciale';
     else if (/\bterren/.test(t)) p.tipo = 'terreni';
     else if (/\b(cas[ae]|casett|casal|rustic|appartament|vill[aeio]|villett|bilocal|trilocal|quadrilocal|monolocal|attic|mansard|abitazion|camer|stanz|indipendent)/.test(t)) p.tipo = 'residenziale';
-    // libero, pertinenze
-    if (/\bliber[oa]\b/.test(t)) p.libero = '1';
+    // pertinenze (il filtro «libero» non c'è più: l'occupazione sta nella Scheda Analisi)
     var kw = PAROLE.filter(function(k){ return t.indexOf(' ' + k) >= 0 || (k === 'giardino' && /giardin/.test(t)) || (k === 'terrazzo' && /terrazz/.test(t)); });
     if (/\bcon (il |un )?(box|garage)\b/.test(t)) kw.push('box');
     if (kw.length) p.kw = kw.join(',');
@@ -182,7 +191,6 @@
       if (p.tipo && a.cat !== p.tipo) return false;
       if (p.max && !(a.off && a.off <= +p.max)) return false;
       if (p.camere && !(a.cam >= +p.camere)) return false;
-      if (p.libero && a.occ !== 'libero') return false;
       if (kw.length && !kw.every(function(k){ return a.kw.indexOf(k) >= 0; })) return false;
       if (ids && ids.indexOf(String(a.id)) < 0) return false;
       if (rge && (a.rge || '').replace(/\s/g, '') !== rge) return false;
@@ -333,7 +341,7 @@
       $('r-tipo').value = p.tipo || ''; $('r-max').value = p.max || '';
       $('r-camere').value = p.camere || ''; $('r-ord').value = p.ord || 'data';
       var capito = [p.tipo ? CAT[p.tipo] : '', p.zona ? (p.ambito ? zonaTesto(p) : p.zona.replace(/\b\w/g, function(c){ return c.toUpperCase(); })) : '', p.max ? 'offerta minima fino a ' + euro(+p.max) : '',
-        p.camere ? 'almeno ' + p.camere + (p.camere == 1 ? ' camera' : ' camere') : '', p.libero ? 'libero' : '', p.kw ? 'con ' + p.kw.replace(/,/g, ', ') : '',
+        p.camere ? 'almeno ' + p.camere + (p.camere == 1 ? ' camera' : ' camere') : '', p.kw ? 'con ' + p.kw.replace(/,/g, ', ') : '',
         p.ids ? 'aste con comune e prezzo dell\'annuncio' : '', p.trib ? 'Tribunale di ' + p.trib : '', p.rge ? 'RGE ' + p.rge : '', p.lotto ? 'lotto ' + p.lotto : ''].filter(Boolean);
       var boxParole = $('ris-parole');
       boxParole.hidden = !p.q;
@@ -393,6 +401,13 @@
         window.scrollTo(0, 0);
       });
   }
+  var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';
+  // le voci con il lucchetto portano al riquadro della Scheda Analisi, senza cambiare indirizzo
+  $('sc-sintesi').addEventListener('click', function(e){
+    if (!e.target.closest || !e.target.closest('[data-vai-analisi]')) return;
+    $('sc-analisi').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    $('sc-ricevi').focus({ preventScroll: true });
+  });
   function disegnaScheda(a, d){
     astaCorrente = a;
     document.title = a.tip + ' a ' + (a.com || '') + ' · AsteOnline Italia';
@@ -406,8 +421,9 @@
     $('sc-galleria').classList.toggle('galleria--vuota', !a.foto);
     // sintesi
     var k = [];
-    k.push(a.occ === 'libero' ? ['ok', 'Occupazione', 'Libero'] : a.occ === 'occupato' ? ['ko', 'Occupazione', 'Occupato'] : ['wa', 'Occupazione', 'Da verificare']);
-    k.push(a.ab === false ? ['ok', 'Difformità', 'Nessuna in perizia'] : a.ab === true ? ['ko', 'Difformità', 'Segnalate in perizia'] : ['wa', 'Difformità', 'Da verificare']);
+    // occupazione e conformità non sono nei dati del sito: le due voci portano al riquadro della Scheda Analisi
+    k.push(['sa', 'Occupazione', NELLA_SCHEDA]);
+    k.push(['sa', 'Conformità', NELLA_SCHEDA]);
     if (a.mq) k.push(['', 'Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo + (a.mqTipo === 'commerciale' ? '' : '') : '')]);
     if (a.cam) k.push(['', 'Camere', a.cam + (a.bagni ? ' · ' + a.bagni + (a.bagni === 1 ? ' bagno' : ' bagni') : '')]);
     else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
@@ -418,13 +434,16 @@
     if (a.anno) k.push(['', 'Anno di costruzione', String(a.anno)]);
     if (a.ape) k.push(['', 'Classe energetica', a.ape]);
     if (a.unita > 1) k.push(['', 'Unità nel lotto', String(a.unita)]);
-    $('sc-sintesi').innerHTML = k.map(function(x){ return '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>'; }).join('');
+    $('sc-sintesi').innerHTML = k.map(function(x){
+      return x[0] === 'sa'
+        ? '<button class="kpi sa" type="button" data-vai-analisi><span>' + esc(x[1]) + '</span><strong><span aria-hidden="true">🔒 </span>' + esc(x[2]) + '</strong></button>'
+        : '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>';
+    }).join('');
     // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
-    $('sc-fonte').textContent = a.perizia
-      ? 'Quanto pesano le difformità e cosa comportano lo vediamo insieme in consulenza: la prima è sempre gratuita.'
-      : a.noPer
-        ? 'La perizia di questa asta non è disponibile: occupazione e difformità sono da verificare. La recuperiamo noi: usa «Richiedi consulenza», la prima è sempre gratuita.'
-        : 'La perizia di questa asta non è ancora stata analizzata: occupazione e difformità sono da verificare. Possiamo farlo insieme: usa «Richiedi consulenza», la prima è sempre gratuita.';
+    $('sc-fonte').textContent = 'Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi. Se preferisci parlarne, la prima consulenza è gratuita.';
+    // riquadro «Scheda Analisi di questa asta»: quanti punti di attenzione (mai quali) e il pulsante con il numero dell'asta
+    $('sc-punti').textContent = puntiPagina(a.npa) + '.';
+    $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,

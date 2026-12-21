@@ -26,6 +26,7 @@ import tempfile
 
 import cv2
 import numpy as np
+from PIL import Image
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 SOGLIA_TRACCIA = 0.08
@@ -61,6 +62,16 @@ def ha_logo_fallco(a) -> bool:
 
 def pagina_documento(a) -> bool:
     return float((a > 240).all(-1).mean()) > PAGINA_DOCUMENTO
+
+
+def disegno(a) -> bool:
+    """Planimetria, mappa o pagina di documento invece di una foto: quasi tutta bianca, pochissimo colore, pochi grigi.
+    Stesse soglie di eDisegno in src/sito/foto.ts (provate il 21/12 su 160 planimetrie online e 148 foto a caso)."""
+    im = Image.fromarray(np.ascontiguousarray(a)).convert("RGB").resize((256, 256))
+    v = np.asarray(im).astype(float)
+    g = v.mean(2)
+    s = v.max(2) - v.min(2)
+    return bool((g > 225).mean() > 0.55 and (s > 40).mean() < 0.12 and ((g >= 100) & (g <= 225)).mean() < 0.3)
 
 
 def _allinea(a, R=8):

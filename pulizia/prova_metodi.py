@@ -54,6 +54,12 @@ def main():
     from PIL import Image
     assert metodi.scritte_vietate(Image.fromarray(c)) == "marchio o scritta di un sito"
     assert metodi.scritte_vietate(Image.fromarray(foto_finta(seme=5))) is None
+    # planimetria: foglio bianco con linee sottili → disegno; una foto finta no
+    foglio = np.full((1000, 800, 3), 255, np.uint8)
+    for x in range(60, 700, 50):
+        foglio[80:900, x:x + 3] = 0
+    assert metodi.disegno(foglio)
+    assert not metodi.disegno(foto_finta())
     print("ok")
 
 

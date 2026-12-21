@@ -221,6 +221,8 @@ def main():
                         out, esito, det = metodi.pulisci_fallco(img)
                     else:
                         out, esito, det = metodi.pulisci_astalegale_foto(img)
+                    if out is not None and metodi.disegno(out):
+                        out, esito, det = None, "scartata", "planimetria o pagina di documento"
                     riga.update(esito=esito, dettaglio=det)
                     if out is not None:
                         dst = os.path.join(radice_p, base + ".jpg")

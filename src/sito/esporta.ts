@@ -34,7 +34,7 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
-import { fotoLocali, preparaFoto, RX_NOME_PLANIMETRIA } from "./foto.js";
+import { fotoLocali, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -125,10 +125,9 @@ async function main() {
             -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
             -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
-              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp'
-                -- planimetrie e mappe catastali mai in galleria: solo nella Scheda Analisi (Daniele, 21/12). Qui per nome
-                -- del file; quelle con un nome qualunque le ferma preparaFoto guardando i pixel (src/sito/foto.ts).
-                and regexp_replace(split_part(i.url_pvp, '?', 1), '^.*/', '') !~* '${RX_NOME_PLANIMETRIA}') foto,
+              -- planimetrie, mappe e pagine di solo testo le ferma preparaFoto guardando i pixel, non il nome del file:
+              -- una pagina con almeno una foto resta (Daniele, 21/12 sera; src/sito/foto.ts, senzaFoto)
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
             exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
      from aste a

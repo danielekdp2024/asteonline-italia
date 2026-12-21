@@ -11,7 +11,7 @@ const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
 
 describe("sito: solo foto del PVP, perizie da tutti i portali", () => {
   it("la galleria legge solo immagini con fonte 'pvp'", () => {
-    expect(sorgente).toMatch(/i\.drive_file_id is not null and i\.fonte = 'pvp'\n[\s\S]*?!~\* '\$\{RX_NOME_PLANIMETRIA\}'\) foto/);
+    expect(sorgente).toMatch(/i\.drive_file_id is not null and i\.fonte = 'pvp'\) foto/);
   });
   it("le foto esterne già sul server non contano come online", () => {
     expect(sorgente).toMatch(/fotoOnline\.has\(id\) && !r\.foto_esterne/);

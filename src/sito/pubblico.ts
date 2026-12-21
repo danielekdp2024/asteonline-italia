@@ -126,7 +126,7 @@ export async function planimetriePronte(q: (sql: string) => Promise<{ id_annunci
   }
 }
 
-/** La riga dell'indice (card, ricerca, occasioni) e la scheda completa di un'asta, come vanno nei file pubblici. */
+/** La riga dell'indice (card, ricerca, maggiori ribassi) e la scheda completa di un'asta, come vanno nei file pubblici. */
 export function datiPubblici(r: Riga, c: Contesto) {
   const letta = r.esito === "ok";
   const tipologiaAi = letta ? pulito(r.tipologia_ai) : null;

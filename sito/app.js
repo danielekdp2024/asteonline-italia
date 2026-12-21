@@ -12,7 +12,7 @@
   // ───────────── utilità ─────────────
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-  function euro(n){ return n == null ? '–' : '€ ' + Math.round(n).toLocaleString('it-IT'); }
+  function euro(n){ return n == null ? '–' : '€ ' + Math.round(n).toLocaleString('it-IT', { useGrouping: 'always' }); } // «€ 2.167», non «€ 2167»
   function data(s){ return s ? s.slice(8,10) + '/' + s.slice(5,7) + '/' + s.slice(0,4) : ''; }
   function ora(s){ return s && s.length > 10 ? s.slice(11,16) : ''; }
   // Avviso unico, uguale su sito, PDF e mail (Daniele, 19/12/2026 22:32): il link porta alla pagina dell'asta sul PVP,
@@ -79,14 +79,15 @@
   }
   // </punti>
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
-  function card(a){
+  // prezzi: il blocco dei prezzi della card; se manca è quello di sempre (offerta minima e, sotto, valore di stima)
+  function card(a, prezzi){
     var foto = a.foto ? '<img src="dati/foto/' + a.id + '/1-p.webp" alt="" loading="lazy" onerror="this.remove()">' : '';
     var meta = ['Vendita ' + data(a.data), a.trib ? 'Tribunale di ' + esc(a.trib) : '', a.rge ? 'RGE ' + esc(a.rge) : ''].filter(Boolean).join(' · ');
     var extra = [a.mq ? a.mq + ' m²' : '', a.cam ? a.cam + (a.cam === 1 ? ' camera' : ' camere') : ''].filter(Boolean).join(' · ');
     return '<article class="asta card">' +
       '<div class="foto">' + CASA + foto + flag(a) + '</div>' +
       '<div class="corpo">' +
-        '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">' + (a.stima ? 'Valore di stima ' + euro(a.stima) : '') + '</span></div>' +
+        (prezzi || '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">' + (a.stima ? 'Valore di stima ' + euro(a.stima) : '') + '</span></div>') +
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
         '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Vedi l\'asta</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
@@ -100,29 +101,65 @@
     $('n-settimana').textContent = d.numeri.settimana.toLocaleString('it-IT');
   }).catch(function(){});
 
-  // ───────────── occasioni della settimana ─────────────
+  // ───────────── i maggiori ribassi rispetto alla perizia (Daniele, 21/12/2026) ─────────────
+  // Un solo criterio: il ribasso percentuale tra valore di stima e offerta minima, dal più alto. Parte sempre vuota: la zona la
+  // sceglie il visitatore e non si salva da nessuna parte. Il prezzo base qui non compare.
   var PROV = ["Agrigento","Alessandria","Ancona","Aosta","Arezzo","Ascoli Piceno","Asti","Avellino","Bari","Barletta-Andria-Trani","Belluno","Benevento","Bergamo","Biella","Bologna","Bolzano","Brescia","Brindisi","Cagliari","Caltanissetta","Campobasso","Caserta","Catania","Catanzaro","Chieti","Como","Cosenza","Cremona","Crotone","Cuneo","Enna","Fermo","Ferrara","Firenze","Foggia","Forlì-Cesena","Frosinone","Genova","Gorizia","Grosseto","Imperia","Isernia","L'Aquila","La Spezia","Latina","Lecce","Lecco","Livorno","Lodi","Lucca","Macerata","Mantova","Massa-Carrara","Matera","Messina","Milano","Modena","Monza e Brianza","Napoli","Novara","Nuoro","Oristano","Padova","Palermo","Parma","Pavia","Perugia","Pesaro e Urbino","Pescara","Piacenza","Pisa","Pistoia","Pordenone","Potenza","Prato","Ragusa","Ravenna","Reggio Calabria","Reggio Emilia","Rieti","Rimini","Roma","Rovigo","Salerno","Sassari","Savona","Siena","Siracusa","Sondrio","Sud Sardegna","Taranto","Teramo","Terni","Torino","Trapani","Trento","Treviso","Trieste","Udine","Varese","Venezia","Verbano-Cusio-Ossola","Vercelli","Verona","Vibo Valentia","Vicenza","Viterbo"];
-  var fProv = $('f-prov');
+  var fProv = $('f-prov'), fCom = $('f-com');
   PROV.forEach(function(p){ var o = document.createElement('option'); o.value = p; o.textContent = p; fProv.appendChild(o); });
-  fProv.value = 'Viterbo';
-  function occasioni(){
-    var v = fProv.value.trim();
-    $('occ-prov').textContent = v ? 'in provincia di ' + v : 'nella tua provincia';
-    carica().then(function(d){
-      var n = norm(v), limite = Date.now() + 5 * 86400000;
-      var scelte = d.aste.filter(function(a){
-        // perizia già letta = l'asta ha i dati che vengono dalla perizia (superficie o camere); occupazione e conformità non c'entrano
-        return a.cat === 'residenziale' && (a.mq || a.cam) && a.off && new Date(a.data).getTime() > limite && (!n || norm(a.prov) === n);
-      }).sort(function(a, b){
-        // prima quelle con foto, poi la vendita più vicina
-        return (b.foto ? 1 : 0) - (a.foto ? 1 : 0) || a.data.localeCompare(b.data);
-      }).slice(0, 3);
-      $('occ-carte').innerHTML = scelte.length ? scelte.map(card).join('') :
-        '<div class="vuoto box"><h3>Nessuna occasione in questa provincia, per ora</h3><p class="muted">Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p><div class="btn-row"><a class="btn btn--secondary" href="#consulenza">Richiedi consulenza</a></div></div>';
-    }).catch(function(){ $('occ-carte').innerHTML = '<p class="muted">Le aste non sono disponibili in questo momento. Riprova tra poco.</p>'; });
+  // nessuna scelta ricordata: via quelle che il browser ripropone da solo e ogni vecchia scelta salvata
+  try { ['aoi-prov', 'aoi-provincia', 'aoi-comune', 'aoi-zona'].forEach(function(k){ localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch(e) {}
+  // <ribassi>
+  var RIB_MAX = 12;
+  function ribasso(a){ return 1 - a.off / a.stima; }
+  // entrambi i valori, offerta minima sotto la stima, termine per le offerte non scaduto
+  function conRibasso(a, adesso){ return a.stima > 0 && a.off > 0 && a.off < a.stima && !!a.term && new Date(a.term).getTime() > adesso; }
+  function maggioriRibassi(aste, prov, com, adesso){
+    var p = norm(prov), c = norm(com);
+    if (!p) return [];
+    return aste.filter(function(a){ return conRibasso(a, adesso) && norm(a.prov) === p && (!c || norm(a.com) === c); })
+      .sort(function(a, b){ return ribasso(b) - ribasso(a) || a.data.localeCompare(b.data) || a.id - b.id; }).slice(0, RIB_MAX);
   }
-  fProv.addEventListener('change', occasioni);
-  occasioni();
+  function prezziRibasso(a){
+    var pct = Math.floor(ribasso(a) * 100);       // per difetto: mai uno sconto più alto di quello vero
+    return '<div class="prezzi prezzi--rib"><span class="base">Valore di stima ' + euro(a.stima) + '</span>' +
+      '<span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong>' +
+      '<span class="sconto"><b>' + (pct < 1 ? 'meno dell\'1%' : '−' + pct + '%') + '</b> rispetto alla stima · ' + euro(a.stima - a.off) + ' in meno</span></div>';
+  }
+  function comuniDi(aste, prov){
+    var p = norm(prov), visti = {};
+    aste.forEach(function(a){ if (a.com && norm(a.prov) === p) visti[norm(a.com)] = a.com; });
+    return Object.keys(visti).sort().map(function(k){ return visti[k]; });
+  }
+  // </ribassi>
+  function mostraRibassi(){
+    var prov = fProv.value;
+    if (!prov) { $('rib-carte').innerHTML = ''; return; }
+    carica().then(function(d){
+      if (fProv.value !== prov) return;
+      var scelte = maggioriRibassi(d.aste, prov, fCom.value, Date.now());
+      $('rib-carte').innerHTML = scelte.length ? scelte.map(function(a){ return card(a, prezziRibasso(a)); }).join('') :
+        '<div class="vuoto box"><p>Nessuna asta con questi dati nella zona scelta. Prova con la provincia o <a href="#cerca">usa la ricerca</a>.</p></div>';
+    }).catch(function(){ $('rib-carte').innerHTML = '<p class="muted">Le aste non sono disponibili in questo momento. Riprova tra poco.</p>'; });
+  }
+  function azzeraRibassi(){
+    fProv.value = ''; fCom.innerHTML = '<option value="">Tutti i comuni</option>'; fCom.disabled = true; $('rib-carte').innerHTML = '';
+  }
+  fProv.addEventListener('change', function(){
+    var prov = fProv.value;
+    fCom.innerHTML = '<option value="">Tutti i comuni</option>'; fCom.disabled = true;
+    mostraRibassi();
+    if (!prov) return;
+    carica().then(function(d){
+      if (fProv.value !== prov) return;
+      comuniDi(d.aste, prov).forEach(function(c){ var o = document.createElement('option'); o.value = c; o.textContent = c; fCom.appendChild(o); });
+      fCom.disabled = false;
+    }).catch(function(){});
+  });
+  fCom.addEventListener('change', mostraRibassi);
+  azzeraRibassi();
+  // tornando indietro il browser può riproporre la scelta di prima: si riparte vuoti
+  window.addEventListener('pageshow', azzeraRibassi);
 
   // ───────────── menu a scomparsa ─────────────
   var burger = $('burger'), menu = $('menu');
@@ -476,7 +513,7 @@
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);
     $('sc-off').textContent = euro(a.off);
-    var diff = a.stima && a.off && a.stima > a.off ? Math.round((1 - a.off / a.stima) * 100) : 0;
+    var diff = a.stima && a.off && a.stima > a.off ? Math.floor((1 - a.off / a.stima) * 100) : 0;   // per difetto, come nelle card dei ribassi
     $('sc-stima').hidden = !a.stima;
     $('sc-stima').innerHTML = a.stima ? 'Valore di perizia ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di perizia</b>' : '') : '';
     $('sc-data').textContent = data(a.data) + (ora(a.data) ? ' · ' + ora(a.data) : '');

@@ -183,7 +183,7 @@ main > section > .wrap{position:relative;z-index:1}
 @media (max-width:639px){ .invia .btn{width:100%} .esempi .esempio:nth-of-type(n+3){display:none} }
 .avviso{font-size:var(--t-small);color:var(--rosso)}
 
-/* ---------------------------------------------------------------- occasioni: card d'asta */
+/* ---------------------------------------------------------------- maggiori ribassi: card d'asta */
 .provincia{display:flex;flex-direction:column;gap:6px;justify-self:stretch;width:100%}
 .provincia label{font-size:var(--t-small);color:var(--muted)}
 .provincia :is(input,select){font:16px var(--f-body);min-height:48px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
@@ -212,6 +212,18 @@ main > section > .wrap{position:relative;z-index:1}
 .azioni .btn{width:100%}
 .azioni .link{text-align:center;font-size:var(--t-small);padding:6px;align-self:center}
 .nota-sel{font-size:var(--t-small);color:var(--muted);margin-top:var(--s-5)}
+/* maggiori ribassi: due menu affiancati, il riquadro «Come le scegliamo» sempre visibile sopra i risultati */
+.zona-rib{flex-direction:row;gap:var(--s-4)}
+.zona-rib > div{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.zona-rib select{width:100%}
+.zona-rib select:disabled{opacity:.55}
+@media (max-width:639px){ .zona-rib{flex-direction:column} }
+.come-rib{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--s-4) var(--s-5);margin-bottom:var(--s-6);font-size:var(--t-small);max-width:80ch}
+.come-rib p + p{margin-top:var(--s-2)}
+.come-rib a{text-decoration:underline}
+.prezzi--rib .sconto{font-size:var(--t-small);margin-top:2px}
+.prezzi--rib .sconto b{font-weight:600}
+#rib-carte:empty{display:none}
 
 /* ---------------------------------------------------------------- come funziona (pinned-chapters) */
 #come .mo-pc__grid{display:grid}
@@ -389,9 +401,9 @@ dl.dati dd{margin:0;font-weight:500;text-align:right;font-variant-numeric:tabula
 .aggiornato{font-size:var(--t-label);text-align:center;color:var(--muted)}
 
 /* tablet in verticale: queste due sezioni impilate occupano due schermate */
-@media (min-width:640px) and (max-width:1023px){ #occasioni, #chi { --h:2 } }
+@media (min-width:640px) and (max-width:1023px){ #ribassi, #chi { --h:2 } }
 
-/* 1024-1279: le card d'asta un po' più basse, così "Occasioni" resta in una schermata */
+/* 1024-1279: le card d'asta un po' più basse, così la prima riga di card resta in una schermata */
 @media (min-width:1024px) and (max-width:1279px){ .foto{height:104px} .corpo{padding:var(--s-4) var(--s-5);gap:var(--s-2)} .testa{margin-bottom:var(--s-6)} }
 /* tablet: l'apertura un po' più compatta; il libro impilato, copertina grande */
 @media (min-width:640px) and (max-width:1023px){
@@ -401,7 +413,7 @@ dl.dati dd{margin:0;font-weight:500;text-align:right;font-variant-numeric:tabula
 }
 /* telefono: card d'asta e persone più compatte; sezioni lunghe su due schermate */
 @media (max-width:639px){
-  #occasioni, #chi { --h:2 }
+  #ribassi, #chi { --h:2 }
   main > #come:not(.is-live){min-height:200svh}
   .foto{height:72px} .foto svg{width:36px;height:36px}
   .corpo{padding:var(--s-4);gap:var(--s-2)}

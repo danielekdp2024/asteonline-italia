@@ -65,7 +65,7 @@ describe("punti di attenzione: i testi", () => {
     expect(linkPvp({ id: "x" })).toBe("https://pvp.giustizia.it");
   });
   it("prezzo base: via dalle card, resta nei dati della vendita con la sua spiegazione", () => {
-    const carta = app.slice(app.indexOf("function card(a){"), app.indexOf("// ───────────── numeri in apertura"));
+    const carta = app.slice(app.indexOf("function card(a, prezzi){"), app.indexOf("// ───────────── numeri in apertura"));
     expect(carta).not.toMatch(/Prezzo base|a\.base/);
     expect(carta).toContain("<span class=\"etq\">Offerta minima</span><strong>' + euro(a.off)");
     expect(carta).toContain("(a.stima ? 'Valore di stima ' + euro(a.stima) : '')");
@@ -135,14 +135,13 @@ describe("card e pagina dell'asta", () => {
 });
 
 describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
-  it("descrizione, sottotitolo, passo 2, esempio di ricerca, occasioni, FAQ", () => {
+  it("descrizione, sottotitolo, passo 2, esempio di ricerca, FAQ", () => {
     for (const t of [
       `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">`,
       `<p class="hero__lead">Prezzo, data di vendita, descrizione e link agli atti di ogni asta, gratis e in tutta Italia. Per rischi e costi c'è la Scheda Analisi.</p>`,
       "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>",
       "<span><i>Occupazione</i><b>Disponibile nella Scheda Analisi</b></span><span><i>Conformità</i><b>Disponibile nella Scheda Analisi</b></span>",
       `<button class="esempio" type="button">Casa con giardino in Tuscia</button>`,
-      `id="occ-nota">Abitazioni con la perizia già letta, in vendita nelle prossime settimane. Prima quelle con foto.</p>`,
       "Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia.",
       "Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi",
       "Le prime due Schede Analisi sono sempre gratuite.",
@@ -164,11 +163,97 @@ describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
   it("il metodo C.A.S.A. e la citazione OMI non cambiano", () => {
     expect(home).toContain("<h3>Analizzare l'immobile</h3><p>Perizia, occupazione, pesi, abusi.</p>");
   });
-  it("ricerca e occasioni non usano più occupazione e conformità", () => {
+  it("ricerca e ribassi non usano occupazione e conformità", () => {
     expect(app).not.toMatch(/p\.libero|liber\[oa\]/);
-    const occasioni = app.slice(app.indexOf("function occasioni()"), app.indexOf("fProv.addEventListener('change', occasioni)"));
-    expect(occasioni).toContain("a.cat === 'residenziale' && (a.mq || a.cam) && a.off");
-    expect(occasioni).not.toMatch(/npa|a\.occ\b|b\.occ\b|\.ab\b/);
+    expect(pezzo(app, "ribassi")).not.toMatch(/npa|a\.occ\b|b\.occ\b|\.ab\b|a\.base|descrAi/);
+  });
+});
+
+// «I maggiori ribassi rispetto alla perizia» al posto di «Occasioni della settimana» (Daniele, 21/12/2026 sera)
+describe("i maggiori ribassi rispetto alla perizia", () => {
+  const riga = (nome: string) => app.split("\n").find((r) => r.startsWith(`  function ${nome}(`))!;
+  const { maggioriRibassi, prezziRibasso, conRibasso, comuniDi, RIB_MAX } = new Function(
+    `${riga("norm")}\n${riga("euro")}\n${pezzo(app, "ribassi")}; return { maggioriRibassi, prezziRibasso, conRibasso, comuniDi, RIB_MAX };`)() as {
+    maggioriRibassi: (aste: object[], prov: string, com: string, adesso: number) => { id: number }[]; prezziRibasso: (a: object) => string;
+    conRibasso: (a: object, adesso: number) => boolean; comuniDi: (aste: object[], prov: string) => string[]; RIB_MAX: number };
+  const ADESSO = new Date("2026-12-21T12:00").getTime();
+  const asta = (id: number, stima: number | null, off: number | null, altro: object = {}) =>
+    ({ id, stima, off, base: 999999, prov: "Viterbo", com: "Tarquinia", term: "2027-01-10T12:00", data: "2027-01-11T10:00", tip: "Appartamento", ...altro });
+  const sezione = home.slice(home.indexOf('<section id="ribassi"'), home.indexOf("</section>", home.indexOf('<section id="ribassi"')));
+
+  it("il vecchio nome non c'è più: home, menu, metadati, codice e stile", () => {
+    const stile = readFileSync("sito/styles.css", "utf8");
+    for (const x of [home, app, stile, pagamento, analisi]) expect(x).not.toMatch(/occasioni della settimana|#occasioni|id="occasioni"|occ-prov|occ-carte|occ-nota/i);
+    expect(home.match(/occasion/gi)).toBeNull();
+    expect(sezione).toContain('<h2 id="h-rib">I maggiori ribassi rispetto alla perizia</h2>');
+    expect(sezione).toContain('<p class="muted">Scegli una provincia o un comune per vedere le aste con lo sconto più alto.</p>');
+  });
+  it("il riquadro «Come le scegliamo» è nella pagina, sopra i risultati, con i due link", () => {
+    const testo = sezione.slice(sezione.indexOf('id="rib-come"')).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    expect(testo).toContain("Come le scegliamo: guardiamo un solo dato, la differenza tra il valore di stima e l'offerta minima. " +
+      "L'offerta minima è la cifra più bassa con cui puoi partecipare alla gara. " +
+      "Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nella Scheda Analisi o in consulenza.");
+    expect(sezione).toContain('nella <a href="#prezzi">Scheda Analisi</a> o in <a href="#consulenza">consulenza</a>.');
+    expect(sezione.indexOf('id="rib-come"')).toBeLessThan(sezione.indexOf('id="rib-carte"'));
+    expect(sezione).not.toMatch(/id="rib-come"[^>]*hidden/);
+    expect(home).toContain('<section id="prezzi"');
+    expect(home).toContain('id="consulenza"');
+  });
+  it("parte sempre vuota e la scelta non si salva", () => {
+    expect(sezione).toContain('<select id="f-prov" autocomplete="off"><option value="">Scegli la provincia</option></select>');
+    expect(sezione).toContain('<select id="f-com" autocomplete="off" disabled><option value="">Tutti i comuni</option></select>');
+    expect(sezione).toContain('<div class="carte" data-ui id="rib-carte" aria-live="polite"></div>');
+    expect(sezione).not.toMatch(/Viterbo/);
+    expect(app).not.toMatch(/fProv\.value = '[^']/);                                   // nessuna provincia preimpostata
+    expect(app).toContain("azzeraRibassi();\n");
+    expect(app).toContain("window.addEventListener('pageshow', azzeraRibassi);");
+    expect(app).toContain("localStorage.removeItem(k); sessionStorage.removeItem(k);");
+    expect(app.match(/(?:local|session)Storage\.setItem\('([^']+)'/g)).toEqual(["localStorage.setItem('aoi-tema'"]);   // si salva solo il tema
+    expect(maggioriRibassi([asta(1, 100000, 50000)], "", "", ADESSO)).toEqual([]);     // senza provincia, niente
+  });
+  it("un solo criterio: ribasso tra stima e offerta minima, dal più alto, al massimo 12", () => {
+    const aste = [asta(1, 100000, 80000), asta(2, 100000, 40000), asta(3, 200000, 150000), asta(4, 100000, 40000, { data: "2027-01-09T10:00" })];
+    expect(maggioriRibassi(aste, "Viterbo", "", ADESSO).map((a) => a.id)).toEqual([4, 2, 3, 1]);
+    const tante = Array.from({ length: 30 }, (_, i) => asta(100 + i, 100000, 90000 - i * 1000));
+    const scelte = maggioriRibassi(tante, "viterbo", "", ADESSO);
+    expect(RIB_MAX).toBe(12);
+    expect(scelte).toHaveLength(12);
+    expect(scelte[0].id).toBe(129);
+    // il prezzo base non entra nel calcolo: cambiarlo non cambia l'ordine
+    expect(maggioriRibassi(aste.map((a) => ({ ...a, base: 1 })), "Viterbo", "", ADESSO).map((a) => a.id)).toEqual([4, 2, 3, 1]);
+  });
+  it("solo aste con entrambi i valori, offerta minima sotto la stima e termine non scaduto", () => {
+    expect(conRibasso(asta(1, 100000, 80000), ADESSO)).toBe(true);
+    expect(conRibasso(asta(1, null, 80000), ADESSO)).toBe(false);
+    expect(conRibasso(asta(1, 100000, null), ADESSO)).toBe(false);
+    expect(conRibasso(asta(1, 0, 80000), ADESSO)).toBe(false);
+    expect(conRibasso(asta(1, 100000, 100000), ADESSO)).toBe(false);                  // pari alla stima: nessun ribasso
+    expect(conRibasso(asta(1, 100000, 120000), ADESSO)).toBe(false);
+    expect(conRibasso(asta(1, 100000, 80000, { term: "2026-12-21T11:59" }), ADESSO)).toBe(false);   // termine scaduto
+    expect(conRibasso(asta(1, 100000, 80000, { term: null }), ADESSO)).toBe(false);   // termine non noto
+  });
+  it("provincia o comune: il comune restringe, e l'elenco dei comuni viene dalle aste della provincia", () => {
+    const aste = [asta(1, 100000, 80000), asta(2, 100000, 70000, { com: "Viterbo" }), asta(3, 100000, 10000, { prov: "Roma", com: "Roma" }),
+                  asta(4, null, 50000, { com: "Bolsena" })];
+    expect(maggioriRibassi(aste, "Viterbo", "", ADESSO).map((a) => a.id)).toEqual([2, 1]);
+    expect(maggioriRibassi(aste, "Viterbo", "Tarquinia", ADESSO).map((a) => a.id)).toEqual([1]);
+    expect(maggioriRibassi(aste, "Viterbo", "Bolsena", ADESSO)).toEqual([]);          // comune senza aste con questi dati
+    expect(comuniDi(aste, "Viterbo")).toEqual(["Bolsena", "Tarquinia", "Viterbo"]);
+    expect(app).toContain("Nessuna asta con questi dati nella zona scelta. Prova con la provincia o <a href=\"#cerca\">usa la ricerca</a>.");
+  });
+  it("card: valore di stima, offerta minima in evidenza, percentuale e differenza in euro; niente prezzo base", () => {
+    const h = prezziRibasso(asta(1, 120000, 45000));
+    expect(h).toBe('<div class="prezzi prezzi--rib"><span class="base">Valore di stima € 120.000</span>' +
+      '<span class="etq">Offerta minima</span><strong>€ 45.000</strong>' +
+      '<span class="sconto"><b>−62%</b> rispetto alla stima · € 75.000 in meno</span></div>');
+    expect(h).not.toMatch(/base[^"]|999/i);
+    expect(prezziRibasso(asta(1, 100000, 99500))).toContain("<b>meno dell'1%</b>");
+    expect(prezziRibasso(asta(1, 100000, 20100))).toContain("<b>−79%</b>");            // 79,9%: per difetto
+    expect(app).toContain("return card(a, prezziRibasso(a));");
+    expect(prezziRibasso(asta(1, 52000, 2167))).toContain("<strong>€ 2.167</strong>");   // il punto delle migliaia anche sotto i 10.000
+    // nella pagina dell'asta la percentuale è calcolata allo stesso modo (per difetto): mai due numeri diversi per la stessa asta
+    expect(app).toContain("Math.floor((1 - a.off / a.stima) * 100)");
+    expect(app).not.toContain("Math.round((1 - a.off / a.stima) * 100)");
   });
 });
 

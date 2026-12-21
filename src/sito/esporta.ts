@@ -1,6 +1,6 @@
 /**
  * Esporta i dati del sito: dopo la raccolta notturna scrive in `sito/dati/`
- *   - indice.json        tutte le aste immobiliari future ancora in vendita (card, ricerca, occasioni, numeri):
+ *   - indice.json        tutte le aste immobiliari future ancora in vendita (card, ricerca, maggiori ribassi, numeri):
  *                        niente sospese, rinviate, revocate o chiuse dal PVP (ASTA_IN_VENDITA)
  *   - aste/{id}.json     la scheda completa di ogni asta
  *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
@@ -123,7 +123,7 @@ async function main() {
   let astePreparate = 0, asteRinviate = 0;
 
   // Regione in caricamento (sulSito: false): schede e foto si preparano e si caricano un po' alla volta,
-  // ma l'asta entra nell'indice (elenco, ricerca, occasioni) solo quando la regione viene pubblicata.
+  // ma l'asta entra nell'indice (elenco, ricerca, maggiori ribassi) solo quando la regione viene pubblicata.
   const tutte: number[] = [];
   for (const r of righe) {
     const id = Number(r.id_annuncio);

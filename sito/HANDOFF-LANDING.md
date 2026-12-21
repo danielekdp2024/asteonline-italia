@@ -53,7 +53,7 @@ Due "viste" nello stesso file, gestite con l'hash dell'URL:
 |---|---|---|
 | Intestazione | – | logo, menu (Cerca aste, Come funziona, Metodo C.A.S.A., Chi siamo, Domande), icona Chiaro/Scuro, pulsante "Richiedi consulenza". Sotto 820 px: menu a scomparsa con pulsante "Menu". |
 | Ricerca | `#h-hero` | tre schede per intenzione: **Cerco un immobile** (zona, tipologia, "Offerta minima fino a…" + descrizione libera per la ricerca AI con esempi cliccabili), **Ho visto un annuncio** (link o testo dell'annuncio), **Conosco la procedura** (tribunale, numero/anno RGE, lotto, ID PVP). Sotto: tre contatori [N]. |
-| Occasioni della settimana | `#occasioni` | scelta della provincia (datalist con tutte le province italiane), titolo dinamico, tre card d'asta. Riga "Criterio di selezione: [da definire]". |
+| I maggiori ribassi rispetto alla perizia | `#ribassi` | parte vuota; menu di provincia e comune (la scelta non si salva); riquadro «Come le scegliamo» sempre visibile; fino a 12 card ordinate per ribasso tra valore di stima e offerta minima. |
 | Come funziona | `#come` | tre passi. |
 | Metodo C.A.S.A. | `#metodo` | quattro card C / A / S / A (la "Agire" in rosso). |
 | Chi ti segue | `#chi` | tre profili con foto quadrata, ruolo, primo paragrafo visibile, resto in `<details>` "Leggi tutta la bio". |
@@ -111,7 +111,7 @@ La scelta si ricorda in `localStorage` (`aoi-tema`).
 |---|---|---|
 | Intestazione | blu | blu |
 | Ricerca | bianco | navy profondo |
-| Occasioni | blu | blu |
+| Maggiori ribassi | blu | blu |
 | Come funziona | perla | navy profondo |
 | Metodo | blu | blu |
 | Chi ti segue | bianco | navy profondo |
@@ -136,7 +136,7 @@ I file collegati hanno il numero di versione (`styles.css?v=AAAAMMGG`, `app.js?v
 - **Documenti**: si linka il PVP. I PDF salvati su Drive restano interni finché il legale non si esprime sulla ripubblicazione (dati personali dei debitori).
 - **Contatti**: "Richiedi consulenza" (non "Prenota una call") porta a una richiamata. **La prima consulenza è sempre gratuita** (dal 15/11/2026 la parola «consulenza» sostituisce «confronto» in tutto il sito). Tempi: "Ti ricontatteremo nel più breve tempo possibile" (niente ore precise). "Salva la ricerca" e "Segui" sono percorsi separati, solo email.
 - **Budget**: il filtro è sull'**offerta minima**, scritto in chiaro. Il costo complessivo dell'operazione resta nella consulenza.
-- **Occasioni della settimana**: per provincia scelta dal visitatore, tre aste; il criterio di selezione è ancora da definire.
+- **I maggiori ribassi rispetto alla perizia** (dal 21/12/2026, al posto della vecchia sezione per provincia): un solo criterio, il ribasso percentuale tra valore di stima e offerta minima; solo aste con entrambi i valori, offerta minima sotto la stima e termine per le offerte non scaduto; al massimo 12.
 - **Servizio di accompagnamento** (testo FAQ): dalla ricerca e selezione dell'immobile alla compilazione della domanda, supporto in asta, post vendita fino alla consegna delle chiavi.
 - **Casa 30**: questo è il nome corretto, fondata nel 2014.
 - **Bio**: approvate da Fabio Spalvieri e Alfonso Buono. La bio di Daniele è la sua versione del 12/11 (vedi sezione 7).
@@ -173,7 +173,7 @@ Priorità alta:
 
 Da completare:
 5. Copertina vera del libro nella sezione `#libro` (ora è un riquadro segnaposto).
-6. Criterio di selezione delle "Occasioni della settimana".
+6. Criterio della sezione dei ribassi: deciso il 21/12/2026 (ribasso tra valore di stima e offerta minima).
 7. Schermate mancanti, chieste dal collaboratore che ha revisionato il prototipo:
    - **risultati di ricerca** (lista + filtri + ordinamento);
    - **annuncio non riconosciuto** (quando il motore non trova una corrispondenza certa);

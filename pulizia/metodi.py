@@ -178,6 +178,12 @@ def _togli_filigrana(src, dst):
 
 
 def _ocr(im):
+    import objc
+    with objc.autorelease_pool():   # senza, in un giro lungo la memoria di Vision cresce fino all'abort (21/12)
+        return _ocr_dentro(im)
+
+
+def _ocr_dentro(im):
     import Quartz
     import Vision
     from Foundation import NSMakeRange, NSURL

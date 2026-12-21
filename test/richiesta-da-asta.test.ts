@@ -141,3 +141,141 @@ describe("richiesta_crea_asta", () => {
     await db.exec("rollback;");
   });
 });
+
+/**
+ * Stessa asta chiesta di nuovo dalla stessa email entro 30 giorni (Daniele, 21/12/2026): se la Scheda Analisi è già stata
+ * consegnata si rimanda gratis, senza scalare crediti né gratuite; se la prima richiesta è ancora aperta non se ne crea
+ * una seconda.
+ */
+describe("richiesta_crea_asta: stessa asta chiesta di nuovo dalla stessa email", () => {
+  const consegna = (codice: string) => q("update richieste_annuncio set stato = 'pronta', finita_il = now() where codice = $1", [codice]);
+  const crediti = () => q<{ origine: string; schede: number; usate: number }>("select origine, schede, usate from crediti order by id");
+
+  it("Scheda già consegnata: la richiesta nuova la ripete, va in coda e non scala niente", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    const b = await chiedi(ASTA);
+    expect(b).toMatchObject({ ok: true, ripetuta: true, posizione: 1, saldo: 1 });
+    expect(b.codice).not.toBe(a.codice);
+    expect(b.doppione).toBeUndefined();
+    const [prima, dopo] = await righe();
+    expect([dopo.stato, Number(dopo.id_pvp), Number(dopo.ripete), dopo.credito_id]).toEqual(["in_coda", ASTA, Number(prima.id), null]);
+    expect(prima.ripete).toBeNull();
+    expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 1 }]);
+  });
+  it("vale anche con le gratuite finite e senza schede acquistate: non chiede il pagamento", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    await consegna((await chiedi(ASTA_2)).codice);
+    expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 2 }]);
+    const b = await chiedi(ASTA);
+    expect(b).toMatchObject({ ok: true, ripetuta: true, saldo: 0 });
+    expect(b.serve_pagamento).toBeUndefined();
+    expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 2 }]);
+  });
+  it("vale anche per una scheda pagata: il pacchetto non si tocca", async () => {
+    await q("insert into crediti (email, origine, schede, usate) values ('a@esempio.it', 'gratuite', 2, 2)");
+    await q("insert into crediti (email, origine, schede, usate, scade_il) values ('a@esempio.it', 'pacchetto', 3, 0, now() + interval '12 months')");
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    expect((await chiedi(ASTA)).ripetuta).toBe(true);
+    expect((await crediti()).map((c) => c.usate)).toEqual([2, 1]);
+  });
+  it("se la richiesta ripetuta si chiude in errore non c'è nessun credito da restituire", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    const b = await chiedi(ASTA);
+    await q("update richieste_annuncio set stato = 'errore' where codice = $1", [b.codice]);
+    expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 1 }]);
+  });
+  it("il servizio riceve dalla coda la richiesta con ripete", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    await chiedi(ASTA);
+    const [presa] = await q("select * from coda_prendi('mini')");
+    expect([Number(presa.id_pvp), Number(presa.ripete)]).toEqual([ASTA, Number((await righe())[0].id)]);
+  });
+  it("prima richiesta ancora in lavorazione: non se ne crea una seconda, anche dopo ore", async () => {
+    const a = await chiedi(ASTA);
+    await q("update richieste_annuncio set stato = 'in_ricerca_perizia', creata_il = now() - interval '5 hours' where codice = $1", [a.codice]);
+    expect(await chiedi(ASTA)).toMatchObject({ ok: true, codice: a.codice, doppione: true });
+    expect((await righe()).length).toBe(1);
+  });
+  it("prima richiesta in attesa del pagamento da giorni: resta quella, serve ancora il pagamento", async () => {
+    await q("insert into crediti (email, origine, schede, usate) values ('a@esempio.it', 'gratuite', 2, 2)");
+    const a = await chiedi(ASTA);
+    await q("update richieste_annuncio set creata_il = now() - interval '10 days' where codice = $1", [a.codice]);
+    expect(await chiedi(ASTA)).toEqual({ ok: true, codice: a.codice, serve_pagamento: true, doppione: true });
+    expect((await righe()).length).toBe(1);
+  });
+  it("richiesta ripetuta ancora in lavorazione: una terza richiesta non ne crea un'altra", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    const b = await chiedi(ASTA);
+    expect(await chiedi(ASTA)).toMatchObject({ ok: true, codice: b.codice, doppione: true });
+    expect((await righe()).length).toBe(2);
+  });
+  it("dopo 30 giorni è una richiesta nuova: scala una scheda", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    await q("update richieste_annuncio set creata_il = now() - interval '31 days' where codice = $1", [a.codice]);
+    const b = await chiedi(ASTA);
+    expect(b.ripetuta).toBeUndefined();
+    expect(b).toMatchObject({ ok: true, saldo: 0 });
+    const [, dopo] = await righe();
+    expect([dopo.ripete, dopo.credito_id === null]).toEqual([null, false]);
+  });
+  it("a 29 giorni vale ancora", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    await q("update richieste_annuncio set creata_il = now() - interval '29 days' where codice = $1", [a.codice]);
+    expect((await chiedi(ASTA)).ripetuta).toBe(true);
+  });
+  it("prima richiesta chiusa senza Scheda (errore o non trovata): la nuova è una richiesta normale", async () => {
+    for (const stato of ["errore", "non_trovata"]) {
+      await db.exec("delete from richieste_annuncio; delete from crediti;");
+      const a = await chiedi(ASTA);
+      await q("update richieste_annuncio set stato = $2 where codice = $1", [a.codice, stato]);
+      const b = await chiedi(ASTA);
+      expect([b.ripetuta, b.doppione, b.saldo]).toEqual([undefined, undefined, 1]);
+      expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 1 }]);
+    }
+  });
+  it("un'altra email o un'altra asta non c'entrano: richiesta normale", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    expect((await chiedi(ASTA, "b@esempio.it")).ripetuta).toBeUndefined();
+    expect((await chiedi(ASTA_2)).ripetuta).toBeUndefined();
+    expect((await crediti()).map((c) => c.usate).sort()).toEqual([1, 2]);
+  });
+  it("al massimo 3 rinvii in 24 ore: al quarto si risponde con l'ultima consegnata, senza un'altra richiesta", async () => {
+    let ultima = await chiedi(ASTA);
+    await consegna(ultima.codice);
+    for (let i = 0; i < 3; i++) {
+      // l'ora di creazione si sposta indietro per non toccare il limite di 5 richieste all'ora per IP
+      await q("update richieste_annuncio set creata_il = creata_il - interval '2 hours'");
+      ultima = await chiedi(ASTA);
+      expect(ultima.ripetuta).toBe(true);
+      await consegna(ultima.codice);
+    }
+    await q("update richieste_annuncio set creata_il = creata_il - interval '2 hours'");
+    expect(await chiedi(ASTA)).toMatchObject({ ok: true, codice: ultima.codice, doppione: true });
+    expect((await righe()).length).toBe(4);
+    expect(await crediti()).toEqual([{ origine: "gratuite", schede: 2, usate: 1 }]);
+  });
+  it("un'asta non più in vendita non si rimanda: stesso rifiuto di sempre", async () => {
+    const a = await chiedi(ASTA_2);
+    await consegna(a.codice);
+    await q("update aste set stato = 'sospesa' where id_annuncio = $1", [ASTA_2]);
+    expect(await chiedi(ASTA_2)).toEqual({ ok: false, errore: "asta_non_disponibile" });
+    await q("update aste set stato = 'in_corso' where id_annuncio = $1", [ASTA_2]);
+  });
+  it("la pulizia dei 12 mesi cancella la richiesta ripetuta senza errori", async () => {
+    const a = await chiedi(ASTA);
+    await consegna(a.codice);
+    await chiedi(ASTA);
+    await q("delete from richieste_annuncio where codice = $1", [a.codice]);
+    const [rimasta] = await righe();
+    expect(rimasta.ripete).toBeNull();
+  });
+});

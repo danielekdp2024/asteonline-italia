@@ -10,25 +10,32 @@
  *   npm run sito:esporta -- --senza-foto → solo i dati
  *   npm run sito:esporta -- --pubblica   → e poi carica su Aruba (FTP_HOST, FTP_UTENTE, FTP_PASSWORD, FTP_CARTELLA)
  *   npm run sito:esporta -- --pubblica --solo-dati → carica solo dati/ (i file del sito sul server restano come sono)
- *   FOTO_PER_NOTTE=500 → foto nuove di al massimo 500 aste per giro, prima quelle con la vendita più vicina (12/12)
+ *   FOTO_PER_NOTTE=500 → foto nuove di al massimo 500 aste per giro, prima quelle con la vendita più vicina (12/12);
+ *                        vuota o non valida vale 500 (per togliere il limite: senza-limite)
+ *   FOTO_VERIFICA_PER_NOTTE=1500 → aste già online di cui contare le foto sul server a ogni giro (0 = nessuna)
+ *   SITO_CALO_MASSIMO=20 → con --pubblica il giro si ferma se le aste esportate sono oltre il 20% in meno di quelle online
  *
  * Nell'indice e nella scheda «foto» è il numero di foto ONLINE: 0 finché le foto dell'asta non sono sul sito,
- * così la pagina non mostra immagini né link verso file che non esistono.
+ * così la pagina non mostra immagini né link verso file che non esistono. Le foto si numerano in fila (1, 2, 3…)
+ * contando solo quelle riuscite, e si dichiarano solo quelle che esistono davvero (14/12).
+ *
+ * Con --pubblica il giro si FERMA senza toccare il server (e avvisa con avviso-sito.md) se il manifest sul server non
+ * si legge o se l'esportazione è vuota o molto più piccola del sito.
  *
  * Con --pubblica le foto già presenti sul sito non si rigenerano (elenco in dati/manifest.json sul server):
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
  */
 import "dotenv/config";
-import { existsSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import sharp from "sharp";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
-import { Pubblicazione } from "./pubblica.js";
+import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
+import { fotoLocali, preparaFoto } from "./foto.js";
+import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
@@ -86,6 +93,7 @@ interface Riga {
   descrizione_ai: string | null;
   perizia_esterna: boolean | null;
   ha_perizia: boolean;
+  foto_esterne: boolean;
   foto: string[] | null; // drive_file_id in ordine
 }
 
@@ -94,7 +102,7 @@ const num = (x: string | null) => (x == null ? null : Number(x));
 async function main() {
   const senzaFoto = process.argv.includes("--senza-foto");
   const pub = process.argv.includes("--pubblica") ? await Pubblicazione.apri() : null;
-  const fotoOnline = new Set(pub?.manifest.foto ?? []);
+  let fotoOnline = new Set(pub?.manifest.foto ?? []);
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
   const righe = await conn.q<Riga>(
     `select a.id_annuncio, a.categoria, a.tipologie_pvp, a.comune, a.sigla_provincia, a.provincia, a.regione,
@@ -110,12 +118,18 @@ async function main() {
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
+            -- perizie di QUALUNQUE portale (Daniele 19/12 22:30: PVP, Fallco, Aste Giudiziarie, astalegale… si usano tutte)
             (select bool_or(l.fonte <> 'pvp') from allegati l where l.id_allegato = any(c.perizie)) perizia_esterna,
             exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
+            -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
+            -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
-              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) foto
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
+            -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
+            exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
      from aste a
+     -- analisi della perizia da qualunque portale (Daniele 19/12 22:30)
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
      where ${ASTA_IN_VENDITA} and a.dettaglio_completo
        and a.categoria not in ('beni_mobili', 'crediti_societa')
@@ -127,11 +141,28 @@ async function main() {
   );
   const oggi = new Date();
 
+  // Aste «online» caricate prima del 14/12: si contano sul server le foto che ci sono davvero, un po' a ogni giro
+  // (prima le vendite più vicine). Chi non ha nemmeno la prima foto torna tra quelle da preparare.
+  if (pub) {
+    const daVerificare = righe.map((r) => Number(r.id_annuncio)).filter((id) => fotoOnline.has(id) && pub.manifest.fotoN?.[id] == null);
+    if (daVerificare.length) {
+      const v = await pub.verificaFoto(daVerificare, limiteVerifica(process.env.FOTO_VERIFICA_PER_NOTTE));
+      console.log(
+        `🔎 Foto online contate sul server: ${v.verificate} aste (${v.vuote} senza foto: si preparano di nuovo), ` +
+          `${daVerificare.length - v.verificate} restano per i prossimi giri`,
+      );
+      fotoOnline = new Set(pub.manifest.foto);
+    }
+  }
+  const fotoContate = pub?.manifest.fotoN ?? {};
+
   await mkdir(join(USCITA, "aste"), { recursive: true });
   const indice = [];
   const archivio = senzaFoto ? null : new ArchivioDrive();
   let fotoNuove = 0;
   const limite = limiteFoto(process.env.FOTO_PER_NOTTE);
+  if (archivio && !limiteFotoValido(process.env.FOTO_PER_NOTTE))
+    console.warn(`⚠️  FOTO_PER_NOTTE vuota o non valida («${process.env.FOTO_PER_NOTTE ?? ""}»): uso ${limite}`);
   let astePreparate = 0, asteRinviate = 0;
 
   // Regione in caricamento (sulSito: false): schede e foto si preparano e si caricano un po' alla volta,
@@ -141,16 +172,22 @@ async function main() {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
-    const online = fotoOnline.has(id);
+    // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
+    // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
+    const online = fotoOnline.has(id) && !r.foto_esterne;
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
+    const dirFoto = join(USCITA, "foto", String(id));
+    let preparate: number | null = null; // foto pronte in locale per il caricamento
     if (archivio && foto.length && !online) {
       if (astePreparate < limite) {
         astePreparate++;
-        fotoNuove += await preparaFoto(archivio, id, foto);
+        const f = await preparaFoto((x) => archivio.leggi(x), dirFoto, foto, (t) => console.warn(`   ⚠️  asta ${id}, ${t}`));
+        fotoNuove += f.nuove;
+        preparate = f.totale;
       } else asteRinviate++;
     }
-    const pronte = existsSync(join(USCITA, "foto", String(id), "1.webp"));
-    const nFoto = fotoDichiarate(foto.length, { online, pronte, manifestNoto: !!pub });
+    if (preparate == null && !online) preparate = fotoLocali(dirFoto);
+    const nFoto = fotoDichiarate(foto.length, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
     const occ = occupazione(r.stato_occupazione);
     const rge = r.procedura ? `${r.procedura}${r.anno_procedura ? "/" + r.anno_procedura : ""}` : null;
     const comune = r.comune ?? null;
@@ -206,7 +243,9 @@ async function main() {
       pianiEd: r.piani_edificio,
       descrAi: senzaNomi(r.descrizione_ai),
       perizia: r.esito === "ok" ? (r.perizia_letta_il ? isoData(r.perizia_letta_il) : null) : null,
-      perEst: r.esito === "ok" && !!r.perizia_esterna, // perizia presa da un sito di pubblicità (non dal PVP)
+      // perizia presa da un sito di pubblicità: come prima del 19/12, così la frase della scheda resta vera; le citazioni
+      // di provenienza si tolgono con la PR dedicata (Daniele 19/12 22:30, punto 2)
+      perEst: r.esito === "ok" && !!r.perizia_esterna,
       noPer: !r.ha_perizia, // nessuna perizia pubblicata (né sul PVP né sui siti che usiamo)
       pvp: r.link_pvp,
       geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
@@ -234,34 +273,37 @@ async function main() {
       `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove} (aste ${astePreparate}${asteRinviate ? `, ${asteRinviate} rinviate al prossimo giro per il limite di ${limite}` : ""})` : ""}`,
   );
   await conn.chiudi();
-  if (pub) await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));
-}
-
-/** Foto ridotte in webp: solo quelle che mancano (le foto di un annuncio non cambiano). */
-async function preparaFoto(archivio: ArchivioDrive, id: number, fileIds: string[]): Promise<number> {
-  const dir = join(USCITA, "foto", String(id));
-  let nuove = 0;
-  for (let n = 0; n < fileIds.length; n++) {
-    const grande = join(dir, `${n + 1}.webp`);
-    if (existsSync(grande)) continue;
-    try {
-      const originale = await archivio.leggi(fileIds[n]);
-      await mkdir(dir, { recursive: true });
-      const img = sharp(originale, { failOn: "none" }).rotate();
-      await img.clone().resize({ width: 1200, withoutEnlargement: true }).webp({ quality: 72 }).toFile(grande);
-      if (n === 0) await img.clone().resize({ width: 480, height: 320, fit: "cover" }).webp({ quality: 68 }).toFile(join(dir, "1-p.webp"));
-      nuove++;
-    } catch (err) {
-      console.warn(`   ⚠️  foto ${n + 1} dell'asta ${id}: ${err instanceof Error ? err.message : err}`);
-    }
+  if (pub) {
+    // Esportazione vuota o molto più piccola del sito: non si pubblica (cancellerebbe schede e foto dal server).
+    const prima = Object.keys(pub.manifest.file).filter((k) => k.startsWith("dati/aste/")).length;
+    const limiteCalo = caloMassimo(process.env.SITO_CALO_MASSIMO);
+    const motivo = indice.length === 0 ? "L'indice è vuoto: nessuna asta da pubblicare." : esportazioneSospetta(prima, tutte.length, limiteCalo);
+    if (motivo)
+      throw new GiroBloccato(
+        TITOLO_CALO,
+        `${motivo}\n\nIl giro si è fermato prima di caricare o cancellare qualcosa: il sito è rimasto com'è.\n` +
+          "Di solito vuol dire che la raccolta o il database hanno un problema: controlla l'ultima raccolta.\n" +
+          "Se invece il calo è vero, imposta per un giro la variabile del repository SITO_CALO_MASSIMO a 100, " +
+          "lancia «Aggiorna sito (solo dati)» e poi toglila.",
+      );
+    await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));
   }
-  return nuove;
 }
 
 const maiuscola = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isoData = (d: Date) => d.toISOString().slice(0, 10);
 
 main().catch((err) => {
-  console.error(err);
+  if (err instanceof GiroBloccato) {
+    // sito non toccato. avviso-sito.md (prima riga = titolo) diventa una segnalazione via email: vedi raccolta.yml
+    const quando = new Date().toLocaleString("it-IT", { timeZone: "Europe/Rome" });
+    console.error(`⛔ ${err.titolo}\n${err.message}`);
+    try {
+      writeFileSync("avviso-sito.md", `${err.titolo}\n\nGiro del ${quando}.\n\n${err.message}\n`);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `⛔ **${err.titolo}**\n\n${err.message}\n`);
+    } catch {
+      // l'avviso su file è un di più: il giro esce comunque con errore
+    }
+  } else console.error(err);
   process.exit(1);
 });

@@ -14,6 +14,11 @@ return [
   'anon_key' => 'eyJ…',
   // sale per l'impronta dell'IP salvata nel database (una stringa a caso, mai cambiarla dopo)
   'sale_ip' => 'cambia-questa-stringa',
+  // firma del sito (facoltativa, migrazione 0022): un segreto lungo e a caso (es. `openssl rand -hex 32`) che analizza.php,
+  // iscrizione.php e pagamento.php mandano al database a ogni chiamata. Finché nel database non c'è la sua impronta
+  // (tabella sito_segreti) non ha effetto; dopo, il database rifiuta le chiamate che non la portano.
+  // Istruzioni in fondo a supabase/migrations/0022_limiti_nel_database.sql. Non va mai nel repo.
+  // 'firma_db' => 'segreto-lungo-e-a-caso',
   // pagamento.php: link fisso del portale clienti di Stripe («Gestisci o disdici l'abbonamento»), lo stesso delle mail.
   // È quello stampato da `python -m servizio.pagamenti --portale` sul Mac mini. In prova inizia con
   // https://billing.stripe.com/p/login/test_… ; alla messa in linea va sostituito con quello della modalità reale.

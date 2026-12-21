@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Avvio di riserva della raccolta: 05:00 primo avvio, 08:00 secondo tentativo (solo se la raccolta di oggi non è riuscita).
+     launchd non passa argomenti diversi per orario: lo script decide da sé, dopo le 07:00 è il secondo tentativo. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/utente</string>
+		<key>PATH</key>
+		<string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>it.asteonline.raccolta-riserva</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>/Users/utente/Library/Application Support/AsteServizio/raccolta-riserva.sh</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/utente/Library/Logs/asteonline-raccolta-riserva.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/utente/Library/Logs/asteonline-raccolta-riserva.log</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>5</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>8</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+	</array>
+</dict>
+</plist>

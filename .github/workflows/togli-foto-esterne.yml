@@ -1,0 +1,44 @@
+# Via da Aruba le foto prese da siti diversi dal PVP (Daniele, 19/12/2026): copie già nell'archivio interno.
+# Senza «togli» solo conteggi (sola lettura). Stesso gruppo della raccolta: non gira mai insieme a un giro.
+name: Togli foto esterne da Aruba
+on:
+  workflow_dispatch:
+    inputs:
+      togli:
+        description: "Cancella davvero le foto e aggiorna il manifest (il vecchio resta in dati/manifest-prima-di-togliere-foto-esterne.json)"
+        type: boolean
+        default: false
+      elenco:
+        description: "File con gli id delle aste"
+        default: "elenchi/2026-12-19_aste-foto-fallco-su-aruba.txt"
+concurrency:
+  group: raccolta-pvp
+  cancel-in-progress: false
+jobs:
+  togli:
+    # FTP nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh produzione ftp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Foto esterne
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: npx tsx src/sito/togli-foto-esterne.ts --elenco "${{ github.event.inputs.elenco }}" ${{ github.event.inputs.togli == 'true' && '--togli' || '' }}

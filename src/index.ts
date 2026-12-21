@@ -18,7 +18,7 @@ import "dotenv/config";
 import { GIORNI_TRA_CONTROLLI, leggiAvanzamento, TIPI_LOTTO } from "../config/zone.js";
 import { connettiPglite, connettiPostgres, Repo } from "./db/repo.js";
 import { anagraficaDaFiltri, Geografia } from "./normalizza/geografia.js";
-import { ErroreFatale, getJson, statistiche } from "./pvp/client.js";
+import { ErroreFatale, getJson, primoContatto, statistiche } from "./pvp/client.js";
 import { Endpoint } from "./pvp/discovery.js";
 import { ErroreSchema } from "./pvp/schemi.js";
 import { ArchivioDrive, ArchivioLocale, type Archivio } from "./storage/archivio.js";
@@ -143,7 +143,8 @@ async function main() {
 
     // anagrafica geografica (comuni, province, regioni) dal PVP — non serve per la sola lettura delle perizie
     if (!SOLO_PERIZIE) {
-      const filtri = await ctx.ep.usa((e) => getJson(`${e.backoffice}/filtriRicercaVendite`));
+      // è il primo contatto con il PVP: se non risponde si insiste qualche minuto prima di perdere la raccolta del giorno
+      const filtri = await primoContatto(() => ctx.ep.usa((e) => getJson(`${e.backoffice}/filtriRicercaVendite`)));
       const anag = anagraficaDaFiltri(filtri);
       ctx.geo = new Geografia(anag);
       if (!(await repo.anagraficaPresente())) {
@@ -224,7 +225,10 @@ async function main() {
     // 3. perizie e foto che mancano sul PVP, dai siti di pubblicità (Fallco Aste)
     if (!LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"))) {
       // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
-      await perizieDaFonti(ctx, { limite: Number(valore("--fonti") ?? process.env.FONTI_MAX ?? 150) });
+      // FONTI_MAX=0 (variabile del repository) spegne la fase: dal 17/12 non si usano Fallco né altri portali
+      const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 150));
+      if (limiteFonti > 0) await perizieDaFonti(ctx, { limite: limiteFonti });
+      else console.log("\n🔎 Siti di pubblicità (Fallco Aste): fase spenta (FONTI_MAX=0)");
     }
 
     // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.

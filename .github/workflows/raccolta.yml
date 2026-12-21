@@ -24,18 +24,25 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write   # il ciclo regione per regione salva config/regioni.json
+  contents: read    # il giro non scrive nel repository (prima salvava config/regioni.json su main)
   issues: write     # segnalazioni (arrivano via email)
   actions: write    # ripartenza subito dopo, finché c'è arretrato
 
 jobs:
   raccolta:
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
     runs-on: ubuntu-latest
     timeout-minutes: 350
     outputs:
       ripartire: ${{ steps.avanza.outputs.ripartire }}
     steps:
       - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+        run: bash scripts/controllo-ambiente.sh produzione database
 
       - uses: actions/setup-node@v4
         with:
@@ -46,6 +53,8 @@ jobs:
         run: npm ci   # include i pacchetti opzionali: servono a sharp (foto) su Linux
 
       - name: Raccolta
+        id: raccolta
+        shell: bash   # con pipefail: se la raccolta fallisce, il passo fallisce anche con il tee
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -54,8 +63,37 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DRIVE_CARTELLA: AsteOnline Italia
           MINUTI_MAX: "330"
+          FONTI_MAX: ${{ vars.FONTI_MAX }}   # 0 = niente Fallco Aste né altri portali
           OPZIONI: ${{ github.event.inputs.opzioni }}
-        run: npm run raccolta -- ${{ (github.event_name == 'schedule' || github.event.inputs.notturna == 'true') && '--notturna' || '' }} $OPZIONI
+        run: npm run raccolta -- ${{ (github.event_name == 'schedule' || github.event.inputs.notturna == 'true') && '--notturna' || '' }} $OPZIONI 2>&1 | tee raccolta.log
+
+      # Raccolta non riuscita (16/12: PVP non raggiungibile alle 05:00, nessuno se n'era accorto): segnalazione GitHub,
+      # che arriva via email. Una sola aperta per titolo: i fallimenti successivi si aggiungono come commento.
+      # Nel testo solo l'indirizzo del PVP e i conteggi (righe «Richiesta fallita» e «Fine esecuzione»), mai altro del registro:
+      # la segnalazione è pubblica e qui il mascheramento dei segreti di GitHub non vale.
+      - name: Avviso se la raccolta non è riuscita
+        if: failure() && steps.raccolta.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITOLO: "Raccolta aste non riuscita"
+        run: |
+          {
+            printf '@%s\n\n' "${{ github.repository_owner }}"
+            echo "Raccolta del $(TZ=Europe/Rome date '+%d/%m alle %H:%M') non riuscita: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '```'
+            grep -E "Richiesta fallita|Fine esecuzione" raccolta.log | sed -E 's#://[^/ ]*@#://#g' | tail -n 10 || true
+            echo '```'
+            echo
+            echo "Il sito non è stato aggiornato e resta com'era. Il Mac mini riprova da solo alle 08:00 (scripts/mac/raccolta-riserva.sh)."
+            echo "Se anche quella non riesce: controllare il PVP e rilanciare a mano «Raccolta aste PVP» con «notturna»."
+          } > corpo.md
+          numero=$(gh issue list --state open --search "\"$TITOLO\" in:title" --json number,title --jq "[.[] | select(.title == \"$TITOLO\")][0].number // empty")
+          if [ -z "$numero" ]; then
+            gh issue create --title "$TITOLO" --body-file corpo.md
+          else
+            gh issue comment "$numero" --body-file corpo.md
+          fi
 
       # Ciclo regione per regione: se la regione in caricamento è completa la pubblica e passa alla
       # successiva (config/regioni.json); prepara gli avvisi; dice se ripartire subito.
@@ -67,15 +105,9 @@ jobs:
           DB_LIMITE_MB: ${{ vars.DB_LIMITE_MB }}
         run: npm run avanza
 
-      - name: Salva l'avanzamento nel repository
-        if: steps.avanza.outputs.cambiato == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add config/regioni.json
-          git commit -m "Avanzamento regioni: $(node -e 'const a=require("./config/regioni.json"); console.log("pubblicate " + a.pubblicate.join(", ") + (a.inCaricamento ? " | in caricamento " + a.inCaricamento : ""))')"
-          git pull --rebase origin main
-          git push origin HEAD:main
+      # Il giro non scrive più su main (17/12/2026: main accetta solo PR). Se config/regioni.json cambia, «npm run avanza»
+      # prepara avviso-avanzamento.md con il contenuto nuovo: arriva come segnalazione e si salva con una PR.
+      # La pianificazione resta attiva grazie allo script di riserva del Mac mini (scripts/mac/raccolta-riserva.sh).
 
       # Avvisi: ogni file avviso-*.md (prima riga = titolo) diventa una segnalazione GitHub, che arriva via email.
       # Una sola segnalazione aperta per titolo: le esecuzioni successive non ne aprono altre.
@@ -102,6 +134,8 @@ jobs:
   sito:
     needs: raccolta
     if: success()
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -110,6 +144,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh produzione database ftp
 
       - uses: actions/setup-node@v4
         with:
@@ -132,8 +175,28 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
           FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
+          # facoltative: aste già online di cui contare le foto a ogni giro (predefinito 1500) e calo massimo
+          # tollerato tra sito ed esportazione, in percento (predefinito 20; 100 = nessun controllo sul calo)
+          FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
+          SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
         # SITO_SENZA_FOTO=true (variabile del repository): niente foto finché non sono ricopiate in dati/foto (Daniele, 12/12)
         run: npm run sito:esporta -- --pubblica ${{ vars.SITO_SENZA_FOTO == 'true' && '--senza-foto' || '' }}
+
+      # Giro fermato per sicurezza (manifest illeggibile, esportazione vuota o molto più piccola del sito):
+      # avviso-sito.md (prima riga = titolo) diventa una segnalazione GitHub, che arriva via email. Una sola aperta per titolo.
+      - name: Avviso via email
+        if: always() && (hashFiles('avviso-sito.md') != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titolo=$(head -n 1 avviso-sito.md)
+          aperte=$(gh issue list --state open --search "\"$titolo\" in:title" --json title --jq "[.[] | select(.title == \"$titolo\")] | length")
+          if [ "$aperte" = "0" ]; then
+            { printf '@%s\n\n' "${{ github.repository_owner }}"; tail -n +2 avviso-sito.md; } > corpo.md
+            gh issue create --title "$titolo" --body-file corpo.md
+          else
+            echo "Segnalazione già aperta: $titolo"
+          fi
 
   # Finché c'è arretrato (o è appena iniziata una regione nuova) parte subito un'altra raccolta.
   # Solo con il repository pubblico: per quelli privati GitHub concede pochi minuti al mese.

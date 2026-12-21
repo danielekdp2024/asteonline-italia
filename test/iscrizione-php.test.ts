@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const HA_PHP = spawnSync("php", ["-v"]).status === 0;
 let php: ChildProcess, finto: Server, porta = 0;
 const chiamate: any[] = [];
-let risposta: object = { ok: true, nuovo: true };
+let risposta: object = { ok: true };
 
 async function invia(campi: Record<string, string>) {
   const corpo = new URLSearchParams({ lista: "ebook", nome: "Mario", email: "mario@esempio.it", consenso: "1", secondi: "9", sito_web: "", ...campi });
@@ -25,7 +25,7 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     finto = createServer((req, res) => {
       let b = "";
       req.on("data", (c) => (b += c));
-      req.on("end", () => { chiamate.push({ url: req.url, chiave: req.headers.apikey, corpo: JSON.parse(b) }); res.setHeader("content-type", "application/json"); res.end(JSON.stringify(risposta)); });
+      req.on("end", () => { chiamate.push({ url: req.url, chiave: req.headers.apikey, firma: req.headers["x-aoi-firma"], corpo: JSON.parse(b) }); res.setHeader("content-type", "application/json"); res.end(JSON.stringify(risposta)); });
     });
     await new Promise<void>((ok) => finto.listen(0, "127.0.0.1", () => ok()));
     const d = mkdtempSync(join(tmpdir(), "isc-"));
@@ -87,10 +87,28 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
     expect(chiamate.length).toBe(0);
   });
 
+  it("senza 'firma_db' nelle impostazioni non parte nessuna intestazione di firma (0022)", async () => {
+    chiamate.length = 0;
+    await invia({ email: "senzafirma@esempio.it" });
+    expect(chiamate.length).toBe(1);
+    expect(chiamate[0].firma).toBeUndefined();
+  });
+
+  it("i nuovi errori del database (0022) hanno un messaggio chiaro e non parlano di dettagli tecnici", async () => {
+    risposta = { ok: false, errore: "limite_giornaliero" };
+    const a = await invia({ email: "c@esempio.it" });
+    risposta = { ok: false, errore: "non_autorizzato" };
+    const b = await invia({ email: "d@esempio.it" });
+    risposta = { ok: true };
+    expect([a.http, b.http]).toEqual([503, 503]);
+    expect(a.j.errore).toMatch(/troppe richieste/i);
+    expect(b.j.errore).toMatch(/non è disponibile/);
+  });
+
   it("errore del database tradotto in un messaggio chiaro", async () => {
     risposta = { ok: false, errore: "troppe_richieste" };
     const r = await invia({ email: "b@esempio.it" });
-    risposta = { ok: true, nuovo: true };
+    risposta = { ok: true };
     expect(r.http).toBe(429);
     expect(r.j.errore).toMatch(/riprova tra un'ora/);
   });
@@ -114,7 +132,7 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
       chiamate.length = 0;
       risposta = { ok: true };
       const r = await fetch(url(), { method: "POST", body: new URLSearchParams({ t: T }) });
-      risposta = { ok: true, nuovo: true };
+      risposta = { ok: true };
       expect(r.status).toBe(200);
       expect(await r.text()).toContain("sei stato cancellato");
       expect(chiamate.map((c) => [c.url, c.corpo])).toEqual([["/rest/v1/rpc/contatto_disiscrivi", { p_token: T }]]);
@@ -124,7 +142,7 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
       chiamate.length = 0;
       risposta = { ok: true };
       const r = await fetch(url(`?t=${T}`), { method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) });
-      risposta = { ok: true, nuovo: true };
+      risposta = { ok: true };
       expect([r.status, await r.text()]).toEqual([200, "ok"]);
       expect(chiamate.length).toBe(1);
     });
@@ -139,7 +157,7 @@ describe.skipIf(!HA_PHP)("iscrizione.php", () => {
       expect(chiamate.length).toBe(0);
       risposta = { ok: false };
       const r2 = await fetch(url(), { method: "POST", body: new URLSearchParams({ t: T }) });
-      risposta = { ok: true, nuovo: true };
+      risposta = { ok: true };
       expect(await r2.text()).toContain("Il link non è valido");
     });
   });

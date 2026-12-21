@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { righeDaDettaglio, rigaStorico } from "../normalizza/asta.js";
-import { ErroreNonTrovato, ErroreRichiestaFallita } from "../pvp/client.js";
+import { ErroreFatale, ErroreNonTrovato, ErroreRichiestaFallita } from "../pvp/client.js";
 import { scaricaAllegato, scaricaDettaglio, scaricaStorico } from "../pvp/dettaglio.js";
 import type { ElementoRicerca } from "../pvp/schemi.js";
 import { eImmagine } from "../storage/archivio.js";
@@ -62,6 +62,16 @@ export async function elaboraAsta(
   return r.nuova ? "nuova" : "aggiornata";
 }
 
+/** Il PVP risponde? Si chiede la scheda dell'asta: qualunque risposta (anche «non esiste più») vuol dire sì. */
+async function pvpRisponde(ctx: Contesto, idAnnuncio: number): Promise<boolean> {
+  try {
+    await scaricaDettaglio(ctx.ep, idAnnuncio);
+    return true;
+  } catch (err) {
+    return !(err instanceof ErroreRichiestaFallita || err instanceof ErroreFatale);
+  }
+}
+
 /** Giri in cui un file che dà errore viene riprovato prima di essere abbandonato. */
 const MAX_TENTATIVI_FILE = 3;
 
@@ -78,11 +88,18 @@ export async function archiviaAllegati(ctx: Contesto, idAnnuncio: number) {
         await ctx.repo.segnaAllegato(Number(a.id_allegato), "non-disponibile", "", "");
         continue;
       }
-      if (err instanceof ErroreRichiestaFallita) {
-        // un file che non si scarica non ferma la raccolta: lo conto e lo riprovo ai giri successivi, poi lo abbandono
+      if (err instanceof ErroreRichiestaFallita || err instanceof ErroreFatale) {
+        // È rotto il file o è giù il PVP? Lo dice una richiesta che deve funzionare: la scheda della stessa asta.
+        // Se risponde, il PVP c'è (e il conteggio delle richieste fallite di fila riparte da zero): il file si conta,
+        // si salta e la raccolta continua. Prima tre file rotti di fila bastavano a fermare tutta la notte (13/12),
+        // e il terzo non veniva nemmeno contato, così il blocco si ripeteva a ogni avvio.
+        if (!(await pvpRisponde(ctx, idAnnuncio))) {
+          throw new ErroreFatale(`Il PVP non risponde (allegato ${a.id_allegato} dell'asta ${idAnnuncio} e scheda dell'asta), interrompo.`);
+        }
+        const motivo = err instanceof ErroreRichiestaFallita ? err.motivo : (err as Error).message;
         const r = await ctx.repo.registraErroreAllegato(Number(a.id_allegato), MAX_TENTATIVI_FILE);
         console.warn(
-          `   ⚠️ allegato ${a.id_allegato} dell'asta ${idAnnuncio} non scaricabile (${err.motivo}): tentativo ${r.tentativi}/${MAX_TENTATIVI_FILE}` +
+          `   ⚠️ allegato ${a.id_allegato} dell'asta ${idAnnuncio} non scaricabile (${motivo}): tentativo ${r.tentativi}/${MAX_TENTATIVI_FILE}` +
             (r.abbandonato ? ", abbandonato (non-disponibile)" : ", lo riprovo al prossimo giro"),
         );
         continue;

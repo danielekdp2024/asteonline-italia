@@ -310,6 +310,42 @@ export class Repo {
     return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
   }
 
+  /**
+   * Aste future senza foto che il PVP pubblicizza anche su una scheda di `host` (es. www.astegiudiziarie.it).
+   * Una visita per asta; se non si è trovato nulla (o c'è stato un errore) si riprova dopo 7 giorni.
+   * Prima le aste con la vendita più vicina.
+   */
+  async asteSenzaFotoDaSito(sito: string, host: string, limite: number) {
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null }>(
+      `select id_annuncio, url, sigla_provincia from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = $1
+         where a.dettaglio_completo and a.stato <> 'rimossa'
+           and a.categoria not in ('beni_mobili', 'crediti_societa')
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+           and s->>'urlInserizione' ilike 'https://' || $2 || '/%'
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null)
+           and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '7 days'))
+         order by a.id_annuncio, e.n
+       ) x
+       order by data_ora_vendita
+       limit $3`,
+      [sito, host, limite],
+    );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /** Il sito ha risposto con un blocco (403/429/verifica): resta spento finché Daniele non toglie la riga 'blocco'. */
+  async sitoBloccato(sito: string): Promise<{ id_annuncio: string; controllato_il: Date } | undefined> {
+    const r = await this.q<{ id_annuncio: string; controllato_il: Date }>(
+      `select id_annuncio, controllato_il from fonti_esterne where sito = $1 and esito = 'blocco' order by controllato_il desc limit 1`,
+      [sito],
+    );
+    return r[0];
+  }
+
   /** Allegato preso da un sito esterno (id negativo), già caricato su Drive. */
   async salvaAllegatoEsterno(a: { id_allegato: number; id_annuncio: number; tipo: string; nome_file: string; url: string; fonte: string; drive_file_id: string; drive_link: string; sha256: string; dimensione: number }) {
     await this.q(

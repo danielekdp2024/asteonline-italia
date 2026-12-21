@@ -123,15 +123,49 @@ export function senzaNomi(testo: string | null | undefined): string | null {
   return t.replace(/\s+([,.;:)])/g, "$1").replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").trim() || null;
 }
 
-/** Limite di aste con foto nuove per giro (variabile FOTO_PER_NOTTE): vuota o non valida = nessun limite. */
+/** Aste con foto nuove per giro quando FOTO_PER_NOTTE manca o non è valida. */
+export const FOTO_PER_NOTTE_PREDEFINITO = 500;
+
+/**
+ * Limite di aste con foto nuove per giro (variabile FOTO_PER_NOTTE).
+ * Vuota, non numerica, zero o negativa = 500: una variabile cancellata o scritta male non deve togliere il limite
+ * (l'11/12 un giro senza limite ha preparato 20.733 foto e si è fermato a metà). Per toglierlo davvero: «senza-limite».
+ */
 export function limiteFoto(valore: string | undefined): number {
-  const n = Number(valore);
-  return valore && Number.isInteger(n) && n > 0 ? n : Infinity;
+  const v = (valore ?? "").trim();
+  if (/^senza-limite$/i.test(v)) return Infinity;
+  const n = Number(v);
+  return v !== "" && Number.isInteger(n) && n > 0 ? n : FOTO_PER_NOTTE_PREDEFINITO;
+}
+/** La variabile era scritta in modo valido? (per avvisare nel registro quando si usa il valore predefinito) */
+export function limiteFotoValido(valore: string | undefined): boolean {
+  const v = (valore ?? "").trim();
+  return /^senza-limite$/i.test(v) || (v !== "" && Number.isInteger(Number(v)) && Number(v) > 0);
 }
 
-/** Foto da dichiarare nell'indice e nella scheda: tutte se sono online o pronte per il caricamento, altrimenti 0.
- *  manifestNoto = false (esportazione locale senza --pubblica): non si sa cosa c'è online, si dichiarano tutte. */
-export function fotoDichiarate(totali: number, o: { online: boolean; pronte: boolean; manifestNoto: boolean }): number {
+/**
+ * Foto da dichiarare nell'indice e nella scheda: solo quelle che esistono davvero, così la pagina non mostra
+ * immagini né link verso file che non ci sono.
+ *  - contate:   numero certo delle foto online (caricate con il conteggio o verificate sul server);
+ *  - preparate: file generati in questo giro, pronti per il caricamento;
+ *  - online senza conteggio (aste caricate prima del 14/12/2026 e non ancora verificate): il totale, come prima;
+ *  - manifestNoto = false (esportazione locale senza --pubblica): non si sa cosa c'è online, valgono i file locali
+ *    o, se non ci sono, il totale.
+ */
+export function fotoDichiarate(
+  totali: number,
+  o: { online: boolean; manifestNoto: boolean; contate?: number | null; preparate?: number | null },
+): number {
   if (!totali) return 0;
-  return o.online || o.pronte || !o.manifestNoto ? totali : 0;
+  const certe = o.contate ?? o.preparate;
+  if (certe != null) return Math.max(0, Math.min(certe, totali));
+  return o.online || !o.manifestNoto ? totali : 0;
+}
+
+/** Numero di foto in fila a partire da 1 tra i nomi dei file di una cartella («1.webp», «2.webp»…; «1-p.webp» non conta). */
+export function fotoInFila(nomi: string[]): number {
+  const presenti = new Set(nomi.map((n) => /^([1-9]\d*)\.webp$/.exec(n)?.[1]).filter(Boolean).map(Number));
+  let n = 0;
+  while (presenti.has(n + 1)) n++;
+  return n;
 }

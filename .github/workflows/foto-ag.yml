@@ -1,0 +1,56 @@
+name: Foto da Aste Giudiziarie
+
+# Foto mancanti prese dalle schede di www.astegiudiziarie.it indicate dal PVP (decisione di Daniele del 17/12/2026,
+# silenzio-assenso dopo la PEC). Parte solo a mano o dal Mac mini (it.asteonline.foto-ag, alle 10:00):
+# niente orario di GitHub, che arriva con molte ore di ritardo e potrebbe cadere tra le 01:00 e le 06:30.
+# Il programma comunque non fa richieste in quella fascia. Le foto vanno su Drive e nel database;
+# le pubblica sul sito il giro notturno.
+on:
+  workflow_dispatch:
+    inputs:
+      limite:
+        description: "Quante aste al massimo"
+        required: false
+        default: "200"
+      prova:
+        description: "Solo prova: legge le schede e conta le foto, senza scaricarle"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: foto-aste-giudiziarie
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  foto:
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+        run: bash scripts/controllo-ambiente.sh produzione database
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Installa dipendenze
+        run: npm ci
+      - name: Foto da Aste Giudiziarie
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          DRIVE_CARTELLA: AsteOnline Italia
+          FOTO_AG_MINUTI: "180"
+          LIMITE: ${{ github.event.inputs.limite }}
+        run: npm run foto:ag -- --limite "${LIMITE:-200}" ${{ github.event.inputs.prova == 'true' && '--prova' || '' }}

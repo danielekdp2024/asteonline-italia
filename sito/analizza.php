@@ -28,11 +28,14 @@ header('Cache-Control: no-store');
 
 date_default_timezone_set('Europe/Rome');
 const MAX_ORA = 5;
+const NON_RICONOSCIUTO = 'Asta non disponibile o annuncio non riconosciuto.';
 const ERRORI = [
-  'link_non_valido' => [400, 'Incolla il link completo dell\'annuncio (deve cominciare con https://).'],
-  'portale_non_supportato' => [400, 'Questo annuncio viene da un portale che non riusciamo ancora a leggere. Scrivici a clienti@asteonlineitalia.it con il link e ti aiutiamo noi.'],
+  // Un solo messaggio (Daniele, 21/12/2026) per link scritto male e sito che non leggiamo, lo stesso che la pagina mostra
+  // quando l'asta non si trova: non si dice quale dei casi è. Il dominio rifiutato resta nel registro interno (registra_dominio).
+  'link_non_valido' => [400, NON_RICONOSCIUTO],
+  'portale_non_supportato' => [400, NON_RICONOSCIUTO],
   'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
-  'consenso_scheda_mancante' => [400, 'Per ricevere la scheda devi accettare l\'invio per email della scheda e delle comunicazioni sulla richiesta.'],
+  'consenso_scheda_mancante' => [400, 'Per ricevere la Scheda Analisi devi accettare l\'invio per email della Scheda Analisi e delle comunicazioni sulla richiesta.'],
   'consensi_consulenza_mancanti' => [400, 'Per la consulenza servono entrambi i consensi: contatto per email e per telefono.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
   'limite_giornaliero' => [503, 'In questo momento riceviamo troppe richieste. Riprova tra qualche ora.'],

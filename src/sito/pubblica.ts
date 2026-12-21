@@ -27,7 +27,9 @@ export const FILE_SITO = ["index.html", "app.js", "styles.css", "privacy.html", 
   // liste del sito (Daniele, 11/12): «Avvisami quando esce» ed ebook «Il prezzo basso non basta»
   "libro.html", "il-prezzo-basso-non-basta.html", "liste.css", "liste.js", "iscrizione.php", "disiscrizione.php",
   // pagamenti (Daniele 15/12, audit M11): prima si caricavano a mano
-  "pagamento.php", "pagamento.html", "condizioni-di-vendita.html", "modulo-di-recesso.pdf"];
+  "pagamento.php", "pagamento.html", "condizioni-di-vendita.html", "modulo-di-recesso.pdf",
+  // indicizzazione (Daniele, 15/12): il sito esce dal «noindex» della prova
+  "robots.txt", "sitemap.xml"];
 
 /** Ogni quanti file caricati si salva il manifest parziale (Daniele 12/12: era 1000). */
 export const MANIFEST_OGNI = 200;

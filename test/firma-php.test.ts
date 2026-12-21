@@ -54,6 +54,26 @@ describe.skipIf(!HA_PHP)("firma del sito nelle chiamate al database", () => {
     expect(crea[0].firma).toBe("segreto-di-prova");
     expect(crea[0].corpo.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
   });
+  it("analizza.php con il numero dell'asta chiama richiesta_crea_asta (firma e impronta comprese), non richiesta_crea", async () => {
+    const r = await invia("analizza.php", { asta: "4656821", email: "mario@esempio.it", consenso_scheda: "1", contatto: "0" });
+    expect(r.http).toBe(200);
+    expect(chiamate.map((c) => c.url)).toEqual(["/rest/v1/rpc/richiesta_crea_asta"]);
+    expect(chiamate[0].corpo).toMatchObject({ p_id_pvp: 4656821, p_email: "mario@esempio.it", p_consenso_contatto: false });
+    expect(chiamate[0].firma).toBe("segreto-di-prova");
+    expect(chiamate[0].corpo.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
+  });
+  it("analizza.php rifiuta un numero d'asta che non è un numero, senza chiamare il database", async () => {
+    for (const asta of ["abc", "0", "12345678901", "46 or 1=1"]) {
+      const r = await invia("analizza.php", { asta, email: "mario@esempio.it", consenso_scheda: "1" });
+      expect([asta, r.http, r.j]).toEqual([asta, 400, { ok: false, errore: "Asta non disponibile o annuncio non riconosciuto." }]);
+    }
+    expect(chiamate.length).toBe(0);
+  });
+  it("analizza.php con il numero dell'asta chiede comunque il consenso all'invio per email", async () => {
+    const r = await invia("analizza.php", { asta: "4656821", email: "mario@esempio.it" });
+    expect(r.http).toBe(400);
+    expect(chiamate.length).toBe(0);
+  });
   it("pagamento.php manda la firma e l'impronta IP (acquisto con codice omaggio)", async () => {
     const r = await invia("pagamento.php", { email: "mario@esempio.it", prodotto: "10", consenso_recesso: "1", codice_promo: "PROVA" });
     const crea = chiamate.filter((c) => c.url === "/rest/v1/rpc/pagamento_crea");

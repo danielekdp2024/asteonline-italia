@@ -2,6 +2,9 @@
 /**
  * AsteOnline Italia: richiesta di analisi dal link di un annuncio (portali letti: PORTALI_LETTI).
  *
+ *   POST  asta (numero PVP) al posto di link: richiesta della Scheda Analisi dalla pagina di un'asta (21/12/2026,
+ *         funzione richiesta_crea_asta, migrazione 0029). Stessi consensi, stesse risposte; se le schede sono finite
+ *         la risposta porta serve_pagamento.
  *   POST  link, email, consenso_scheda=1 (obbligatorio), contatto (facoltativo: 1 = vuole la consulenza, e allora servono
  *         consenso_email=1 e consenso_telefono=1), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
  *
@@ -32,6 +35,9 @@ const ERRORI = [
   'link_non_valido' => [400, 'Incolla il link completo dell\'annuncio (deve cominciare con https://).'],
   'portale_non_supportato' => [400, 'Questo annuncio viene da un portale che non riusciamo ancora a leggere. Scrivici a clienti@asteonlineitalia.it con il link e ti aiutiamo noi.'],
   'email_non_valida' => [400, 'Scrivi un indirizzo email valido.'],
+  // stesso messaggio unico di «Ho visto un annuncio» (Daniele, 21/12/2026): non si dice quale dei casi è
+  'asta_non_valida' => [400, 'Asta non disponibile o annuncio non riconosciuto.'],
+  'asta_non_disponibile' => [409, 'Asta non disponibile o annuncio non riconosciuto.'],
   'consenso_scheda_mancante' => [400, 'Per ricevere la scheda devi accettare l\'invio per email della scheda e delle comunicazioni sulla richiesta.'],
   'consensi_consulenza_mancanti' => [400, 'Per la consulenza servono entrambi i consensi: contatto per email e per telefono.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
@@ -129,12 +135,19 @@ if ($contatto && (campo('consenso_email', 5) !== '1' || campo('consenso_telefono
 // (solo data e dominio, mai email, IP o link completo), per decidere quali portali aggiungere.
 const PORTALI_LETTI = ['idealista.it', 'immobiliare.it'];
 const REGISTRO_DOMINI = 'domini-rifiutati.php';
-if (!preg_match('~^https://[^\s/]+/?[^\s]*$~i', $link)) errore(400, ERRORI['link_non_valido'][1]);
-$dominio = strtolower((string) parse_url($link, PHP_URL_HOST));
-$dominio = preg_replace('/^(www|m)\./', '', $dominio) ?? $dominio;
-if (!in_array($dominio, PORTALI_LETTI, true) || !preg_match('~^https://(www\.)?(idealista\.it|immobiliare\.it)/[^\s]+$~i', $link)) {
-  registra_dominio($cartella_imp ?? __DIR__, $dominio);
-  errore(400, ERRORI['portale_non_supportato'][1]);
+// Dalla pagina di un'asta arriva il numero PVP al posto del link: niente portale da controllare, e se l'asta è ancora
+// in vendita lo dice il database (richiesta_crea_asta).
+$asta = campo('asta', 12);
+if ($asta !== '') {
+  if (!preg_match('/^[1-9][0-9]{0,8}$/', $asta)) errore(400, ERRORI['asta_non_valida'][1]);
+} else {
+  if (!preg_match('~^https://[^\s/]+/?[^\s]*$~i', $link)) errore(400, ERRORI['link_non_valido'][1]);
+  $dominio = strtolower((string) parse_url($link, PHP_URL_HOST));
+  $dominio = preg_replace('/^(www|m)\./', '', $dominio) ?? $dominio;
+  if (!in_array($dominio, PORTALI_LETTI, true) || !preg_match('~^https://(www\.)?(idealista\.it|immobiliare\.it)/[^\s]+$~i', $link)) {
+    registra_dominio($cartella_imp ?? __DIR__, $dominio);
+    errore(400, ERRORI['portale_non_supportato'][1]);
+  }
 }
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) errore(400, ERRORI['email_non_valida'][1]);
 
@@ -148,10 +161,10 @@ if (@is_readable($fileLimite)) $invii = json_decode((string) @file_get_contents(
 $invii = array_values(array_filter($invii, fn($t) => is_int($t) && $t > $adesso - 3600));
 if (count($invii) >= MAX_ORA) errore(429, ERRORI['troppe_richieste'][1]);
 
-$r = rpc($imp, 'richiesta_crea', [
-  'p_link' => $link, 'p_email' => $email, 'p_consenso_contatto' => $contatto,
-  'p_ip_hash' => hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi')),
-]);
+$impronta = hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi'));
+$r = $asta !== ''
+  ? rpc($imp, 'richiesta_crea_asta', ['p_id_pvp' => (int) $asta, 'p_email' => $email, 'p_consenso_contatto' => $contatto, 'p_ip_hash' => $impronta])
+  : rpc($imp, 'richiesta_crea', ['p_link' => $link, 'p_email' => $email, 'p_consenso_contatto' => $contatto, 'p_ip_hash' => $impronta]);
 if (!empty($r['ok'])) {
   $invii[] = $adesso;
   @file_put_contents($fileLimite, json_encode($invii), LOCK_EX);

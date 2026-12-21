@@ -39,8 +39,9 @@ describe("elenco delle versioni pulite", () => {
     );
     expect(e.aste["100"].foto).toEqual([id("fallcoaste.it/RM/100/FOTO--1.jpg"), id("fallcoaste.it/RM/100/FOTO--4.jpg")]);
   });
-  it("Fallco «senza watermark» (invariata, intera): sempre fuori (Daniele, 21/12 sera: sigilli di altri portali)", () => {
-    expect(pubblicabile(riga("fallcoaste.it", "FOTO--3.jpg", "invariata"))).toBe(false);
+  it("Fallco «senza watermark» (invariata): intera, solo se il controllo delle scritte è ok", () => {
+    expect(pubblicabile(riga("fallcoaste.it", "FOTO--3.jpg", "invariata"))).toBe(true);
+    expect(pubblicabile({ ...riga("fallcoaste.it", "FOTO--3.jpg", "invariata"), testo: "" })).toBe(false);
     expect(pubblicabile(riga("astalegale.net", "foto-1-piccola.jpg", "invariata"))).toBe(true);
   });
   it("foto senza il controllo delle scritte superato: fuori", () => {

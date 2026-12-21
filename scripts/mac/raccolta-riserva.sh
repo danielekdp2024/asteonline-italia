@@ -16,6 +16,15 @@
 #  3. il workflow ha concurrency raccolta-pvp senza annullamento: un avvio in più resta in coda, non in parallelo.
 # Se qui qualcosa non va (GitHub non risponde, avvio non riuscito) arriva una notifica sul Mac.
 #
+# Pianificazione sempre attiva (Daniele 17/12): GitHub spegne i workflow pianificati di un repository pubblico dopo 60 giorni
+# senza attività nel repository, e un workflow spento non parte né all'orario né da qui. Prima lo evitava il giro, scrivendo
+# ogni 30 giorni config/regioni.json su main; ora main accetta solo PR, quindi ci pensa questo script: a ogni passaggio legge
+# lo stato dei workflow pianificati e, se uno è stato spento da GitHub per inattività («disabled_inactivity»), lo riaccende
+# e avvisa. Così resta spento al massimo fino al passaggio successivo. L'elenco PIANIFICATI deve contenere ogni workflow
+# con «schedule» (lo controlla una prova).
+# Un workflow spento a mano (o in qualunque altro stato) NON si riaccende (Daniele 20/12): è una scelta di chi l'ha spento.
+# Arriva solo l'avviso; se è la raccolta a essere spenta, da qui non si avvia niente.
+#
 # Uso: raccolta-riserva.sh [--secondo-tentativo] [--prova]   (--prova: dice solo cosa farebbe)
 set -u
 REPO=danielekdp2024/asteonline-italia
@@ -32,6 +41,27 @@ for a in "$@"; do
 done
 # launchd non passa argomenti diversi per orario: dalle 07:00 in poi è il secondo tentativo
 (( $(date +%-H) >= 7 )) && secondo=true
+
+PIANIFICATI=(raccolta.yml pulizia-richieste.yml)
+raccolta_ferma=false
+for w in $PIANIFICATI; do
+  stato=$(gh api "repos/$REPO/actions/workflows/$w" --jq .state 2>&1)
+  [[ "$stato" == "active" ]] && continue
+  if [[ ! "$stato" =~ ^[a-z_]+$ ]]; then echo "$(ora) non riesco a leggere lo stato di $w: $stato"; continue; fi
+  if [[ "$stato" != "disabled_inactivity" ]]; then
+    echo "$(ora) $w è «$stato» (non spento da GitHub per inattività): non lo riaccendo"
+    $prova || avvisa "Workflow $w spento su GitHub ($stato): non lo riaccendo, va riacceso a mano"
+    [[ "$w" == "raccolta.yml" ]] && raccolta_ferma=true
+    continue
+  fi
+  if $prova; then echo "$(ora) PROVA: $w è «$stato», lo riaccenderei"; continue; fi
+  if gh api -X PUT "repos/$REPO/actions/workflows/$w/enable" >/dev/null 2>&1; then
+    echo "$(ora) $w era spento ($stato): riacceso"; avvisa "Workflow $w riacceso su GitHub (era $stato)"
+  else
+    echo "$(ora) ERRORE: $w è spento ($stato) e non riesco a riaccenderlo"; avvisa "Workflow $w spento su GitHub ($stato): non riesco a riaccenderlo"
+  fi
+done
+if $raccolta_ferma; then echo "$(ora) raccolta.yml non è attivo e non va riacceso da qui: non avvio niente"; exit 0; fi
 
 attive=$(gh run list -R $REPO -w raccolta.yml -L 20 --json status --jq '[.[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length' 2>&1)
 [[ "$attive" =~ ^[0-9]+$ ]] || errore "non riesco a leggere le esecuzioni su GitHub: $attive"

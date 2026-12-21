@@ -233,16 +233,42 @@ def _ocr_dentro(im):
 # didascalie che possono contenere il nome del tecnico. Vision legge anche le scritte trasparenti e storte.
 SCRITTE_PORTALI = re.compile(
     r"www|https?|\.\s?(it|com|net|eu|org)\b|giusti|stizia|i\.?\s?v\.?\s?g\b|ivg|ast[ae]|fallco|legale|tribunal|"
-    r"vendite\s*pubbl|pvp|copyright|©|riproduzione|vietat", re.I)
+    r"vendite\s*pubbl|pvp|copyright|©|riproduzione|vietat|associat\w*\s*nazional|is\.?\s?ve\.?\s?g|istituto\s*vendit", re.I)
 SCRITTE_PERSONE = re.compile(
     r"architett|geometra|ingegner|perit|\bctu\b|allegat|consulente|custode|delegat|avv\.|notai|"
     r"\b(geom|arch|ing|dott|sig(ra)?|avv)\b\.?\s+[A-Z]", re.I)
+
+# immagini «FOTO NON DISPONIBILE» e simili dei portali: non sono foto dell'immobile (campione del 21/12, n. 15)
+SCRITTE_SEGNAPOSTO = re.compile(
+    r"non\s*disponibil|foto\s*non|immagine\s*non|no\s*image|not\s*available|nessuna\s*(foto|immagine)|coming\s*soon", re.I)
+
+
+# «Firmato Da: <nome> Emesso Da: ARUBAPEC…»: la firma digitale stampata sul bordo delle pagine di perizia, minuscola e
+# verticale. Si legge solo ingrandendo (campione del 21/12).
+FIRMA_DIGITALE = re.compile(r"firmat\w*\s*da|emess\w*\s*da|arubapec|serial\s*#", re.I)
+
+
+def _testi(im):
+    """Le scritte della foto: lettura normale, poi tutta la foto ingrandita due volte e girata di 90° e 270° (scritte
+    minuscole, verticali o trasparenti: firme digitali sui bordi, sigilli IVG). Si ferma appena serve."""
+    for t, _, _ in _ocr(im):
+        yield t
+    g = im.convert("RGB")
+    if max(g.size) < 2000:
+        g = g.resize((g.size[0] * 2, g.size[1] * 2))
+    for rot in (0, 90, 270):
+        for t, _, _ in _ocr(g.rotate(rot, expand=True) if rot else g):
+            yield t
 
 
 def scritte_vietate(im) -> str | None:
     """Motivo per cui la foto NON può andare online per le scritte che contiene, oppure None.
     Il motivo non riporta mai il testo letto (potrebbe contenere nomi)."""
-    for testo, _, _ in _ocr(im):
+    for testo in _testi(im):
+        if FIRMA_DIGITALE.search(testo):
+            return "firma digitale con il nome di una persona"
+        if SCRITTE_SEGNAPOSTO.search(testo):
+            return "immagine segnaposto (foto non disponibile)"
         if SCRITTE_PORTALI.search(testo):
             return "marchio o scritta di un sito"
         if SCRITTE_PERSONE.search(testo) or PAROLE_PERSONA.search(testo):

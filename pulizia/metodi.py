@@ -211,6 +211,28 @@ def _ocr(im):
     return out
 
 
+# Controllo delle scritte nelle foto (Daniele 21/12: niente marchi o scritte di portali, niente nomi di persone).
+# Fallco ripubblica foto di altri siti (GiustiziaIVG, IVG Modena, i-asta…) con i LORO marchi; le perizie hanno
+# didascalie che possono contenere il nome del tecnico. Vision legge anche le scritte trasparenti e storte.
+SCRITTE_PORTALI = re.compile(
+    r"www|https?|\.\s?(it|com|net|eu|org)\b|giusti|stizia|i\.?\s?v\.?\s?g\b|ivg|ast[ae]|fallco|legale|tribunal|"
+    r"vendite\s*pubbl|pvp|copyright|©|riproduzione|vietat", re.I)
+SCRITTE_PERSONE = re.compile(
+    r"architett|geometra|ingegner|perit|\bctu\b|allegat|consulente|custode|delegat|avv\.|notai|"
+    r"\b(geom|arch|ing|dott|sig(ra)?|avv)\b\.?\s+[A-Z]", re.I)
+
+
+def scritte_vietate(im) -> str | None:
+    """Motivo per cui la foto NON può andare online per le scritte che contiene, oppure None.
+    Il motivo non riporta mai il testo letto (potrebbe contenere nomi)."""
+    for testo, _, _ in _ocr(im):
+        if SCRITTE_PORTALI.search(testo):
+            return "marchio o scritta di un sito"
+        if SCRITTE_PERSONE.search(testo) or PAROLE_PERSONA.search(testo):
+            return "scritta con possibili dati di persone"
+    return None
+
+
 def _indietro(pts, rot, W, H):
     if rot == 0:
         return pts

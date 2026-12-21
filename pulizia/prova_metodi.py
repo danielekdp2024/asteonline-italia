@@ -48,6 +48,12 @@ def main():
         cv2.putText(b, "A", (5 + k, 552), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
     out, esito, det = metodi.pulisci_astalegale_foto(b)
     assert esito == "pulita" and out.shape[0] < 540, (esito, det, out.shape)
+    # controllo delle scritte: un marchio di un sito fa scartare la foto, una foto senza scritte passa
+    c = foto_finta(seme=4)
+    cv2.putText(c, "www.esempioaste.it", (120, 320), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 3, cv2.LINE_AA)
+    from PIL import Image
+    assert metodi.scritte_vietate(Image.fromarray(c)) == "marchio o scritta di un sito"
+    assert metodi.scritte_vietate(Image.fromarray(foto_finta(seme=5))) is None
     print("ok")
 
 

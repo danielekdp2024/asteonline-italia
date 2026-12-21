@@ -35,7 +35,9 @@ DRIVE = glob.glob(os.path.expanduser("~/Library/CloudStorage/GoogleDrive-*/Il mi
 ORIGINALI = "ARCHIVIO INTERNO PORTALI – NON PUBBLICARE"
 PULITE = os.path.expanduser("~/Library/Application Support/AstePulizia/pulite")
 PORTALI = ("fallcoaste.it", "astalegale.net")
-CAMPI = ["portale", "tipo", "originale", "sha256", "esito", "dettaglio", "pulito", "larghezza", "altezza", "il"]
+CAMPI = ["portale", "tipo", "originale", "sha256", "esito", "dettaglio", "pulito", "larghezza", "altezza", "il", "testo"]
+# testo = «ok» quando la foto pulita ha passato il controllo delle scritte (metodi.scritte_vietate): senza «ok» una
+# foto NON è pubblicabile (src/sito/pulite.ts). Le righe scritte prima del controllo si rifanno con --ricontrolla-testo.
 SEGNAPOSTO = 5   # stessa immagine in almeno 5 file: è un segnaposto del portale, non una foto dell'immobile
 SERVIZIO_PY = os.path.expanduser("~/Library/Application Support/AsteServizio/venv/bin/python")
 ABBINAMENTO = os.path.expanduser("~/asteonline-abbinamento")
@@ -81,7 +83,8 @@ def leggi_registro(f):
     if not os.path.exists(f):
         return {}
     with open(f, newline="") as fh:
-        return {(r["originale"], r["sha256"]): r for r in csv.DictReader(fh, delimiter="\t")}
+        return {(r["originale"], r["sha256"]): {**{c: "" for c in CAMPI}, **{k: v or "" for k, v in r.items() if k in CAMPI}}
+                for r in csv.DictReader(fh, delimiter="\t")}
 
 
 def scrivi_registro(f, reg):
@@ -94,12 +97,41 @@ def scrivi_registro(f, reg):
     os.replace(tmp, f)
 
 
+def controlla_testo(riga, radice_p):
+    """Scritte di portali o con possibili nomi nella foto pulita: la foto diventa scartata (il file resta, non si usa)."""
+    motivo = metodi.scritte_vietate(Image.open(os.path.join(radice_p, riga["pulito"])).convert("RGB"))
+    if motivo:
+        riga.update(esito="scartata", dettaglio=f"scritte nella foto: {motivo}", pulito="", testo="")
+    else:
+        riga["testo"] = "ok"
+
+
+def ricontrolla_testo(reg, radice_p, f_reg):
+    da_fare = [r for r in reg.values() if r.get("tipo") == "foto" and r.get("esito") in ("pulita", "invariata")
+               and r.get("pulito") and r.get("testo") != "ok"]
+    print(f"🔎 controllo delle scritte: {len(da_fare)} foto", flush=True)
+    t0 = time.time()
+    for i, r in enumerate(da_fare):
+        if i % 50 == 0:
+            cedi_al_servizio()
+        try:
+            controlla_testo(r, radice_p)
+        except Exception as e:
+            r.update(esito="scartata", dettaglio=f"errore nel controllo delle scritte: {e}"[:200], pulito="", testo="")
+        if (i + 1) % 200 == 0:
+            scrivi_registro(f_reg, reg)
+            print(f"   {i + 1}/{len(da_fare)} ({time.time() - t0:.0f} s)", flush=True)
+    scrivi_registro(f_reg, reg)
+    riepilogo(reg, radice_p)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--portale", choices=PORTALI)
     ap.add_argument("--limite", type=int, default=0)
     ap.add_argument("--prova", action="store_true", help="scrive in una cartella temporanea, non su Drive")
     ap.add_argument("--uscita")
+    ap.add_argument("--ricontrolla-testo", action="store_true", help="solo il controllo delle scritte sulle foto già pulite")
     a = ap.parse_args()
     if not DRIVE:
         sys.exit("Google Drive non trovato")
@@ -108,6 +140,8 @@ def main():
     os.makedirs(radice_p, exist_ok=True)
     f_reg = os.path.join(radice_p, "registro_pulizia.tsv")
     reg = leggi_registro(f_reg)
+    if a.ricontrolla_testo:
+        return ricontrolla_testo(reg, radice_p, f_reg)
     fatti = 0
     t0 = time.time()
     for portale in ([a.portale] if a.portale else PORTALI):
@@ -161,6 +195,7 @@ def main():
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
                         Image.fromarray(np.ascontiguousarray(out)).save(dst, quality=92)
                         riga.update(pulito=os.path.relpath(dst, radice_p), larghezza=out.shape[1], altezza=out.shape[0])
+                        controlla_testo(riga, radice_p)
             except Exception as e:  # un file rotto non ferma il giro: resta fuori, col motivo
                 riga.update(tipo=riga.get("tipo", "?"), esito="scartata", dettaglio=f"errore: {e}"[:200])
             reg[(rel, sha)] = riga
@@ -171,6 +206,18 @@ def main():
     scrivi_registro(f_reg, reg)
     riepilogo(reg, radice_p)
     print(f"✅ {fatti} file trattati in {time.time() - t0:.0f} s; registro: {f_reg}")
+
+
+def pubblicabile(r) -> bool:
+    """Stessa regola di src/sito/pulite.ts: Fallco solo «pulita» (le «invariata» di Fallco hanno spesso marchi di altri
+    siti, controllo a campione del 21/12), astalegale «pulita» o «invariata»; foto solo con il controllo delle scritte."""
+    if not r.get("pulito"):
+        return False
+    if r["portale"] == "fallcoaste.it" and r["esito"] != "pulita":
+        return False
+    if r["esito"] not in ("pulita", "invariata"):
+        return False
+    return r["tipo"] != "foto" or r.get("testo") == "ok"
 
 
 def riepilogo(reg, radice_p):
@@ -192,7 +239,7 @@ def riepilogo(reg, radice_p):
                 continue
             asta = r["originale"].split(os.sep)[2]
             aste.setdefault(asta, False)
-            if r["esito"] in ("pulita", "invariata"):
+            if pubblicabile(r):
                 aste[asta] = True
         senza = sum(1 for v in aste.values() if not v)
         print(f"📊 {portale}: " + ", ".join(f"{t} {e} {n}" for (t, e), n in sorted(c.items()))

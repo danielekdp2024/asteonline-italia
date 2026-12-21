@@ -18,6 +18,7 @@ const riga = (portale: string, file: string, esito = "pulita", tipo = "foto", as
   sha256: "x",
   esito,
   dettaglio: "",
+  testo: "ok",
   pulito: esito === "scartata" ? "" : `${portale}/RM/${asta}/${file.replace(/\.\w+$/, tipo === "planimetria" ? ".pdf" : ".jpg")}`,
 });
 const id = (p: string) => "id_" + p.replace(/[^\w]/g, "_");
@@ -33,10 +34,19 @@ describe("elenco delle versioni pulite", () => {
   it("Fallco solo se astalegale non ha foto pubblicabili; le scartate restano fuori", () => {
     const e = costruisciElenco(
       [riga("astalegale.net", "foto-1.jpg", "scartata"), riga("fallcoaste.it", "FOTO--1.jpg"), riga("fallcoaste.it", "FOTO--2.jpg", "scartata"),
-        riga("fallcoaste.it", "FOTO--3.jpg", "invariata")],
+        riga("fallcoaste.it", "FOTO--4.jpg")],
       id,
     );
-    expect(e.aste["100"].foto).toEqual([id("fallcoaste.it/RM/100/FOTO--1.jpg"), id("fallcoaste.it/RM/100/FOTO--3.jpg")]);
+    expect(e.aste["100"].foto).toEqual([id("fallcoaste.it/RM/100/FOTO--1.jpg"), id("fallcoaste.it/RM/100/FOTO--4.jpg")]);
+  });
+  it("Fallco «senza watermark» (invariata) mai: spesso ha i marchi di altri siti", () => {
+    expect(pubblicabile(riga("fallcoaste.it", "FOTO--3.jpg", "invariata"))).toBe(false);
+    expect(pubblicabile(riga("astalegale.net", "foto-1-piccola.jpg", "invariata"))).toBe(true);
+  });
+  it("foto senza il controllo delle scritte superato: fuori", () => {
+    expect(pubblicabile({ ...riga("fallcoaste.it", "FOTO--1.jpg"), testo: "" })).toBe(false);
+    expect(pubblicabile({ ...riga("astalegale.net", "foto-1.jpg"), testo: undefined })).toBe(false);
+    expect(pubblicabile({ ...riga("astalegale.net", "planimetria-1.pdf", "pulita", "planimetria"), testo: "" })).toBe(true);
   });
   it("Aste Giudiziarie mai, nemmeno se pulita", () => {
     const r = riga("astegiudiziarie.it", "f1.jpg");

@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Tag della release con schede.zip e indice.json"
-        default: "dati-lancio-2026-12-11"
+        description: "Tag della release con schede.zip e indice.json (nessun valore predefinito: va scritto ogni volta)"
+        required: true
 jobs:
   carica:
     # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
@@ -30,7 +30,10 @@ jobs:
       - name: Scarica zip e indice
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ github.event.inputs.release }}" -R "${{ github.repository }}" -D rel
+          RELEASE: ${{ github.event.inputs.release }}
+        run: |
+          if [ -z "$RELEASE" ]; then echo "::error::Manca il tag della release con schede.zip e indice.json: scrivilo nel campo «release»."; exit 1; fi
+          gh release download "$RELEASE" -R "${{ github.repository }}" -D rel
       - name: Carica su Aruba e scompatta
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}

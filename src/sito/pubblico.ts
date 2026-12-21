@@ -127,6 +127,22 @@ export interface Contesto {
 }
 
 /** La riga dell'indice (card, ricerca, occasioni) e la scheda completa di un'asta, come vanno nei file pubblici. */
+/**
+ * Aste con una planimetria utilizzabile nella Scheda Analisi (Daniele, 21/12/2026): dal database arriva solo il numero
+ * dell'asta, mai un file, un percorso o la provenienza. La tabella `planimetrie_pronte` la scrive il Mac mini: una riga
+ * vuol dire «sì», nessuna riga «no». Se la tabella manca o la lettura fallisce l'insieme è vuoto: la voce «Planimetria»
+ * resta spenta e il giro del sito non si ferma.
+ */
+export async function planimetriePronte(q: (sql: string) => Promise<{ id_annuncio: unknown }[]>): Promise<Set<string>> {
+  try {
+    const righe = await q("select id_annuncio from planimetrie_pronte");
+    return new Set(righe.map((r) => String(r.id_annuncio)).filter((id) => /^[1-9][0-9]*$/.test(id)));
+  } catch (err) {
+    console.warn(`   ⚠️  planimetrie pronte non lette (${err instanceof Error ? err.message : err}): voce «Planimetria» spenta per questo giro`);
+    return new Set();
+  }
+}
+
 export function datiPubblici(r: Riga, c: Contesto) {
   const letta = r.esito === "ok";
   const tipologiaAi = letta ? pulito(r.tipologia_ai) : null;

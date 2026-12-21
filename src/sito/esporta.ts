@@ -34,7 +34,7 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { fotoDichiarate, limiteFoto, limiteFotoValido } from "./dati.js";
-import { datiPubblici, verificaPubblico, type Riga } from "./pubblico.js";
+import { datiPubblici, planimetriePronte, verificaPubblico, type Riga } from "./pubblico.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
@@ -81,6 +81,9 @@ async function main() {
        and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
      order by a.data_ora_vendita`,
   );
+  // lettura a parte e tollerante: se la tabella non c'è ancora, l'elenco delle aste esce lo stesso
+  const conPlanimetria = await planimetriePronte(conn.q);
+  for (const r of righe) r.planimetria_pronta = conPlanimetria.has(String(r.id_annuncio));
   const [ultima] = await conn.q<{ fine: Date }>(
     "select fine from esecuzioni where stato = 'ok' and fine is not null order by fine desc limit 1",
   );

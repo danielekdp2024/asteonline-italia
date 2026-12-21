@@ -4,7 +4,8 @@
  * Il controllo sui valori veri nei file pubblici è in test/sito-valori-veri.test.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { planimetriePronte } from "../src/sito/pubblico.js";
 
 const app = readFileSync("sito/app.js", "utf8");
 const home = readFileSync("sito/index.html", "utf8");
@@ -187,6 +188,21 @@ describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Dani
     expect(planimetriaInScheda({ planimetria: true }, { plan: "pulite/pvp/x.jpg" })).toBe(false);     // mai un file: solo true
     expect(planimetriaInScheda(undefined, { plan: true })).toBe(false);
     expect(app).toContain("if (conPlan) k.push(['sa', 'Planimetria', NELLA_SCHEDA]);");
+  });
+  it("planimetrie pronte: dal database solo il numero dell'asta; tabella assente o errore = nessuna, e il giro continua", async () => {
+    const viste: string[] = [];
+    const pronte = await planimetriePronte(async (sql) => { viste.push(sql); return [{ id_annuncio: "4656821" }, { id_annuncio: 4661052n }, { id_annuncio: "pulite/x.jpg" }]; });
+    expect([...pronte]).toEqual(["4656821", "4661052"]);
+    expect(viste).toEqual(["select id_annuncio from planimetrie_pronte"]);       // nessun file, percorso o provenienza
+    const zitto = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const senza = await planimetriePronte(async () => { throw new Error('relation "planimetrie_pronte" does not exist'); });
+    expect(senza.size).toBe(0);
+    expect(zitto).toHaveBeenCalledOnce();
+    zitto.mockRestore();
+    // la lettura è separata dall'elenco delle aste: se fallisce non può far fallire l'esportazione
+    const esporta = readFileSync("src/sito/esporta.ts", "utf8");
+    expect(esporta).not.toContain("planimetrie_pronte");
+    expect(esporta).toContain("r.planimetria_pronta = conPlanimetria.has(String(r.id_annuncio));");
   });
   it("«Guarda un esempio» non ha un indirizzo scritto nella pagina: lo dà l'interruttore, solo se c'è il PDF approvato", () => {
     expect(home).toContain('<a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>');

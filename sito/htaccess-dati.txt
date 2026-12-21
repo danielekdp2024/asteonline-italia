@@ -1,0 +1,16 @@
+# ── Protezione della cartella dati/ (Daniele, 16/12/2026) ─────────────────────────────────────────────────
+# Da caricare A MANO su Aruba come  dati/.htaccess  (nella cartella dati/ del sito, non nella principale).
+# Il giro non lo carica e non lo cancella mai: tocca solo i file del suo manifest, e le schede/foto non passano di qui.
+#
+# Chiude al web il manifest del giro (elenco di tutti i file del sito con le impronte) e la sua copia di sicurezza.
+# Il giro e «Ricostruisci manifest» lo leggono via FTP, non dal web: per loro non cambia niente.
+# Le schede (dati/aste/*.json), l'indice (dati/indice.json) e le foto restano raggiungibili come prima.
+<FilesMatch "^manifest.*\.json$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

@@ -14,7 +14,7 @@ Zone: **tutta Italia, una regione alla volta** (solo immobili). Le regioni sono 
 Dopo ogni raccolta il passo **Avanzamento regioni** (`npm run avanza`, `scripts/avanzamento.ts`):
 1. se non restano aste nuove da scaricare, confronta l'elenco del PVP della regione in caricamento con il
    database; se manca al massimo l'1% (aste pubblicate nel frattempo) la regione va tra le `pubblicate`,
-   parte la prima della `coda` e `config/regioni.json` viene salvato nel repository dal workflow;
+   parte la prima della `coda` e `config/regioni.json` cambia (dal 17/12/2026 il giro non scrive più su main: il file nuovo arriva come segnalazione e si salva con una PR);
 2. finché c'è arretrato, o è appena iniziata una regione nuova, avvia subito un'altra raccolta
    (solo con il repository pubblico: per quelli privati GitHub concede pochi minuti al mese);
 3. apre una **segnalazione GitHub (arriva via email)** per: regione pubblicata, confronto con buchi,

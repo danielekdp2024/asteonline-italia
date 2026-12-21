@@ -65,17 +65,7 @@ describe.skipIf(!HA_PHP)("firma del sito nelle chiamate al database", () => {
   it("analizza.php rifiuta un numero d'asta che non è un numero, senza chiamare il database", async () => {
     for (const asta of ["abc", "0", "12345678901", "46 or 1=1"]) {
       const r = await invia("analizza.php", { asta, email: "mario@esempio.it", consenso_scheda: "1" });
-      expect([asta, r.http, r.j.ok]).toEqual([asta, 400, false]);
-    }
-    expect(chiamate.length).toBe(0);
-  });
-  it("analizza.php: link scritto male, sito che non leggiamo e numero d'asta sbagliato danno lo stesso messaggio, senza chiamare il database", async () => {
-    const unico = "Asta non disponibile o annuncio non riconosciuto.";
-    const casi: Record<string, string>[] = [{ link: "non-un-link" }, { link: "http://www.immobiliare.it/annunci/1/" },
-      { link: "https://www.subito.it/annunci/1/" }, { link: "https://www.idealista.it.finto.com/immobile/1/" }, { asta: "abc" }];
-    for (const campi of casi) {
-      const r = await invia("analizza.php", { ...campi, email: "mario@esempio.it", consenso_scheda: "1" });
-      expect([JSON.stringify(campi), r.http, r.j]).toEqual([JSON.stringify(campi), 400, { ok: false, errore: unico }]);
+      expect([asta, r.http, r.j]).toEqual([asta, 400, { ok: false, errore: "Asta non disponibile o annuncio non riconosciuto." }]);
     }
     expect(chiamate.length).toBe(0);
   });

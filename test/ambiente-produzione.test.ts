@@ -33,6 +33,7 @@ describe("workflow: chi usa database o FTP gira nell'ambiente «produzione»", (
     expect(conSegreti.map((l) => `${l.file}/${l.nome}`).sort()).toEqual([
       "carica-dati-zip.yml/carica",
       "foto-ag.yml/foto",
+      "htaccess-dati.yml/htaccess",
       "pulizia-richieste.yml/pulizia",
       "raccolta.yml/raccolta",
       "raccolta.yml/sito",

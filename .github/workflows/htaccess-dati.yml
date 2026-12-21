@@ -1,0 +1,45 @@
+# dati/.htaccess su Aruba (Daniele, 21/12/2026): carica a mano il modello sito/htaccess-dati.txt come dati/.htaccess,
+# che chiude al web il manifest del giro. Il giro non lo carica mai. Di default guarda soltanto.
+# Con «carica»: lo mette solo se sul server non c'è, controlla dal web e, se schede o foto non rispondono, lo toglie.
+name: Carica dati/.htaccess
+on:
+  workflow_dispatch:
+    inputs:
+      azione:
+        description: "controlla = guarda soltanto; carica = carica il modello; togli = lo cancella (solo se è il nostro)"
+        type: choice
+        options: [controlla, carica, togli]
+        default: controlla
+# stesso gruppo della raccolta e del giro: mai insieme a un lavoro che pubblica
+concurrency:
+  group: raccolta-pvp
+  cancel-in-progress: false
+jobs:
+  htaccess:
+    # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
+    environment: produzione
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh produzione ftp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: dati/.htaccess
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+          AZIONE: ${{ inputs.azione }}
+        run: npx tsx scripts/htaccess-dati.ts "$AZIONE"

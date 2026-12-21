@@ -89,6 +89,36 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /** Id del file dell'app con questa chiave (appProperties.chiave_pulite), o null. */
+  async trovaConChiave(chiave: string): Promise<string | null> {
+    const r = await this.api.files.list({
+      q: `appProperties has { key='chiave_pulite' and value='${chiave.replace(/'/g, "")}' } and trashed=false`,
+      fields: "files(id)",
+      spaces: "drive",
+    });
+    return r.data.files?.[0]?.id ?? null;
+  }
+
+  /**
+   * Carica in <radice>/<parti…>/ un file con una chiave (versioni pulite delle foto dei portali, 21/12/2026).
+   * Con `aggiorna` il contenuto di un file già presente con la stessa chiave viene sostituito (stesso id);
+   * senza, il file già presente si lascia com'è.
+   */
+  async caricaConChiave(parti: string[], nome: string, contenuto: Buffer, mime: string, chiave: string, aggiorna = false): Promise<string> {
+    const id = await this.trovaConChiave(chiave);
+    if (id) {
+      if (aggiorna) await this.api.files.update({ fileId: id, media: { mimeType: mime, body: Readable.from(contenuto) }, fields: "id" });
+      return id;
+    }
+    const padre = await this.percorso(...parti);
+    const creato = await this.api.files.create({
+      requestBody: { name: nome, parents: [padre], appProperties: { chiave_pulite: chiave.replace(/'/g, "") } },
+      media: { mimeType: mime, body: Readable.from(contenuto) },
+      fields: "id",
+    });
+    return creato.data.id!;
+  }
+
   /** Scarica il contenuto di un file creato dall'app. */
   async scarica(fileId: string): Promise<Buffer> {
     const r = await this.api.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer" });

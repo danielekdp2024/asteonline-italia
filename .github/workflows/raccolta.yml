@@ -175,6 +175,10 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
           FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
+          # foto dei portali, SOLO versioni pulite (Daniele 21/12/2026): 1 = accese (si accendono dopo l'ok di Daniele
+          # sull'elenco); FOTO_TOGLI_ESTERNE=1 toglie dal server le foto di altri siti delle aste senza versione pulita
+          FOTO_PULITE: ${{ vars.FOTO_PULITE }}
+          FOTO_TOGLI_ESTERNE: ${{ vars.FOTO_TOGLI_ESTERNE }}
           # facoltative: aste già online di cui contare le foto a ogni giro (predefinito 1500) e calo massimo
           # tollerato tra sito ed esportazione, in percento (predefinito 20; 100 = nessun controllo sul calo)
           FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}

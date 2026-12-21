@@ -106,23 +106,55 @@ def controlla_testo(riga, radice_p):
         riga["testo"] = "ok"
 
 
+LOTTO_TESTO = 100
+
+
+def _da_controllare(reg):
+    return [r for r in reg.values() if r.get("tipo") == "foto" and r.get("esito") in ("pulita", "invariata")
+            and r.get("pulito") and r.get("testo") != "ok"]
+
+
 def ricontrolla_testo(reg, radice_p, f_reg):
-    da_fare = [r for r in reg.values() if r.get("tipo") == "foto" and r.get("esito") in ("pulita", "invariata")
-               and r.get("pulito") and r.get("testo") != "ok"]
-    print(f"🔎 controllo delle scritte: {len(da_fare)} foto", flush=True)
-    t0 = time.time()
-    for i, r in enumerate(da_fare):
-        if i % 50 == 0:
-            cedi_al_servizio()
+    """Vision va in abort, ogni tanto, nei giri lunghi (21/12): il controllo gira a lotti in processi figli e il padre
+    riparte da dove erano arrivati. Una foto che fa cadere Vision due volte di fila resta fuori (scartata, col motivo)."""
+    if os.environ.get("PULIZIA_FIGLIO"):
+        return _lotto_testo(reg, radice_p, f_reg)
+    import subprocess
+    t0, cadute, prima = time.time(), 0, None
+    while True:
+        reg = leggi_registro(f_reg)
+        resto = _da_controllare(reg)
+        if not resto:
+            break
+        print(f"🔎 controllo delle scritte: {len(resto)} foto da fare ({time.time() - t0:.0f} s)", flush=True)
+        cedi_al_servizio()
+        esito = subprocess.run([sys.executable, os.path.abspath(__file__), "--ricontrolla-testo"] + (["--uscita", radice_p] if radice_p != PULITE else []),
+                               env={**os.environ, "PULIZIA_FIGLIO": "1"})
+        if esito.returncode == 0:
+            cadute = 0
+            continue
+        dopo = _da_controllare(leggi_registro(f_reg))
+        if dopo and prima == dopo[0]["originale"]:
+            cadute += 1
+        else:
+            cadute, prima = 1, (dopo[0]["originale"] if dopo else None)
+        if cadute >= 2 and dopo:
+            r = leggi_registro(f_reg)
+            k = (dopo[0]["originale"], dopo[0]["sha256"])
+            r[k].update(esito="scartata", dettaglio="controllo delle scritte non riuscito", pulito="", testo="")
+            scrivi_registro(f_reg, r)
+            print(f"   ⚠️  {dopo[0]['originale']}: controllo non riuscito due volte, resta fuori", flush=True)
+            cadute = 0
+    riepilogo(leggi_registro(f_reg), radice_p)
+
+
+def _lotto_testo(reg, radice_p, f_reg):
+    for i, r in enumerate(_da_controllare(reg)[:LOTTO_TESTO]):
         try:
             controlla_testo(r, radice_p)
         except Exception as e:
             r.update(esito="scartata", dettaglio=f"errore nel controllo delle scritte: {e}"[:200], pulito="", testo="")
-        if (i + 1) % 200 == 0:
-            scrivi_registro(f_reg, reg)
-            print(f"   {i + 1}/{len(da_fare)} ({time.time() - t0:.0f} s)", flush=True)
-    scrivi_registro(f_reg, reg)
-    riepilogo(reg, radice_p)
+        scrivi_registro(f_reg, reg)   # dopo OGNI foto: se Vision cade, la prima rimasta è proprio quella
 
 
 def main():

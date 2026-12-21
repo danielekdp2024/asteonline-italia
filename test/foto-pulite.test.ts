@@ -120,5 +120,5 @@ describe.skipIf(!existsSync(PY))("pulizia delle foto (Python, Mac mini)", () => 
     const r = spawnSync(PY, ["pulizia/prova_metodi.py"], { encoding: "utf8" });
     expect(r.stderr).toBe("");
     expect(r.stdout.trim()).toBe("ok");
-  });
+  }, 60_000); // OCR di Vision: qualche secondo, di più se il Mac è occupato
 });

@@ -114,6 +114,7 @@
   function ribasso(a){ return 1 - a.off / a.stima; }
   // entrambi i valori, offerta minima sotto la stima, termine per le offerte non scaduto; e «rib», che l'esportazione mette
   // solo alle aste senza segnali di dato sbagliato (quota con la stima dell'intero, lotto non confermato, importi letti male)
+  // e con un ribasso non superiore al 60% della stima (tetto deciso il 22/12/2026: sta nell'esportazione, src/sito/ribassi.ts)
   function conRibasso(a, adesso){ return a.rib === true && a.stima > 0 && a.off > 0 && a.off < a.stima && !!a.term && new Date(a.term).getTime() > adesso; }
   function maggioriRibassi(aste, prov, com, adesso){
     var p = norm(prov), c = norm(com);

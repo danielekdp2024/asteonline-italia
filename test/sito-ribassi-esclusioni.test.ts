@@ -5,12 +5,12 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ammessaAiRibassi, lottiPerProcedura, motiviEsclusione, QUOTA_O_DIRITTO_PARZIALE, type DatiRibasso } from "../src/sito/ribassi.js";
+import { ammessaAiRibassi, entroIlTetto, RIBASSO_MASSIMO, lottiPerProcedura, motiviEsclusione, QUOTA_O_DIRITTO_PARZIALE, type DatiRibasso } from "../src/sito/ribassi.js";
 import { datiPubblici, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
 
-/** Un'asta pulita: lotto unico, piena proprietà, stima 100.000, base 40.000, offerta minima 30.000 (ribasso 70%). */
+/** Un'asta pulita: lotto unico, piena proprietà, stima 60.000, base 40.000, offerta minima 30.000 (ribasso 50%). */
 const dati = (campi: Partial<DatiRibasso> = {}): DatiRibasso => ({
-  valoreStima: 100000, offertaMinima: 30000, prezzoBase: 40000, descrizione: "Piena proprietà di appartamento al piano primo.",
+  valoreStima: 60000, offertaMinima: 30000, prezzoBase: 40000, descrizione: "Piena proprietà di appartamento al piano primo.",
   numeroLotto: "LOTTO UNICO", lottiInVendita: 1, esitoLotto: null, valoreMercato: null, categoria: "residenziale", mq: 80, ...campi,
 });
 
@@ -27,11 +27,25 @@ describe("classifica dei ribassi: chi entra", () => {
     expect(ammessaAiRibassi(dati({ valoreStima: 25000, offertaMinima: 30000 }))).toBe(false);
   });
 
-  it("un ribasso molto alto ma con dati coerenti resta dentro: è scomodo, non sbagliato", () => {
-    // stima 200.000, base 12.000, offerta minima 9.000: −95% dopo molte vendite deserte
+  it("tetto del 60%: un ribasso più alto non entra, anche se nessuna delle sette regole lo segnala", () => {
+    // stima 200.000, base 12.000, offerta minima 9.000: −95% dopo molte vendite deserte. Dati coerenti, ma sopra il tetto.
     const a = dati({ valoreStima: 200000, prezzoBase: 12000, offertaMinima: 9000 });
     expect(motiviEsclusione(a)).toEqual([]);
-    expect(ammessaAiRibassi(a)).toBe(true);
+    expect(ammessaAiRibassi(a)).toBe(false);
+    expect(RIBASSO_MASSIMO).toBe(0.6);
+  });
+
+  it("tetto del 60%: il 60% esatto entra, appena sopra no", () => {
+    const con = (offertaMinima: number) => dati({ valoreStima: 100000, prezzoBase: offertaMinima / 0.75, offertaMinima });
+    expect(ammessaAiRibassi(con(50000))).toBe(true);      // 50%
+    expect(ammessaAiRibassi(con(40000.01))).toBe(true);   // 59,99999%
+    expect(ammessaAiRibassi(con(40000))).toBe(true);      // 60% esatto
+    expect(ammessaAiRibassi(con(39999))).toBe(false);     // 60,001%
+    expect(ammessaAiRibassi(con(39500))).toBe(false);     // 60,5%: sulla carta sarebbe «−60%», ma supera il tetto
+    expect(ammessaAiRibassi(con(30000))).toBe(false);     // 70%
+    // importi con i centesimi: 14.883,75 su 37.209,38 è il 60,0000…% e deve entrare
+    expect(entroIlTetto(37209.38, 14883.75)).toBe(true);
+    expect(entroIlTetto(37300, 14883.75)).toBe(false);
   });
 });
 
@@ -83,9 +97,9 @@ describe("classifica dei ribassi: le sette regole di esclusione", () => {
 
   it("5. stima e valore di mercato della stessa perizia lontani più di tre volte", () => {
     const m = "stima e valore di mercato incoerenti";
-    expect(motiviEsclusione(dati({ valoreMercato: 30000 }))).toContain(m);     // stima 100.000, mercato 30.000
-    expect(motiviEsclusione(dati({ valoreMercato: 350000 }))).toContain(m);
-    expect(motiviEsclusione(dati({ valoreMercato: 120000 }))).toEqual([]);
+    expect(motiviEsclusione(dati({ valoreMercato: 18000 }))).toContain(m);     // stima 60.000, mercato 18.000
+    expect(motiviEsclusione(dati({ valoreMercato: 210000 }))).toContain(m);
+    expect(motiviEsclusione(dati({ valoreMercato: 72000 }))).toEqual([]);
     expect(motiviEsclusione(dati({ valoreMercato: null }))).toEqual([]);
   });
 
@@ -137,7 +151,7 @@ describe("classifica dei ribassi: cosa esce nei file pubblici", () => {
     lat: 42.42, lon: 12.1, occupazione_pvp: null, esito: "ok", tipologia_ai: "appartamento", camere: 2, bagni: 1, locali: 3,
     vani_catastali: "4.5", mq: 80, mq_tipo: "commerciale", piano: "primo", ascensore: null, stato_occupazione: null, abusi: null,
     costo_regolarizzazione: null, spese_condominiali_insolute: null, pertinenze: [], perizia_letta_il: new Date("2026-12-10"),
-    stato_manutenzione: "discreto", anno_costruzione: 1975, classe_energetica: "F", unita: 1, valore_stima: "100000.00", riscaldamento: "autonomo",
+    stato_manutenzione: "discreto", anno_costruzione: 1975, classe_energetica: "F", unita: 1, valore_stima: "60000.00", riscaldamento: "autonomo",
     piani_edificio: 4, descrizione_ai: "Appartamento di 80 mq al primo piano.", perizia_esterna: false, ha_perizia: true, foto_esterne: false,
     foto: ["a"], lotti_in_vendita: 1, esito_lotto: null, valore_mercato: null, ...campi,
   });
@@ -151,6 +165,15 @@ describe("classifica dei ribassi: cosa esce nei file pubblici", () => {
     expect(breve.rib).toBe(true);
     expect(scheda.rib).toBe(true);
     for (const f of [breve, scheda]) for (const k of ["lotti_in_vendita", "esito_lotto", "valore_mercato", "motivi"]) expect(f).not.toHaveProperty(k);
+    expect(verificaPubblico(breve)).toEqual([]);
+  });
+
+  it("asta sopra il tetto del 60%: il campo manca, gli importi restano, nessun motivo esce", () => {
+    const { breve, scheda } = pubblici(riga({ valore_stima: "100000.00" }));      // offerta minima 30.000: ribasso 70%
+    expect(breve).not.toHaveProperty("rib");
+    expect(scheda).not.toHaveProperty("rib");
+    expect([breve.off, breve.stima]).toEqual([30000, 100000]);
+    expect(JSON.stringify(breve)).not.toMatch(/tetto|60 ?%|ribasso/i);
     expect(verificaPubblico(breve)).toEqual([]);
   });
 

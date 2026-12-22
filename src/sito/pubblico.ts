@@ -11,6 +11,7 @@
  * `verificaPubblico` è il controllo che ferma l'esportazione se un file li contiene (test/sito-valori-veri.test.ts).
  */
 import { problemiGravi } from "./problemi-gravi.js";
+import { ammessaAiRibassi } from "./ribassi.js";
 import { bandiera, cittaTribunale, modalita, nomeTipologia, parole, senzaNomi } from "./dati.js";
 
 /** Una riga dell'interrogazione di esporta.ts: l'asta con la lettura della perizia (solo se riuscita). */
@@ -21,6 +22,13 @@ export interface Riga {
   storia_ribassi?: boolean | null;
   /** i testi della perizia in cui si cercano i problemi gravi (vedi problemi-gravi.ts). NON escono mai nei file pubblici. */
   testi_perizia?: unknown;
+  // Per la classifica dei maggiori ribassi (vedi ribassi.ts): servono solo a decidere, non escono nei file pubblici.
+  /** lotti della stessa procedura in vendita adesso, questo compreso */
+  lotti_in_vendita?: number | null;
+  /** esito del controllo «la perizia parla di questo lotto» */
+  esito_lotto?: string | null;
+  /** valore di mercato indicato dalla perizia */
+  valore_mercato?: string | null;
   id_annuncio: string;
   categoria: string;
   tipologie_pvp: string[];
@@ -155,6 +163,12 @@ export function datiPubblici(r: Riga, c: Contesto) {
     bagni: r.bagni,
     kw: parole(r.descrizione, (r.pertinenze ?? []).join(" ")),
     stima: num(r.valore_stima),
+    // ammessa alla classifica dei maggiori ribassi: solo «sì» (true); assente negli altri casi, senza dire perché
+    rib: ammessaAiRibassi({
+      valoreStima: num(r.valore_stima), offertaMinima: num(r.offerta_minima), prezzoBase: num(r.prezzo_base),
+      descrizione: r.descrizione, numeroLotto: r.numero_lotto, lottiInVendita: r.lotti_in_vendita ?? 1,
+      esitoLotto: r.esito_lotto ?? null, valoreMercato: num(r.valore_mercato ?? null), categoria: r.categoria, mq: r.mq,
+    }) ? true : undefined,
     fl: bandiera({ dataVendita: new Date(r.vendita), pubblicata: r.data_pubblicazione, oggi: c.oggi }),
     pub: r.data_pubblicazione ? isoData(r.data_pubblicazione) : null,
   };
@@ -227,6 +241,7 @@ export function verificaPubblico(file: Record<string, unknown>, r?: Pick<Riga, "
   visita(file, "");
   if ("plan" in file && file.plan !== undefined && file.plan !== true) problemi.push("plan può essere solo true o assente");
   if ("storia" in file && file.storia !== undefined && file.storia !== true) problemi.push("storia può essere solo true o assente");
+  if ("rib" in file && file.rib !== undefined && file.rib !== true) problemi.push("rib può essere solo true o assente");
   // asta con problema grave: la nostra descrizione non deve uscire (resta solo quella ufficiale del PVP)
   if (r && r.esito === "ok" && file.descrAi && problemiGravi(r.testi_perizia).length > 0)
     problemi.push("asta con problema grave: la nostra descrizione non deve uscire");

@@ -178,7 +178,7 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
     conRibasso: (a: object, adesso: number) => boolean; comuniDi: (aste: object[], prov: string) => string[]; RIB_MAX: number };
   const ADESSO = new Date("2026-12-21T12:00").getTime();
   const asta = (id: number, stima: number | null, off: number | null, altro: object = {}) =>
-    ({ id, stima, off, base: 999999, prov: "Viterbo", com: "Tarquinia", term: "2027-01-10T12:00", data: "2027-01-11T10:00", tip: "Appartamento", ...altro });
+    ({ id, stima, off, rib: true, base: 999999, prov: "Viterbo", com: "Tarquinia", term: "2027-01-10T12:00", data: "2027-01-11T10:00", tip: "Appartamento", ...altro });
   const sezione = home.slice(home.indexOf('<section id="ribassi"'), home.indexOf("</section>", home.indexOf('<section id="ribassi"')));
 
   it("il vecchio nome non c'è più: home, menu, metadati, codice e stile", () => {
@@ -224,6 +224,9 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
   });
   it("solo aste con entrambi i valori, offerta minima sotto la stima e termine non scaduto", () => {
     expect(conRibasso(asta(1, 100000, 80000), ADESSO)).toBe(true);
+    // senza «rib» (dato sbagliato secondo l'esportazione, o indice vecchio) l'asta non entra nella classifica
+    expect(conRibasso(asta(1, 100000, 80000, { rib: undefined }), ADESSO)).toBe(false);
+    expect(conRibasso(asta(1, 100000, 80000, { rib: false }), ADESSO)).toBe(false);
     expect(conRibasso(asta(1, null, 80000), ADESSO)).toBe(false);
     expect(conRibasso(asta(1, 100000, null), ADESSO)).toBe(false);
     expect(conRibasso(asta(1, 0, 80000), ADESSO)).toBe(false);

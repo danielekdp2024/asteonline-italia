@@ -37,6 +37,7 @@ import { fotoDichiarate, limiteFoto, limiteFotoValido } from "./dati.js";
 import { datiPubblici, planimetriePronte, verificaPubblico, type Riga } from "./pubblico.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
 import { asteConRibassi } from "./storia.js";
+import { lottiPerProcedura } from "./ribassi.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -67,6 +68,9 @@ async function main() {
               'sintesi', c.dati->'sintesi', 'descrizione', c.dati->'descrizione',
               'costi_regolarizzazione', c.dati->'costi_regolarizzazione',
               'costo_regolarizzazione_motivo', c.dati->'costo_regolarizzazione_motivo') testi_perizia,
+            -- per la classifica dei maggiori ribassi (ribassi.ts): servono solo a decidere, non escono nei file pubblici
+            c.dati->'_metodo_lotto'->>'esito' esito_lotto,
+            case when jsonb_typeof(c.dati->'valore_mercato_euro') = 'number' then c.dati->>'valore_mercato_euro' end valore_mercato,
             -- regione mancante (annuncio senza provincia): la più frequente tra le aste dello stesso tribunale
             coalesce(a.regione, (select b.regione from aste b where b.tribunale = a.tribunale and b.regione is not null
                                   group by b.regione order by count(*) desc limit 1)) regione_stimata,
@@ -91,6 +95,8 @@ async function main() {
   // lettura a parte e tollerante: se la tabella non c'è ancora, l'elenco delle aste esce lo stesso
   const conPlanimetria = await planimetriePronte(conn.q);
   for (const r of righe) r.planimetria_pronta = conPlanimetria.has(String(r.id_annuncio));
+  const lotti = lottiPerProcedura(righe);
+  for (const r of righe) r.lotti_in_vendita = lotti(r);
   const conRibassi = await asteConRibassi(conn.q, ASTA_IN_VENDITA);
   for (const r of righe) r.storia_ribassi = conRibassi.has(String(r.id_annuncio));
   const [ultima] = await conn.q<{ fine: Date }>(

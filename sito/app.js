@@ -112,8 +112,9 @@
   // <ribassi>
   var RIB_MAX = 12;
   function ribasso(a){ return 1 - a.off / a.stima; }
-  // entrambi i valori, offerta minima sotto la stima, termine per le offerte non scaduto
-  function conRibasso(a, adesso){ return a.stima > 0 && a.off > 0 && a.off < a.stima && !!a.term && new Date(a.term).getTime() > adesso; }
+  // entrambi i valori, offerta minima sotto la stima, termine per le offerte non scaduto; e «rib», che l'esportazione mette
+  // solo alle aste senza segnali di dato sbagliato (quota con la stima dell'intero, lotto non confermato, importi letti male)
+  function conRibasso(a, adesso){ return a.rib === true && a.stima > 0 && a.off > 0 && a.off < a.stima && !!a.term && new Date(a.term).getTime() > adesso; }
   function maggioriRibassi(aste, prov, com, adesso){
     var p = norm(prov), c = norm(com);
     if (!p) return [];
@@ -500,7 +501,7 @@
     // riquadro «Scheda Analisi di questa asta»: il pulsante porta il numero dell'asta
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
     // dati della vendita
-    var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
+    var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di stima', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
       a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
       a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
@@ -515,7 +516,7 @@
     $('sc-off').textContent = euro(a.off);
     var diff = a.stima && a.off && a.stima > a.off ? Math.floor((1 - a.off / a.stima) * 100) : 0;   // per difetto, come nelle card dei ribassi
     $('sc-stima').hidden = !a.stima;
-    $('sc-stima').innerHTML = a.stima ? 'Valore di perizia ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di perizia</b>' : '') : '';
+    $('sc-stima').innerHTML = a.stima ? 'Valore di stima ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di stima</b>' : '') : '';
     $('sc-data').textContent = data(a.data) + (ora(a.data) ? ' · ' + ora(a.data) : '');
     $('sc-giorni').textContent = giorniA(a.data);
     var agg = new Date(d.aggiornato);

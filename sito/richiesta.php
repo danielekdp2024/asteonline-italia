@@ -29,6 +29,38 @@ header('Cache-Control: no-store');
 const CONSENSO_EMAIL = 'Acconsento a essere contattato per email per la consulenza';
 const CONSENSO_TELEFONO = 'Acconsento a essere contattato per telefono per la consulenza';
 const MAX_ORA = 5;
+// Da dove arriva la richiesta: chiave del campo «origine» => come si legge nella mail. Chiave vuota = «sito».
+const ORIGINI = ['ebook' => "ebook «Il prezzo basso non basta» (link della mail)", 'pagina' => "pagina di un'asta",
+                 'mail' => 'link di una nostra mail', 'scheda' => 'link nella Scheda Analisi'];
+const FILE_CONTEGGIO = 'aoi-consulenze-conteggio.json';
+const GIORNI_CONTEGGIO = 400;
+
+/**
+ * Contatore delle richieste di consulenza per giorno e per origine: SOLO numeri, nessun dato di chi scrive.
+ * File nella cartella dei limiti: {"2026-12-22": {"sito": 2, "pagina": 1}, …}, ultimi GIORNI_CONTEGGIO giorni.
+ * $aggiungi = false legge soltanto. Ritorna i numeri del giorno; se il file non si può leggere o scrivere, quelli che ha
+ * (una richiesta non si perde mai per colpa del contatore).
+ */
+function conteggio_consulenze(string $cartella, string $giorno, string $origine, bool $aggiungi): array {
+  $voci = array_fill_keys(array_merge(['sito'], array_keys(ORIGINI)), 0);
+  $file = rtrim($cartella, '/') . '/' . FILE_CONTEGGIO;
+  $h = @fopen($file, 'c+');
+  if ($h === false) return $voci;
+  if (!flock($h, $aggiungi ? LOCK_EX : LOCK_SH)) { fclose($h); return $voci; }
+  $tutto = json_decode((string) stream_get_contents($h), true);
+  if (!is_array($tutto)) $tutto = [];
+  foreach (($tutto[$giorno] ?? []) as $k => $n) if (isset($voci[$k]) && is_int($n) && $n >= 0) $voci[$k] = $n;
+  if ($aggiungi && isset($voci[$origine])) {
+    $voci[$origine]++;
+    $tutto[$giorno] = array_filter($voci);
+    $limite = date('Y-m-d', strtotime($giorno . ' -' . GIORNI_CONTEGGIO . ' days'));
+    $tutto = array_filter($tutto, fn($g) => is_string($g) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $g) && $g >= $limite, ARRAY_FILTER_USE_KEY);
+    ksort($tutto);
+    ftruncate($h, 0); rewind($h); fwrite($h, json_encode($tutto)); fflush($h);
+  }
+  flock($h, LOCK_UN); fclose($h);
+  return $voci;
+}
 
 function rispondi(int $codice, array $dati): void {
   http_response_code($codice);
@@ -66,8 +98,10 @@ $okEmail = campo('consenso_email', 5) === '1';
 $okTelefono = campo('consenso_telefono', 5) === '1';
 $astaId = preg_match('/^\d{1,12}$/', campo('asta', 12)) ? campo('asta', 12) : '';
 $pagina = una_riga(campo('pagina', 300));
-// origine della richiesta (13/12): «ebook» = dal link della mail dell'ebook «Il prezzo basso non basta» (#consulenza-ebook)
-$origine = campo('origine', 10) === 'ebook' ? 'ebook' : '';
+// origine della richiesta (13/12): «ebook» = dal link della mail dell'ebook «Il prezzo basso non basta» (#consulenza-ebook).
+// Dal 22/12/2026 anche «pagina» (modulo nella pagina di un'asta), «mail» (link di una nostra mail, ?da=mail) e «scheda»
+// (link nella Scheda Analisi, ?da=scheda). Ogni altro valore vale «sito».
+$origine = in_array(campo('origine', 10), array_keys(ORIGINI), true) ? campo('origine', 10) : '';
 
 $mancano = [];
 if ($nome === '') $mancano[] = 'nome';
@@ -115,6 +149,10 @@ $base = $schema . '://' . $host . rtrim(str_replace('\\', '/', dirname($_SERVER[
 // ── email ──
 date_default_timezone_set('Europe/Rome');
 $quando = date('d/m/Y \a\l\l\e H:i');
+// contatore per giorno e origine (solo numeri): qui si legge, si scrive dopo che la mail è partita
+$voceOrigine = $origine === '' ? 'sito' : $origine;
+$oggiPerOrigine = conteggio_consulenze($cartellaLimiti, date('Y-m-d'), $voceOrigine, false);
+$oggiPerOrigine[$voceOrigine]++;
 if ($asta) {
   $titoloAsta = trim(($asta['tip'] ?? 'Immobile') . ' a ' . ($asta['com'] ?? ''));
   $oggetto = "Richiesta di consulenza: $titoloAsta (asta $astaId)";
@@ -142,7 +180,8 @@ $corpo = implode("\n", array_merge(
   ['CONSENSI (caselle obbligatorie, non preselezionate)', "  Accettato: «" . CONSENSO_EMAIL . "» il $quando",
    "  Accettato: «" . CONSENSO_TELEFONO . "» il $quando", "  Informativa privacy: presa visione", "  Indirizzo IP: $ip",
    "  Pagina: " . ($pagina !== '' ? $pagina : $base),
-   "  Origine: " . ($origine === 'ebook' ? "ebook «Il prezzo basso non basta» (link della mail)" : 'sito'), ''],
+   "  Origine: " . (ORIGINI[$origine] ?? 'sito'),
+   "  Richieste di oggi per origine, questa compresa: " . implode(' · ', array_map(fn($k, $n) => "$k $n", array_keys($oggiPerOrigine), $oggiPerOrigine)), ''],
   ['La prima consulenza è sempre gratuita: ricontattare nel più breve tempo possibile.']
 ));
 
@@ -170,4 +209,5 @@ if (!$ok) {
 
 $invii[] = $adesso;
 @file_put_contents($fileLimite, json_encode($invii), LOCK_EX);
+conteggio_consulenze($cartellaLimiti, date('Y-m-d'), $voceOrigine, true);
 rispondi(200, ['ok' => true]);

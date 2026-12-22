@@ -121,7 +121,7 @@ if ($metodo === 'GET') {
   // Mai l'esito, la scheda o il suo link, anche se il database ne restituisse di più (migration 0015 non ancora applicata).
   if (is_array($r) && !empty($r['ok'])) {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo',
-      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate', 'rintraccio']));
+      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate', 'rintraccio', 'senza_scheda']));
     if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
   }
   risposta_funzione($r);

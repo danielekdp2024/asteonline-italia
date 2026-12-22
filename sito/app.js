@@ -538,6 +538,14 @@
       origine: 'ebook'
     };
   }
+  // Origine della richiesta di consulenza (Daniele, 22/12/2026): «mail» e «scheda» arrivano dai link delle nostre mail e
+  // della Scheda Analisi, che portano ?da=mail oppure ?da=scheda prima di #consulenza; «pagina» è il modulo nella pagina di
+  // un'asta; «ebook» resta quello di #consulenza-ebook. In ogni altro caso l'origine è vuota («sito»). Solo una sigla:
+  // serve a contare le richieste per provenienza, senza dati di chi scrive.
+  function origineRichiesta(cerca, suAsta, daVista) {
+    var m = /[?&]da=(mail|scheda)(?:&|$)/.exec(cerca || '');
+    return m ? m[1] : suAsta ? 'pagina' : (daVista || '');
+  }
   // </consulenza>
   var chiusuraBase = { titolo: $('h-chiusura').textContent, testo: $('p-chiusura').textContent };
   var origineConsulenza = '';
@@ -746,7 +754,7 @@
     dati.append('messaggio', $('c-msg').value.trim()); dati.append('consenso_email', '1'); dati.append('consenso_telefono', '1');
     dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
     dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
-    dati.append('origine', astaCorrente ? '' : origineConsulenza);
+    dati.append('origine', origineRichiesta(location.search, !!astaCorrente, origineConsulenza));
     dati.append('gettone', gettone);
     invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
     fetch('richiesta.php', { method: 'POST', body: dati })

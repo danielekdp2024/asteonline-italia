@@ -11,6 +11,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const app = readFileSync("sito/app.js", "utf8");
 const pezzo = app.slice(app.indexOf("// <consulenza>"), app.indexOf("// </consulenza>"));
 const testiConsulenza = new Function(`${pezzo}; return testiConsulenza;`)() as (h: string) => { titolo: string; testo: string; origine: string } | null;
+const origineRichiesta = new Function(`${pezzo}; return origineRichiesta;`)() as (cerca: string, suAsta: boolean, daVista: string) => string;
+
+describe("origine della richiesta di consulenza (22/12/2026)", () => {
+  it("«mail» e «scheda» dal link, «pagina» dalla pagina di un'asta, «ebook» dalla sua vista, altrimenti vuota", () => {
+    expect(origineRichiesta("?da=mail", false, "")).toBe("mail");
+    expect(origineRichiesta("?da=scheda", false, "")).toBe("scheda");
+    expect(origineRichiesta("?utm_source=x&da=mail&y=1", true, "ebook")).toBe("mail");     // il link di arrivo vale più della pagina
+    expect(origineRichiesta("", true, "")).toBe("pagina");
+    expect(origineRichiesta("", true, "ebook")).toBe("pagina");
+    expect(origineRichiesta("", false, "ebook")).toBe("ebook");
+    expect(origineRichiesta("", false, "")).toBe("");
+    for (const altro of ["?da=altro", "?da=mailx", "?da=", "?xda=mail", "?da=<script>"]) expect(origineRichiesta(altro, false, "")).toBe("");
+  });
+  it("il modulo la manda a richiesta.php", () => {
+    expect(app).toContain("dati.append('origine', origineRichiesta(location.search, !!astaCorrente, origineConsulenza));");
+  });
+});
 
 describe("vista #consulenza-ebook", () => {
   it("titolo e sottotitolo dell'ebook solo con #consulenza-ebook", () => {
@@ -29,12 +46,12 @@ describe("vista #consulenza-ebook", () => {
 });
 
 const HA_PHP = spawnSync("php", ["-v"]).status === 0;
-let php: ChildProcess, porta = 0, uscita = "";
+let php: ChildProcess, porta = 0, uscita = "", cartella = "";
 
 describe.skipIf(!HA_PHP)("richiesta.php: origine della richiesta", () => {
   beforeAll(async () => {
     const d = mkdtempSync(join(tmpdir(), "cons-"));
-    uscita = join(d, "posta.txt");
+    uscita = join(d, "posta.txt"); cartella = d;
     const imp = join(d, "impostazioni-consulenza.php");
     writeFileSync(imp, `<?php return ['destinatario' => 'info@esempio.it', 'mittente' => 'sito@esempio.it', 'modo' => 'file', 'file_prova' => '${uscita}', 'cartella_limiti' => '${d}'];`);
     porta = 20000 + Math.floor(Math.random() * 20000);
@@ -59,5 +76,23 @@ describe.skipIf(!HA_PHP)("richiesta.php: origine della richiesta", () => {
     expect(mail[1]).toContain("Origine: sito");
     expect(mail[2]).toContain("Origine: sito");
     expect(mail[2]).not.toContain("<script>");
+  });
+
+  it("«pagina», «mail» e «scheda»: riga «Origine» e contatore per giorno e origine, solo numeri", async () => {
+    expect((await invia({ origine: "pagina", nome: "Ada Bianchi", recapito: "ada@esempio.it" })).j.ok).toBe(true);
+    expect((await invia({ origine: "mail" })).j.ok).toBe(true);
+    const mail = readFileSync(uscita, "utf8").split("==== ").filter(Boolean);
+    expect(mail[3]).toContain("Origine: pagina di un'asta");
+    expect(mail[3]).toContain("Richieste di oggi per origine, questa compresa: sito 2 · ebook 1 · pagina 1 · mail 0 · scheda 0");
+    expect(mail[4]).toContain("Origine: link di una nostra mail");
+    expect(mail[4]).toContain("Richieste di oggi per origine, questa compresa: sito 2 · ebook 1 · pagina 1 · mail 1 · scheda 0");
+    expect(mail[3]).toContain("Oggetto: Richiesta di consulenza (senza asta specifica)");
+    const testo = readFileSync(join(cartella, "aoi-consulenze-conteggio.json"), "utf8");
+    const conteggio = JSON.parse(testo) as Record<string, Record<string, number>>;
+    const oggi = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(new Date());
+    expect(conteggio).toEqual({ [oggi]: { sito: 2, ebook: 1, pagina: 1, mail: 1 } });
+    // nel file solo date, sigle e numeri: niente nomi, recapiti o indirizzi
+    expect(testo).toMatch(/^[\[\]{}":,0-9a-z-]+$/);
+    expect(testo).not.toMatch(/Ada|Mario|esempio|333/);
   });
 });

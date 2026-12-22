@@ -2,7 +2,7 @@
  * Client HTTP "educato" verso il PVP.
  * - una richiesta alla volta (coda seriale)
  * - almeno MIN_INTERVALLO_MS tra due richieste + pausa casuale
- * - ritentativi con attesa crescente
+ * - ritentativi con attesa crescente, anche quando la risposta arriva ma si interrompe mentre la si scarica
  * - una richiesta che dopo i ritenti continua a fallire lancia ErroreRichiestaFallita: chi la fa decide se saltarla
  * - dopo MAX_RICHIESTE_FALLITE_CONSECUTIVE richieste DIVERSE fallite di fila (nessun successo in mezzo)
  *   l'esecuzione si interrompe (ErroreFatale): il PVP è giù, non è un file rotto
@@ -121,11 +121,19 @@ export async function primoContatto<T>(fn: () => Promise<T>, minuti = PRIMO_CONT
   }
 }
 
-async function eseguiConRetry(url: string, init: RequestInit): Promise<Response> {
+/**
+ * `leggi` scarica il corpo della risposta (JSON, testo, file) DENTRO il tentativo. Il tempo massimo (TIMEOUT_MS) vale
+ * anche per lo scaricamento: se scade lì, o la connessione cade a metà, o il JSON arriva troncato, è un tentativo fallito
+ * come gli altri e si ritenta. Prima il corpo si leggeva fuori da qui: il 22/12 alle 08:07, con il PVP lento, un tempo
+ * scaduto mentre scaricava una pagina dell'elenco («The operation was aborted due to timeout») ha chiuso la raccolta
+ * del giorno senza nessun ritento.
+ */
+async function eseguiConRetry<T>(url: string, init: RequestInit, leggi: (res: Response) => Promise<T>): Promise<T> {
   for (let tentativo = 0; ; tentativo++) {
     await attendiTurno();
     statistiche.richieste++;
     let motivo: string;
+    let scaricando = false;
     try {
       const res = await fetch(url, {
         ...init,
@@ -133,8 +141,10 @@ async function eseguiConRetry(url: string, init: RequestInit): Promise<Response>
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.ok) {
+        scaricando = true;
+        const dato = await leggi(res);
         richiesteFalliteConsecutive = 0;
-        return res;
+        return dato;
       }
       if (res.status === 404) {
         richiesteFalliteConsecutive = 0;
@@ -148,7 +158,7 @@ async function eseguiConRetry(url: string, init: RequestInit): Promise<Response>
       }
     } catch (e) {
       if (e instanceof ErroreNonTrovato || e instanceof ErroreFatale || e instanceof ErroreRichiestaFallita) throw e;
-      motivo = motivoTecnico(e);
+      motivo = scaricando ? `risposta non scaricata per intero: ${motivoTecnico(e)}` : motivoTecnico(e);
     }
     statistiche.errori++;
     if (tentativo + 1 >= MAX_TENTATIVI) richiestaFallita(url, motivo);
@@ -158,30 +168,34 @@ async function eseguiConRetry(url: string, init: RequestInit): Promise<Response>
   }
 }
 
-/** Accoda la richiesta: ne parte sempre una sola alla volta. */
-export function richiesta(url: string, init: RequestInit = {}): Promise<Response> {
-  const p = coda.then(() => eseguiConRetry(url, init));
+/** Accoda la richiesta: ne parte sempre una sola alla volta. Il corpo si scarica dentro la coda e dentro i tentativi. */
+function accoda<T>(url: string, init: RequestInit, leggi: (res: Response) => Promise<T>): Promise<T> {
+  const p = coda.then(() => eseguiConRetry(url, init, leggi));
   coda = p.catch(() => undefined);
   return p;
 }
 
-export async function getJson(url: string): Promise<unknown> {
-  return (await richiesta(url)).json();
+/** Solo la risposta, senza scaricarne il corpo: chi lo legge da sé non ha il ritento sullo scaricamento. */
+export function richiesta(url: string, init: RequestInit = {}): Promise<Response> {
+  return accoda(url, init, async (res) => res);
 }
 
-export async function postJson(url: string, body: unknown): Promise<unknown> {
-  const res = await richiesta(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  return res.json();
+export function getJson(url: string): Promise<unknown> {
+  return accoda(url, {}, (res) => res.json() as Promise<unknown>);
 }
 
-export async function getTesto(url: string): Promise<string> {
-  return (await richiesta(url)).text();
+export function postJson(url: string, body: unknown): Promise<unknown> {
+  return accoda(
+    url,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    (res) => res.json() as Promise<unknown>,
+  );
 }
 
-export async function getBinario(url: string): Promise<Buffer> {
-  return Buffer.from(await (await richiesta(url)).arrayBuffer());
+export function getTesto(url: string): Promise<string> {
+  return accoda(url, {}, (res) => res.text());
+}
+
+export function getBinario(url: string): Promise<Buffer> {
+  return accoda(url, {}, async (res) => Buffer.from(await res.arrayBuffer()));
 }

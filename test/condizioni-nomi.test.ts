@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -63,5 +63,25 @@ describe("condizioni di vendita: nome del prodotto e recesso", () => {
       expect(testo(pagina)).not.toMatch(/disd\w+ (dal|nel|con il|tramite il) (link|portale)/i);
     }
     expect(pagamento).toContain("a.textContent = 'Aggiorna la carta o vedi i pagamenti'");
+  });
+
+  // Daniele, 22/12/2026 (decisione definitiva): le Schede Analisi sono un acquisto a sé, senza collegamento con la
+  // consulenza. Nessuno sconto né restituzione delle Schede con la firma del mandato: nessuna pagina può prometterlo.
+  it("nessuna pagina promette uno sconto o una restituzione delle Schede sulla consulenza", () => {
+    const VIETATE = [
+      /scont\w*[^.]{0,80}(consulen|mandato|incarico)/i, /(consulen|mandato|incarico)[^.]{0,80}scont/i,
+      /scal\w*[^.]{0,40}(costo|prezzo|compenso|onorario)[^.]{0,40}(consulen|mandato|incarico)/i,
+      /(restitu|rimbors|detra|decurt)\w*[^.]{0,60}sched\w*[^.]{0,80}(consulen|mandato|incarico)/i,
+      /(consulen|mandato|incarico)[^.]{0,80}(restitu|rimbors|detra|decurt)\w*[^.]{0,40}sched/i,
+    ];
+    const file = readdirSync("sito").filter((f) => /\.(html|js|php)$/.test(f));
+    expect(file).toEqual(expect.arrayContaining(["index.html", "condizioni-di-vendita.html", "pagamento.html", "analisi.html", "app.js"]));
+    for (const f of file) {
+      const t = testo(readFileSync(`sito/${f}`, "utf8"));
+      for (const r of VIETATE) expect([f, r.source, r.test(t)]).toEqual([f, r.source, false]);
+    }
+    // la regola riconosce le frasi che deve fermare
+    for (const frase of ["Se firmi il mandato ti scontiamo le Schede acquistate", "Il costo delle Schede viene scalato dal compenso della consulenza",
+                         "con il mandato ti rimborsiamo le Schede Analisi"]) expect(VIETATE.some((r) => r.test(frase))).toBe(true);
   });
 });

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 /**
  * Condizioni di vendita (Daniele, 21/12/2026: ok del legale al nome «Scheda Analisi»).
  * Il nome del prodotto e delle offerte è quello che il cliente vede al pagamento; le tre frasi della casella del recesso
- * restano parola per parola quelle di pagamento.html, che non si toccano.
+ * sono parola per parola quelle di pagamento.html.
+ * Legale, 22/12/2026: il recesso è sempre «entro 14 giorni dal pagamento»; la disdetta dell'abbonamento ha un solo canale,
+ * la mail a clienti@ (il portale clienti di Stripe resta solo per carta e storico dei pagamenti).
  */
 const condizioni = readFileSync("sito/condizioni-di-vendita.html", "utf8");
 const pagamento = readFileSync("sito/pagamento.html", "utf8");
@@ -35,5 +37,31 @@ describe("condizioni di vendita: nome del prodotto e recesso", () => {
     expect(Object.keys(frasi).sort()).toEqual(["abbonamento", "pacchetto", "singola"]);
     const t = testo(condizioni);
     for (const frase of Object.values(frasi)) expect(t).toContain(`☐ «${frase}»`);
+    expect(frasi.pacchetto).toBe("Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni dal pagamento con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.");
+    // la casella già scritta nella pagina (prima che lo script la aggiorni) è la stessa
+    expect(testo(pagamento)).toContain(frasi.pacchetto);
+  });
+
+  it("recesso: ovunque «entro 14 giorni dal pagamento»", () => {
+    for (const [nome, pagina] of [["condizioni", condizioni], ["pagamento", pagamento]] as const) {
+      const volte = [...testo(pagina).matchAll(/reced\w+ entro 14 giorni(.{0,14})/g)].map((m) => m[1]);
+      expect([nome, volte.length > 0]).toEqual([nome, true]);
+      for (const dopo of volte) expect([nome, dopo.startsWith(" dal pagamento")]).toEqual([nome, true]);
+    }
+  });
+
+  it("disdetta dell'abbonamento: un solo canale, la mail a clienti@; il portale resta per carta e pagamenti", () => {
+    const c = testo(condizioni), p = testo(pagamento);
+    expect(c).toContain("Come si disdice: in qualsiasi momento, scrivendo a clienti@asteonlineitalia.it dall'indirizzo email dell'abbonamento.");
+    expect(c).toContain("può riattivare l'abbonamento scrivendo allo stesso indirizzo");
+    expect(c).toContain("Si chiude solo con la disdetta per email, con effetto a fine periodo");
+    expect(c).toContain("Dal portale non si disdice e non si cambia piano.");
+    expect(p).toContain("L'abbonamento si disdice scrivendo a clienti@asteonlineitalia.it");
+    expect(pagamento).toContain("L\\u2019abbonamento si disdice scrivendo a clienti@asteonlineitalia.it. Le regole sono nelle");
+    for (const pagina of [condizioni, pagamento]) {
+      expect(pagina).not.toMatch(/Gestisci o disdici/);
+      expect(testo(pagina)).not.toMatch(/disd\w+ (dal|nel|con il|tramite il) (link|portale)/i);
+    }
+    expect(pagamento).toContain("a.textContent = 'Aggiorna la carta o vedi i pagamenti'");
   });
 });

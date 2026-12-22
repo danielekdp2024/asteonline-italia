@@ -19,7 +19,8 @@ return [
   // (tabella sito_segreti) non ha effetto; dopo, il database rifiuta le chiamate che non la portano.
   // Istruzioni in fondo a supabase/migrations/0022_limiti_nel_database.sql. Non va mai nel repo.
   // 'firma_db' => 'segreto-lungo-e-a-caso',
-  // pagamento.php: link fisso del portale clienti di Stripe («Gestisci o disdici l'abbonamento»), lo stesso delle mail.
+  // pagamento.php: link fisso del portale clienti di Stripe («Aggiorna la carta o vedi i pagamenti»), lo stesso delle mail.
+  // Serve solo per carta e storico dei pagamenti: la disdetta si chiede per email a clienti@ (legale, 22/12/2026).
   // È quello stampato da `python -m servizio.pagamenti --portale` sul Mac mini. In prova inizia con
   // https://billing.stripe.com/p/login/test_… ; alla messa in linea va sostituito con quello della modalità reale.
   // 'url_portale_clienti' => 'https://billing.stripe.com/p/login/…',

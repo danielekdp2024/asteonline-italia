@@ -112,6 +112,9 @@
   // <ribassi>
   var RIB_MAX = 12;
   function ribasso(a){ return 1 - a.off / a.stima; }
+  // La percentuale che si legge sulla card: intera, per difetto (mai uno sconto più alto di quello vero). La piccola
+  // aggiunta evita che un 57% esatto diventi 56 per un arrotondamento del calcolo.
+  function pctRibasso(a){ return Math.floor(ribasso(a) * 100 + 1e-9); }
   // entrambi i valori, offerta minima sotto la stima, termine per le offerte non scaduto; e «rib», che l'esportazione mette
   // solo alle aste senza segnali di dato sbagliato (quota con la stima dell'intero, lotto non confermato, importi letti male)
   // e con un ribasso non superiore al 60% della stima (tetto deciso il 22/12/2026: sta nell'esportazione, src/sito/ribassi.ts)
@@ -120,10 +123,12 @@
     var p = norm(prov), c = norm(com);
     if (!p) return [];
     return aste.filter(function(a){ return conRibasso(a, adesso) && norm(a.prov) === p && (!c || norm(a.com) === c); })
-      .sort(function(a, b){ return ribasso(b) - ribasso(a) || a.data.localeCompare(b.data) || a.id - b.id; }).slice(0, RIB_MAX);
+      // Ordine (Daniele, 22/12/2026): per la percentuale intera che si legge sulla card, dalla più alta; a parità, per data
+      // della vendita, dalla più vicina. Molte aste hanno lo stesso ribasso (57,8%): i millesimi non devono decidere.
+      .sort(function(a, b){ return pctRibasso(b) - pctRibasso(a) || a.data.localeCompare(b.data) || a.id - b.id; }).slice(0, RIB_MAX);
   }
   function prezziRibasso(a){
-    var pct = Math.floor(ribasso(a) * 100);       // per difetto: mai uno sconto più alto di quello vero
+    var pct = pctRibasso(a);
     return '<div class="prezzi prezzi--rib"><span class="base">Valore di stima ' + euro(a.stima) + '</span>' +
       '<span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong>' +
       '<span class="sconto"><b>' + (pct < 1 ? 'meno dell\'1%' : '−' + pct + '%') + '</b> rispetto alla stima · ' + euro(a.stima - a.off) + ' in meno</span></div>';

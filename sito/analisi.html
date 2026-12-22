@@ -25,6 +25,12 @@
   var astaPvp = '';
   try { var qa = new URLSearchParams(location.search).get('asta'); if (qa && /^[1-9][0-9]{0,8}$/.test(qa)) astaPvp = qa; } catch (e) {}
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, giri = 0, codice = null, emailCliente = '', saldoInvio = null;
+  // Rintraccio gratuito (Daniele, 22/12/2026): dal link di un annuncio, finite le Schede Analisi gratuite e senza crediti,
+  // non si chiede il pagamento. Si cerca comunque l'asta e, se si trova, si scrive al cliente con le informazioni
+  // principali: niente Scheda Analisi. La risposta di analizza.php porta rintraccio: true.
+  var rintraccio = false;
+  var AVANZAMENTO_RINTRACCIO = 'Sto cercando l\'asta…';
+  var TESTO_RITARDO_RINTRACCIO = 'Stiamo cercando l\'asta, ma ci vuole più del solito. Ti scriviamo per email entro 24 ore: puoi chiudere questa pagina.';
   var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la Scheda Analisi…' };
   var TESTO_RITARDO = 'Stiamo preparando la tua Scheda Analisi, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
   var TESTO_TECNICO = 'Non siamo riusciti a completare la richiesta per un problema tecnico. La Scheda Analisi non ti è stata scalata: ti scriviamo entro 24 ore.';
@@ -55,10 +61,23 @@
   // 1. subito dopo l'invio il modulo lascia il posto alla conferma; sotto, l'avanzamento
   function ricevuta(posizione){
     $('f').hidden = true; $('intro').hidden = true;
-    var p = el('p'); p.append('Stiamo cercando l\'asta e preparando la tua Scheda Analisi: te la mandiamo a ', el('strong', maschera(emailCliente)),
+    var p = el('p');
+    if (rintraccio) p.append('Hai usato le tue Schede Analisi gratuite. Cerchiamo comunque l\'asta: se la troviamo ti scriviamo a ', el('strong', maschera(emailCliente)),
+      ' con le informazioni principali, ' + tempoConsegna(posizione) + '. Puoi chiudere questa pagina.');
+    else p.append('Stiamo cercando l\'asta e preparando la tua Scheda Analisi: te la mandiamo a ', el('strong', maschera(emailCliente)),
       ', ' + tempoConsegna(posizione) + '. Puoi chiudere questa pagina.');
     var av = el('p', '', 'avanzamento'); av.id = 'avanzamento'; av.hidden = true;
-    mostra(el('p', 'Richiesta ricevuta.', 'titolo-esito'), p, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), av);
+    mostra(el('p', 'Richiesta ricevuta.', 'titolo-esito'), p, el('p', rintraccio ? 'Se non trovi la mail, controlla anche nella cartella Spam.' : 'Se non la trovi, controlla anche nella cartella Spam.'), av);
+  }
+  // 3 bis. rintraccio gratuito: asta trovata e mail partita. Nessuna Scheda Analisi, nessun saldo da mostrare.
+  function rintracciata(x){
+    var dove = maschera(emailCliente) || x.email || 'la tua email';
+    var dopo = el('p'); dopo.append('Prima di offrire ti serve sapere se è occupata, se ci sono abusi e quali spese restano a tuo carico: lo trovi nella ',
+      link('index.html#prezzi', 'Scheda Analisi'), '.');
+    var altro = el('button', 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
+    var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
+    mostra(el('p', 'Abbiamo trovato l\'asta: ti abbiamo scritto a ' + dove + '.', 'titolo-esito'),
+           el('p', 'Nella mail trovi le informazioni principali e i link per vedere l\'asta. Se non la trovi, controlla anche nella cartella Spam.'), dopo, azioni);
   }
   // 3. Scheda Analisi inviata
   function inviata(x){
@@ -81,20 +100,23 @@
   }
   function nuovo(){
     if (astaPvp) { location.href = 'index.html#asta/' + astaPvp; return; }
-    chiudi(); codice = null; saldoInvio = null; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;
+    chiudi(); codice = null; saldoInvio = null; rintraccio = false; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;
     $('esito').hidden = true; $('esito').replaceChildren(); $('a-link').focus();
   }
   function chiedi(){
     if (!codice) return;
     fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
       if (!x.ok) { avanzamento(''); return attendi(30000); }
+      if (x.rintraccio === true) rintraccio = true;
+      if (rintraccio && x.stato === 'pronta' && x.email_inviata) { avanzamento('Asta trovata: ti abbiamo scritto.'); chiudi(); setTimeout(function(){ rintracciata(x); }, 1500); return; }
       if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda Analisi inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
       if (x.stato === 'attesa_pagamento') { servePagamento(); return; }
       if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
       if (x.stato === 'errore') { chiudi(); mostra(el('p', TESTO_TECNICO), pulsanteConsulenza()); return; }
       // 5. oltre 15 minuti (errori temporanei o servizio fermo): messaggio onesto, si continua a controllare più piano
       var lento = (x.minuti >= 15) || (x.attesa_tecnica && Date.now() - avvio > 15 * 60000) || x.servizio_attivo === false;
-      avanzamento(lento ? TESTO_RITARDO : (AVANZAMENTO[x.stato] || AVANZAMENTO.in_ricerca_perizia));
+      if (rintraccio) avanzamento(lento ? TESTO_RITARDO_RINTRACCIO : AVANZAMENTO_RINTRACCIO);
+      else avanzamento(lento ? TESTO_RITARDO : (AVANZAMENTO[x.stato] || AVANZAMENTO.in_ricerca_perizia));
       if (x.minuti >= 60) { chiudi(); return; }                 // dopo un'ora si smette di controllare: la Scheda Analisi arriva per email
       attendi(lento ? 30000 : 5000);
     }).catch(function(){ attendi(15000); });
@@ -126,6 +148,7 @@
       if (!x.ok) throw new Error(x.errore || '');
       $('a-stato').textContent = ''; giri = 0; avvio = Date.now(); codice = x.codice; emailCliente = email;
       saldoInvio = typeof x.saldo === 'number' ? x.saldo : null;
+      rintraccio = x.rintraccio === true;
       if (x.serve_pagamento) { servePagamento(); return; }
       ricevuta(x.posizione); attendi(3000);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });

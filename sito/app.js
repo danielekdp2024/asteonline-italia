@@ -429,9 +429,7 @@
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
       a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
-      a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null,
-      // planimetrie: solo nella Scheda Analisi, qui nessun file né link (Daniele, 21/12/2026)
-      a.plan ? ['Planimetria', 'Disponibile nella Scheda Analisi'] : null].filter(Boolean);
+      a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
     $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';

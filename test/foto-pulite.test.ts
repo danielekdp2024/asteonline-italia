@@ -102,18 +102,14 @@ describe("esportazione e pagine pubbliche", () => {
     expect(esporta).toMatch(/const online = pulite \? .* : fotoOnline\.has\(id\) && !r\.foto_esterne;/);
     expect(esporta).toMatch(/togli: process\.env\.FOTO_TOGLI_ESTERNE === "1" \? daTogliere : \[\]/);
   });
-  it("planimetrie nel sito: solo 0 o 1, nessun file né link", () => {
-    expect(esporta).toMatch(/plan: pulite\?\.aste\[String\(id\)\]\?\.planimetrie \? 1 : 0,/);
+  it("planimetrie nel sito: nessun campo, file o link (la voce la gestiscono #122/#125, Daniele 22/12)", () => {
+    expect(esporta).not.toMatch(/\bplan:/);
     expect(esporta).not.toMatch(/planimetria-|\.pdf/);
   });
   it("nessuna citazione dei portali nelle pagine e negli script del sito", () => {
     for (const f of readdirSync("sito").filter((x) => /\.(html|js)$/.test(x))) {
       expect(readFileSync(join("sito", f), "utf8"), f).not.toMatch(/astalegale|fallco|astegiudiziarie/i);
     }
-  });
-  it("la scheda mostra solo la voce «Planimetria: Disponibile nella Scheda Analisi»", () => {
-    const app = readFileSync("sito/app.js", "utf8");
-    expect(app).toMatch(/a\.plan \? \['Planimetria', 'Disponibile nella Scheda Analisi'\] : null/);
   });
 });
 

@@ -30,7 +30,7 @@
  * Spento (default) il sito resta com'è: solo foto PVP. Le aste che hanno sul server foto di altri siti dei giri fino
  * al 17/12 (Fallco col watermark) le sostituiscono con le pulite; quelle senza versioni pulite le tolgono dal server
  * solo con FOTO_TOGLI_ESTERNE=1 (finché è spento restano lì come oggi, non collegate da nessuna pagina).
- * Planimetrie: nel sito solo «plan» (quante), per la voce «Planimetria: Disponibile nella Scheda Analisi».
+ * Planimetrie: nel sito niente (né file, né link, né voci). La voce «Planimetria» la gestiscono #122/#125 (Daniele, 22/12).
  */
 import "dotenv/config";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -231,8 +231,6 @@ async function main() {
       base: num(r.prezzo_base),
       data: r.vendita,
       foto: nFoto,
-      // planimetrie: solo QUANTE (voce «Planimetria: Disponibile nella Scheda Analisi»), mai file né link
-      plan: pulite?.aste[String(id)]?.planimetrie ? 1 : 0,
       occ,
       ab: r.esito === "ok" ? r.abusi : null,
       mq: r.mq,

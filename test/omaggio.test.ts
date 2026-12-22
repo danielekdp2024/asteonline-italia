@@ -8,6 +8,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 let db: PGlite;
+let n = 0;
+let scadenzaVera = "";
 const q = async <T = any>(sql: string, params?: unknown[]) => (await db.query<T>(sql, params as any[])).rows as T[];
 
 beforeAll(async () => {
@@ -18,6 +20,11 @@ beforeAll(async () => {
   }
   await db.exec(`insert into listino (prodotto, nome, prezzo_cent, schede, mesi_validita, ricorrente, attivo)
                  values ('10', 'Pacchetto da 10 schede', 1900, 10, 12, false, true) on conflict do nothing`);
+  // La scadenza vera del codice è quella delle migrazioni; poi qui la si sposta avanti, altrimenti dal 1° gennaio 2027
+  // queste prove (che usano l'orologio vero) fallirebbero tutte e nessuna PR passerebbe più i test.
+  const [vera] = await q<{ scade_il: string }>("select scade_il from omaggi where codice = 'CLUB2026'");
+  scadenzaVera = new Date(vera.scade_il).toISOString();
+  await db.exec("update omaggi set scade_il = '2099-12-31T23:59:00+01:00' where codice = 'CLUB2026'");
 }, 60000);
 
 async function pagamento(email: string, omaggio: string | null, scade: string) {
@@ -59,7 +66,7 @@ describe("codice promozionale dal modulo", () => {
                     indirizzo: "Via Roma 1", cap: "00100", comune: "Roma", provincia: "RM", nazione: "IT" };
   const crea = async (promo: string | null, prodotto = "10") =>
     (await q<{ r: any }>("select pagamento_crea($1, $2, $3::jsonb, true, null, null, $4) r",
-      ["promo@libero.it", prodotto, JSON.stringify(fattura), promo]))[0].r;
+      [`promo${++n}@libero.it`, prodotto, JSON.stringify(fattura), promo]))[0].r; // un indirizzo per ordine: il codice vale una volta sola per indirizzo (migrazione 0025)
 
   it("salva il codice normalizzato nel pagamento", async () => {
     const r = await crea(" club2026 ");
@@ -92,12 +99,13 @@ describe("codice promozionale dal modulo", () => {
 describe("omaggio senza fatturazione", () => {
   const crea = async (promo: string | null, fatturazione: object, prodotto = "10") =>
     (await q<{ r: any }>("select pagamento_crea($1, $2, $3::jsonb, true, null, null, $4) r",
-      ["senzafattura@libero.it", prodotto, JSON.stringify(fatturazione), promo]))[0].r;
+      [`senzafattura${++n}@libero.it`, prodotto, JSON.stringify(fatturazione), promo]))[0].r;
 
   it("omaggio_info: valido con schede e scadenza, poi non valido se sconosciuto o scaduto", async () => {
     const [a] = await q<{ r: any }>("select omaggio_info('club2026') r");
     expect(a.r).toMatchObject({ ok: true, valido: true, codice: "CLUB2026", schede: 3 });
-    expect(new Date(a.r.scade_il).toISOString()).toBe("2026-12-31T22:59:00.000Z");
+    expect(scadenzaVera).toBe("2026-12-31T22:59:00.000Z"); // la scadenza scritta dalle migrazioni: nessuna la cambia
+    expect(new Date(a.r.scade_il).toISOString()).toBe("2099-12-31T22:59:00.000Z");
     expect((await q<{ r: any }>("select omaggio_info('NONESISTE') r"))[0].r).toEqual({ ok: true, valido: false });
     await q("insert into omaggi (codice, schede, scade_il) values ('VECCHIO', 3, now() - interval '1 day')");
     expect((await q<{ r: any }>("select omaggio_info('VECCHIO') r"))[0].r.valido).toBe(false);

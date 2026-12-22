@@ -13,6 +13,11 @@
  * invio troppo rapido (meno di 3 secondi dall'apertura della pagina), massimo 5 richieste all'ora
  * dallo stesso indirizzo IP, lunghezze massime e controllo dei campi anche qui sul server.
  *
+ * Doppio invio (audit M2, 15/12/2026): il modulo manda un «gettone» casuale, uno per compilazione. Un gettone già visto
+ * vuol dire lo stesso modulo inviato di nuovo (doppio clic, pagina ricaricata, rete lenta): si risponde «ok» senza una
+ * seconda mail. Senza gettone (pagina vecchia in cache) si invia come prima. Se la mail non parte il gettone si libera,
+ * così il nuovo tentativo passa. I gettoni sono file vuoti nella cartella dei limiti e si tolgono dopo 7 giorni.
+ *
  * Risponde in JSON: {"ok":true} oppure {"ok":false,"errore":"…"}.
  */
 declare(strict_types=1);
@@ -91,6 +96,21 @@ if (@is_readable($fileLimite)) $invii = json_decode((string) @file_get_contents(
 $invii = array_values(array_filter($invii, fn($t) => is_int($t) && $t > $adesso - 3600));
 if (count($invii) >= MAX_ORA) errore(429, 'Hai già inviato diverse richieste: riprova tra un\'ora oppure attendi che ti ricontattiamo.');
 
+// ── doppio invio: gettone del modulo già visto = la richiesta è già arrivata ──
+$fileGettone = '';
+$gettone = campo('gettone', 64);
+if (preg_match('/^[A-Za-z0-9-]{16,64}$/', $gettone)) {
+  $cartellaGettoni = rtrim($cartellaLimiti, '/');
+  if (mt_rand(1, 50) === 1) // pulizia ogni tanto: solo i gettoni di questo modulo, più vecchi di 7 giorni
+    foreach (glob($cartellaGettoni . '/aoi-gettone-*.txt') ?: [] as $vecchio)
+      if ((int) @filemtime($vecchio) < $adesso - 7 * 86400) @unlink($vecchio);
+  $percorso = $cartellaGettoni . '/aoi-gettone-' . hash('sha256', $gettone . '|aoi') . '.txt';
+  $h = @fopen($percorso, 'x'); // crea solo se non esiste: due invii simultanei non passano entrambi
+  if ($h !== false) { fclose($h); $fileGettone = $percorso; }
+  elseif (@is_file($percorso)) rispondi(200, ['ok' => true, 'doppione' => true]);
+  // cartella non scrivibile: si invia come prima (meglio una mail doppia che una richiesta persa)
+}
+
 // ── l'asta, letta dai dati del sito (non da quello che manda il browser) ──
 $asta = null;
 if ($astaId !== '' && @is_readable(__DIR__ . "/dati/aste/$astaId.json"))
@@ -150,7 +170,10 @@ if ($modo === 'file') {
 } else {
   $ok = mail((string) $imp['destinatario'], intestazione($oggetto), $corpo, implode("\r\n", $intestazioni), '-f' . $mittente);
 }
-if (!$ok) errore(502, 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.');
+if (!$ok) {
+  if ($fileGettone !== '') @unlink($fileGettone); // il nuovo tentativo con lo stesso modulo deve poter passare
+  errore(502, 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.');
+}
 
 $invii[] = $adesso;
 @file_put_contents($fileLimite, json_encode($invii), LOCK_EX);

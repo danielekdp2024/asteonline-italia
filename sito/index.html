@@ -2,23 +2,24 @@
 <html lang="it" data-type="service" data-radius="soft" data-buttons="solid" data-motion>
 <head>
 <meta charset="utf-8">
-<meta name="robots" content="noindex, nofollow"><!-- versione di prova: togliere alla pubblicazione vera -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AsteOnline Italia: aste immobiliari giudiziarie in tutta Italia</title>
-<meta name="description" content="Cerca un'asta immobiliare tra i dati del Portale Vendite Pubbliche: occupazione, difformità, prezzo e data in una scheda chiara. La prima consulenza è sempre gratuita.">
+<meta name="description" content="Cerca un'asta immobiliare: occupazione, difformità, prezzo e data in una scheda chiara. La prima consulenza è sempre gratuita.">
 <meta name="page-type" content="service">
 <meta name="site-kind" content="other">
 <meta name="theme-color" content="#0C2A52">
 <meta property="og:title" content="AsteOnline Italia: aste immobiliari giudiziarie in tutta Italia">
 <meta property="og:description" content="L'essenziale di ogni asta in una scheda chiara, e una consulenza con chi le aste le segue da anni: la prima è sempre gratuita.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="share.jpg">
+<meta property="og:url" content="https://www.asteonlineitalia.it/">
+<meta property="og:image" content="https://www.asteonlineitalia.it/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<!-- <link rel="canonical" href="https://[dominio definitivo]/"> da attivare quando c'è il dominio -->
+<link rel="canonical" href="https://www.asteonlineitalia.it/">
 <link rel="icon" href="assets/logo-asteonline.svg?v=176233dc" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@400;500&display=swap">
+<link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/fonts.css?v=f47674ac">
 <link rel="stylesheet" href="styles.css?v=1ca66f64">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
@@ -70,7 +71,7 @@
   <section class="hero" id="home" data-enter data-day="bianco" data-night="notte" aria-labelledby="h-hero" style="--h:1">
     <div class="wrap">
       <div class="hero-text">
-        <p class="avviso-dati">Dati dal Portale Vendite Pubbliche, aggiornati ogni notte</p>
+        <p class="avviso-dati">Aste aggiornate ogni notte</p>
         <h1 id="h-hero" tabindex="-1">Cerca la tua casa all'asta. Ti diciamo subito cosa sapere.</h1>
         <p class="hero__lead">Occupazione, difformità, prezzo, data di vendita: l'essenziale di ogni asta in tutta Italia, in una scheda chiara. Per l'approfondimento, una consulenza con chi le aste le segue da anni: la prima è sempre gratuita.</p>
         <div class="btn-row"><a class="btn btn--secondary" href="#come">Scopri come funziona</a></div>
@@ -263,7 +264,7 @@
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali.</p></li>
-        <li><h3>Da dove vengono i dati delle aste?</h3><p>Dal Portale Vendite Pubbliche del Ministero della Giustizia, aggiornati ogni notte. Stato di occupazione e difformità sono quelli indicati in perizia.</p></li>
+        <li><h3>I dati delle aste sono affidabili?</h3><p>Sono aggiornati ogni notte. Stato di occupazione e difformità sono quelli indicati in perizia. Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p></li>
       </ul>
     </div>
   </section>
@@ -307,7 +308,7 @@
         <h1 id="h-scheda" tabindex="-1">Scheda asta</h1>
         <p class="muted" id="sc-sotto"></p>
       </div>
-      <div class="galleria" id="sc-galleria" aria-label="Foto dell'immobile dal Portale Vendite Pubbliche"></div>
+      <div class="galleria" id="sc-galleria" aria-label="Foto dell'immobile"></div>
       <div class="colonne">
         <div class="principale">
           <section class="box" aria-labelledby="h-sintesi">
@@ -322,11 +323,11 @@
           <section class="box" aria-labelledby="h-descr">
             <h2 id="h-descr">Descrizione</h2>
             <p style="line-height:1.7" id="sc-descr"></p>
-            <p class="m" id="sc-descr-fonte"></p>
           </section>
           <section class="box" aria-labelledby="h-doc">
             <h2 id="h-doc">Documenti ufficiali</h2>
-            <p class="m">Avviso di vendita, perizia e ordinanza sono pubblicati sul Portale delle Vendite Pubbliche del Ministero della Giustizia.</p>
+            <p class="m">Avviso di vendita, perizia e ordinanza sono i documenti ufficiali dell'asta.</p>
+            <p class="m" id="sc-avvertenza">Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p>
           </section>
         </div>
         <aside class="laterale" aria-label="Offerta e contatto">
@@ -349,6 +350,9 @@
             <p class="muted">Inviando la richiesta confermi di aver letto l&#39;<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>.</p>
             <button class="btn btn--primary" type="submit">Invia la richiesta</button>
             <p class="form__status" role="status" data-form-status></p>
+            <h3 id="c-fatto" tabindex="-1" data-fatto hidden>Richiesta inviata</h3>
+            <p data-fatto hidden>Ti ricontatteremo nel più breve tempo possibile. La prima consulenza è sempre gratuita.</p>
+            <div class="btn-row" data-fatto hidden><button class="btn btn--secondary" type="button" id="c-altra">Invia un'altra richiesta</button></div>
           </form>
           <p class="aggiornato" id="sc-agg"></p>
         </aside>
@@ -385,19 +389,19 @@
       <div class="legale">
         <a class="logo" href="#home" data-logo aria-label="AsteOnline Italia, torna all'inizio"></a>
         <span>AsteOnline Italia · Casa Enza S.r.l. · P.IVA 02436090563</span>
-        <span>I dati delle aste provengono dal Portale Vendite Pubbliche del Ministero della Giustizia.</span>
+        <span>Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</span>
       </div>
       <ul>
         <li><a href="#libro">Il libro</a></li>
-        <li>Privacy</li>
-        <li>Cookie</li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="privacy.html#cookie">Cookie</a></li>
       </ul>
     </div>
   </div>
 </footer>
 
 
-<script src="app.js?v=d626b519"></script>
+<script src="app.js?v=327fd53a"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

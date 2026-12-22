@@ -13,8 +13,8 @@ on:
         type: boolean
         default: false
       release:
-        description: "Tag della release con schede.zip"
-        default: "dati-lancio-2026-12-11"
+        description: "Tag della release con schede.zip (nessun valore predefinito: va scritto ogni volta)"
+        required: true
 jobs:
   manifest:
     # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)
@@ -39,8 +39,10 @@ jobs:
       - name: Scarica lo zip delle schede
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.event.inputs.release }}
         run: |
-          gh release download "${{ github.event.inputs.release }}" -R "${{ github.repository }}" -p schede.zip -D rel
+          if [ -z "$RELEASE" ]; then echo "::error::Manca il tag della release con schede.zip: scrivilo nel campo «release»."; exit 1; fi
+          gh release download "$RELEASE" -R "${{ github.repository }}" -p schede.zip -D rel
           mkdir -p rel/schede && unzip -q rel/schede.zip -d rel/schede
       - name: Censimento e manifest
         env:

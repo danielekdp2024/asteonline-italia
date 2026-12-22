@@ -39,6 +39,7 @@ const ERRORI = [
   'richiesta_non_valida' => [400, 'Richiesta non valida.'],
   'non_trovato' => [404, 'Pagamento non trovato.'],
   'codice_non_valido' => [400, 'Il codice promozionale non è valido o è scaduto: controllalo o lascia vuoto il campo.'],
+  'codice_gia_usato' => [400, 'Questo codice promozionale è già stato usato con questa email: lascia vuoto il campo per acquistare.'],
   'codice_solo_pacchetti' => [400, 'Il codice promozionale vale solo per i pacchetti di schede, non per l\'abbonamento.'],
 ];
 const CAMPI_FATTURA = ['tipo', 'nome', 'cognome', 'codice_fiscale', 'ragione_sociale', 'partita_iva', 'sdi', 'pec',
@@ -110,7 +111,7 @@ if ($metodo === 'GET') {
   $r = rpc($imp, 'pagamento_stato', ['p_codice' => $codice]);
   if (is_array($r) && !empty($r['ok'])) {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'url_checkout', 'saldo', 'servizio_attivo', 'omaggio', 'motivo']));
-    // ordine a 0 € con codice omaggio (CLUB2026): solo codice, numero di schede e scadenza
+    // ordine a 0 € con codice omaggio: solo codice, numero di schede e scadenza
     if (isset($r['omaggio'])) $r['omaggio'] = is_array($r['omaggio']) ? array_intersect_key($r['omaggio'], array_flip(['codice', 'schede', 'scade_il'])) : null;
     if (isset($r['url_checkout']) && !preg_match('~^https://checkout\.stripe\.com/~', (string) $r['url_checkout'])) unset($r['url_checkout']);
     $portale = (string) ($imp['url_portale_clienti'] ?? '');
@@ -134,7 +135,7 @@ foreach (CAMPI_FATTURA as $k) {
   $v = pulisci($grezzo[$k] ?? '', 200);
   if ($v !== '') $fattura[$k] = in_array($k, ['codice_fiscale', 'partita_iva', 'sdi', 'provincia'], true) ? strtoupper(str_replace(' ', '', $v)) : $v;
 }
-// codice omaggio (CLUB2026, Daniele 11/12): lo controlla e lo applica il servizio, senza passare da Stripe
+// codice omaggio (Daniele 11/12): lo controllano il database e il servizio, senza passare da Stripe
 $codicePromo = strtoupper(str_replace(' ', '', campo('codice_promo', 40)));
 if ($codicePromo !== '' && !preg_match('/^[A-Z0-9]{3,30}$/', $codicePromo)) errore(400, ERRORI['codice_non_valido'][1]);
 $richiesta = campo('richiesta', 40);

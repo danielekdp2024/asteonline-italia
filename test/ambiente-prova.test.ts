@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AmbienteSbagliato, controllaDatabase, CREA_AMBIENTE, statoDatabase, type Query } from "../src/ambiente-db.js";
-import { conNoindex, erroriProva, htaccessProva, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, type Leggi, type Valori } from "../src/sito/prova.js";
+import { conNoindex, erroriProva, htaccessProva, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, ROBOTS_PROVA, type Leggi, type Valori } from "../src/sito/prova.js";
 import type { Ftp } from "../src/sito/pubblica.js";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto.js";
 
@@ -182,6 +182,24 @@ describe("pagine e protezione del sito di prova", () => {
     expect(gia).toBe('<head><meta name="robots" content="noindex, nofollow"></head>');
     expect(() => conNoindex("<p>senza testa</p>")).toThrow();
   });
+  it("robots.txt del sito di prova vieta tutto, anche se il sito vero ne ha uno suo; nessuna mappa del sito", () => {
+    const sito = mkdtempSync(join(tmpdir(), "sito-robots-")), d = mkdtempSync(join(tmpdir(), "prova-robots-"));
+    writeFileSync(join(sito, "index.html"), "<!doctype html><html><head><title>x</title></head><body></body></html>");
+    writeFileSync(join(sito, "htaccess-cache.txt"), "# cache\n");
+    writeFileSync(join(sito, "robots.txt"), "User-agent: *\nAllow: /\nSitemap: https://www.esempio.it/sitemap.xml\n");
+    writeFileSync(join(sito, "sitemap.xml"), "<urlset/>");
+    const file = preparaCartella(sito, d, { utente: "prova", impronta: "$apr1$sale$impronta", percorsoHtpasswd: VALORI.HTPASSWD_PERCORSO! });
+    expect(readFileSync(join(d, "robots.txt"), "utf8")).toBe("User-agent: *\nDisallow: /\n");
+    expect(ROBOTS_PROVA).not.toMatch(/^Allow:|Sitemap/im);
+    expect(file.filter((f) => f === "robots.txt")).toEqual(["robots.txt"]);
+    expect(file).not.toContain("sitemap.xml");
+    expect(existsSync(join(d, "sitemap.xml"))).toBe(false);
+    // anche partendo dal sito vero di oggi
+    const d2 = mkdtempSync(join(tmpdir(), "prova-robots2-"));
+    expect(preparaCartella("sito", d2, { utente: "prova", impronta: "$apr1$sale$impronta", percorsoHtpasswd: VALORI.HTPASSWD_PERCORSO! })).toContain("robots.txt");
+    expect(readFileSync(join(d2, "robots.txt"), "utf8")).toBe(ROBOTS_PROVA);
+  });
+
   it(".htaccess: password su tutto, noindex su tutto, file .ht* non scaricabili", () => {
     const h = htaccessProva("/web/htdocs/www.sito-di-prova.it/home/.htpasswd", "# cache\nHeader set Cache-Control \"no-cache\"");
     expect(h).toContain('AuthUserFile "/web/htdocs/www.sito-di-prova.it/home/.htpasswd"');

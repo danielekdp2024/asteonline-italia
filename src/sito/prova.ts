@@ -10,7 +10,7 @@
  *   · il sito di prova è chiuso da una password (.htaccess) e fuori dai motori di ricerca (intestazione e meta noindex);
  *   · la protezione si carica PER PRIMA e si verifica (il sito deve rispondere 401) prima di caricare le pagine.
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Ftp } from "./pubblica.js";
 
@@ -81,6 +81,9 @@ function elenco(cartella: string, base = cartella): string[] {
   });
 }
 
+/** robots.txt del sito di prova (Daniele, 22/12/2026): vieta tutto a tutti i motori. Sostituisce quello del sito vero, se c'è. */
+export const ROBOTS_PROVA = "User-agent: *\nDisallow: /\n";
+
 /** I file di protezione: vanno caricati prima di tutti gli altri. `ambiente-sito.php` dice ai PHP che il sito è di prova. */
 export const PROTEZIONE = [".htpasswd", ".htaccess", "ambiente-sito.php"];
 
@@ -99,7 +102,11 @@ export function preparaCartella(sito: string, uscita: string, o: { utente: strin
   writeFileSync(join(uscita, ".htpasswd"), `${o.utente}:${o.impronta}\n`);
   writeFileSync(join(uscita, ".htaccess"), htaccessProva(o.percorsoHtpasswd, readFileSync(join(sito, "htaccess-cache.txt"), "utf8")));
   writeFileSync(join(uscita, "ambiente-sito.php"), "<?php // scritto dal workflow «Sito di prova»: dice ai PHP che questo è il sito di prova\nreturn 'prova';\n");
-  return [...PROTEZIONE, ...file];
+  // mai il robots.txt o la mappa del sito vero: qui i motori non devono entrare né trovare un elenco di pagine
+  writeFileSync(join(uscita, "robots.txt"), ROBOTS_PROVA);
+  const senzaMappe = file.filter((f) => f !== "robots.txt" && !/^sitemap[^/]*\.xml$/i.test(f));
+  for (const f of file) if (/^sitemap[^/]*\.xml$/i.test(f)) rmSync(join(uscita, f), { force: true });
+  return [...PROTEZIONE, "robots.txt", ...senzaMappe];
 }
 
 export interface Risposta { stato: number; robots: string | null }

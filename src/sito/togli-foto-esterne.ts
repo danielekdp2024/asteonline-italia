@@ -14,6 +14,9 @@
  *   tsx src/sito/togli-foto-esterne.ts --elenco elenchi/….txt            → solo conteggi (sola lettura)
  *   tsx src/sito/togli-foto-esterne.ts --elenco elenchi/….txt --togli    → cancella e riscrive il manifest
  * Il workflow che lo lancia è nello stesso gruppo della raccolta: non gira mai insieme a un giro.
+ *
+ * Serve anche per le planimetrie finite nelle gallerie (21/12): con l'elenco delle aste che le hanno online e
+ * --copia planimetrie, si tolgono le gallerie intere; il giro dopo le rifà senza planimetrie (esporta.ts e foto.ts).
  */
 import { readFile } from "node:fs/promises";
 import { Readable, Writable } from "node:stream";
@@ -28,6 +31,16 @@ export function leggiElenco(testo: string): number[] {
   const ids = testo.split(/\r?\n/).map((r) => r.trim()).filter((r) => r && !r.startsWith("#"));
   for (const r of ids) if (!/^\d+$/.test(r)) throw new Error(`riga non valida nell'elenco: «${r}»`);
   return [...new Set(ids.map(Number))];
+}
+
+/**
+ * Nome della copia del manifest di prima (in dati/). Senza --copia quello del 19/12; con --copia <nome> un nome nuovo,
+ * così un secondo lavoro (planimetrie in galleria, 21/12) non sovrascrive la copia del primo.
+ */
+export function nomeCopia(valore: string | undefined, dato: boolean): string {
+  if (!dato) return "manifest-prima-di-togliere-foto-esterne.json";
+  if (!valore || !/^[a-z0-9-]+$/.test(valore)) throw new Error("--copia: solo lettere minuscole, cifre e trattini");
+  return `manifest-prima-di-togliere-${valore}.json`;
 }
 
 /** Il manifest senza le aste date: fuori da foto, fotoN e dai file sotto dati/foto/<id>/. Il resto non cambia. */
@@ -55,6 +68,7 @@ async function main() {
   if (i < 0) throw new Error("manca --elenco <file>");
   const ids = leggiElenco(await readFile(process.argv[i + 1], "utf8"));
   const togli = process.argv.includes("--togli");
+  const copia = nomeCopia(process.argv[process.argv.indexOf("--copia") + 1], process.argv.includes("--copia"));
   console.log(`📋 ${ids.length} aste nell'elenco; ${togli ? "CANCELLAZIONE" : "solo conteggi (sola lettura)"} in ${cartella}`);
 
   const collega = async () => {
@@ -118,7 +132,7 @@ async function main() {
   if (togli) {
     const nuovo = manifestSenza(manifest, pulite);
     await ftp.cd("/");
-    await ftp.uploadFrom(Readable.from([testoManifest]), `${cartella}/dati/manifest-prima-di-togliere-foto-esterne.json`);
+    await ftp.uploadFrom(Readable.from([testoManifest]), `${cartella}/dati/${copia}`);
     await ftp.uploadFrom(Readable.from([JSON.stringify(nuovo)]), `${cartella}/dati/manifest.json`);
     console.log(`✅ Tolte ${tolti} foto e ${cartelleTolte} cartelle. Manifest: ${manifest.foto.length} → ${nuovo.foto.length} aste con foto, ${Object.keys(manifest.file).length} → ${Object.keys(nuovo.file).length} file.`);
   } else console.log("(solo conteggi: niente cancellato; per cancellare: --togli)");

@@ -125,6 +125,8 @@ async function main() {
             -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
             -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
             (select array_agg(i.drive_file_id order by i.ordine) from immagini i
+              -- planimetrie, mappe e pagine di solo testo le ferma preparaFoto guardando i pixel, non il nome del file:
+              -- una pagina con almeno una foto resta (Daniele, 21/12 sera; src/sito/foto.ts, senzaFoto)
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
             exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne

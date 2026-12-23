@@ -1,4 +1,4 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Analizza un annuncio | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><link rel="stylesheet" href="styles.css?v=1ca66f64">
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Analizza un annuncio | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><link rel="stylesheet" href="styles.css?v=b7ace33e">
 <style>.analisi{max-width:40rem;margin:2.5rem auto;padding:0 1rem}.analisi .campo{margin:1rem 0}.analisi input[type=text],.analisi input[type=email],.analisi input[type=url]{width:100%;padding:.7rem;font:inherit}.analisi .trappola{position:absolute;left:-9999px}.analisi .esito{margin-top:1.5rem;padding:0}.analisi .titolo-esito{font-weight:600;font-size:1.15rem}.analisi .avanzamento{margin-top:1.25rem;padding:.75rem 1rem;border-left:3px solid currentColor;opacity:.85}.analisi .azioni{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}.analisi .logo{display:inline-block;margin-bottom:1rem}.analisi .logo img{width:230px;height:auto}</style></head><body>
 <main class="analisi">
 <a class="logo" href="index.html"><img src="assets/logo-asteonline.svg?v=176233dc" alt="ASTEONLINE ITALIA"></a>
@@ -20,6 +20,10 @@
 (function(){
   // Percorso del cliente dopo «Analizza» (testi di Daniele del 9/12/2026, rivisti il 21/12: «Scheda Analisi», tempi veri di
   // consegna, un solo messaggio per tutti i casi in cui la Scheda Analisi non si può fare). Nessun nome di portale.
+  // Arrivo dalla pagina di un'asta («Ricevi la Scheda Analisi», 21/12/2026): analisi.html?asta=NUMERO. Niente link da
+  // incollare: si chiede solo l'email e ad analizza.php va il numero dell'asta (campo «asta») al posto del link.
+  var astaPvp = '';
+  try { var qa = new URLSearchParams(location.search).get('asta'); if (qa && /^[1-9][0-9]{0,8}$/.test(qa)) astaPvp = qa; } catch (e) {}
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), timer = null, giri = 0, codice = null, emailCliente = '', saldoInvio = null;
   var AVANZAMENTO = { in_coda: 'Sto leggendo l\'annuncio…', in_lettura: 'Sto leggendo l\'annuncio…', in_ricerca_perizia: 'Asta trovata: sto preparando la Scheda Analisi…' };
   var TESTO_RITARDO = 'Stiamo preparando la tua Scheda Analisi, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.';
@@ -67,7 +71,7 @@
       if (saldoInvio > 0) saldo.textContent = resta(saldoInvio, 'Scheda Analisi', 'Schede Analisi');
       else saldo.append('Hai usato le tue Schede Analisi gratuite: ', link('pagamento.html', 'puoi acquistarne altre'), '.');
     }
-    var altro = el('button', 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
+    var altro = el('button', astaPvp ? 'Torna all\'asta' : 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
     mostra(el('p', 'Scheda Analisi inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
   }
@@ -76,6 +80,7 @@
     mostra(el('p', TITOLO_NON_DISPONIBILE, 'titolo-esito'), el('p', TESTO_NON_DISPONIBILE), el('p', 'Vuoi che verifichiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
   }
   function nuovo(){
+    if (astaPvp) { location.href = 'index.html#asta/' + astaPvp; return; }
     chiudi(); codice = null; saldoInvio = null; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;
     $('esito').hidden = true; $('esito').replaceChildren(); $('a-link').focus();
   }
@@ -108,12 +113,13 @@
     var link_ = $('a-link').value.trim(), email = $('a-email').value.trim();
     // quali portali si leggono lo decide analizza.php (messaggio neutro per gli altri): qui solo un link completo
     // campo vuoto: si chiede il link; link scritto male: lo stesso messaggio unico degli altri casi (Daniele, 21/12)
-    var e1 = err('a-link-err', !link_ ? 'Incolla il link dell\'annuncio.' : /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link_) ? '' : TITOLO_NON_DISPONIBILE);
+    var e1 = astaPvp ? false : err('a-link-err', !link_ ? 'Incolla il link dell\'annuncio.' : /^https:\/\/[^\s\/]+\.[^\s\/]+(\/\S*)?$/i.test(link_) ? '' : TITOLO_NON_DISPONIBILE);
     var e2 = err('a-email-err', /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? '' : 'Scrivi un indirizzo email valido.');
     var e3 = err('a-ok-scheda-err', $('a-ok-scheda').checked ? '' : 'Per ricevere la Scheda Analisi spunta la casella sull\'invio per email.');
     if (e1 || e2 || e3) { $('a-stato').textContent = 'Controlla i campi indicati.'; return; }
     var b = $('f').querySelector('button[type=submit]'), d = new FormData();
-    d.append('link', link_); d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
+    if (astaPvp) d.append('asta', astaPvp); else d.append('link', link_);
+    d.append('email', email); d.append('consenso_scheda', '1'); d.append('contatto', '0'); d.append('sito_web', $('a-sito').value);
     d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
@@ -124,6 +130,14 @@
       ricevuta(x.posizione); attendi(3000);
     }).catch(function(er){ $('a-stato').textContent = er.message || 'Non siamo riusciti a inviare la richiesta. Riprova tra qualche minuto.'; }).then(function(){ b.disabled = false; });
   });
+  if (astaPvp) {
+    document.title = 'Ricevi la Scheda Analisi | ASTEONLINE ITALIA';
+    document.querySelector('h1').textContent = 'Ricevi la Scheda Analisi';
+    $('intro').textContent = 'Scheda Analisi dell\'asta n. ' + astaPvp + '. Scrivi la tua email: te la mandiamo in PDF. Le prime 2 sono gratuite, poi da 9 \u20ac.';
+    $('a-link').parentNode.hidden = true;
+    $('f').querySelector('button[type=submit]').textContent = 'Ricevi la Scheda Analisi';
+    $('a-email').focus();
+  }
   // arrivo dalla home («Ho visto un annuncio»): link già compilato, si continua dall'email; il link esce dall'indirizzo
   try {
     var daHome = new URLSearchParams(location.search).get('link');

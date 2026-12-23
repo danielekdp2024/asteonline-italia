@@ -71,9 +71,9 @@
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
+  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni dal pagamento con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
-  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. <span id="p-nota-stripe">Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni.</span> <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice dal link «Gestisci o disdici l'abbonamento» che trovi nella mail di conferma.</span></p>
+  <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. <span id="p-nota-stripe">Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni.</span> <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice scrivendo a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</span></p>
   <button class="btn btn--primary" type="submit">Vai al pagamento</button>
   <p class="form__status" role="status" id="p-stato"></p>
 </form>
@@ -83,11 +83,12 @@
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), q = new URLSearchParams(location.search);
   function err(id, t){ var b = $(id); b.textContent = t || ''; b.hidden = !t; return !!t; }
   function esito(t, nascondiForm, extra){ var p = document.createElement('p'); p.textContent = t; $('esito').replaceChildren.apply($('esito'), [p].concat(extra || [])); $('esito').hidden = false; if (nascondiForm) $('f').hidden = true; }
-  // abbonamento: link fisso del portale clienti di Stripe (disdetta a fine periodo, carta, pagamenti)
+  // abbonamento: link fisso del portale clienti di Stripe, solo per carta e storico dei pagamenti. La disdetta ha un solo
+  // canale, la mail a clienti@ (legale, 22/12/2026): qui il portale non si presenta più come modo per disdire.
   function portale(url){
     var p = document.createElement('p'), a = document.createElement('a'), n = document.createElement('p');
-    p.style.margin = '16px 0 8px'; a.href = url; a.rel = 'noopener'; a.className = 'btn btn--primary'; a.textContent = 'Gestisci o disdici l\u2019abbonamento'; p.append(a);
-    n.className = 'muted'; n.textContent = 'Puoi disdirlo quando vuoi: resta attivo fino alla fine del mese già pagato e poi non si rinnova. Si entra con l\u2019email dell\u2019abbonamento: Stripe ti manda un codice di accesso. Lo stesso link è nella mail di conferma.';
+    p.style.margin = '16px 0 8px'; a.href = url; a.rel = 'noopener'; a.className = 'btn btn--secondary'; a.textContent = 'Aggiorna la carta o vedi i pagamenti'; p.append(a);
+    n.className = 'muted'; n.textContent = 'Si entra con l\u2019email dell\u2019abbonamento: Stripe ti manda un codice di accesso. Lo stesso link è nella mail di conferma. Per disdire l\u2019abbonamento scrivi a clienti@asteonlineitalia.it: resta attivo fino alla fine del mese già pagato e poi non si rinnova.';
     return [p, n];
   }
   function euro(c){ return (c / 100).toFixed(2).replace('.', ',') + ' €'; }
@@ -152,7 +153,7 @@
     $('g-attesa').hidden = !attesa; $('g-vuoto').hidden = attesa; $('g-azioni').hidden = attesa;
     if (abb) {
       $('g-validita-t').textContent = 'Rinnovo'; $('g-validita').textContent = 'ogni mese, disdici quando vuoi';
-      $('g-recesso').textContent = 'L\u2019abbonamento si disdice dal link nella mail di conferma. Le regole sono nelle';
+      $('g-recesso').textContent = 'L\u2019abbonamento si disdice scrivendo a clienti@asteonlineitalia.it. Le regole sono nelle';
       if (x.portale && /^https:\/\/billing\.stripe\.com\//.test(x.portale)) $('g-portale').replaceChildren.apply($('g-portale'), portale(x.portale));
     }
     // ordine a 0 € con un codice omaggio (Daniele 10/12): niente importo, fattura né recesso
@@ -179,7 +180,7 @@
       if (!p.ricorrente) {
         $('g-validita').textContent = p.mesi_validita + ' mesi';
         $('g-recesso').textContent = p.schede === 1 ? 'Con la consegna della scheda il diritto di recesso si perde. I dettagli sono nelle'
-          : 'Puoi recedere entro 14 giorni con rimborso completo se hai usato al massimo una scheda, scrivendo a clienti@asteonlineitalia.it. I dettagli sono nelle';
+          : 'Puoi recedere entro 14 giorni dal pagamento con rimborso completo se hai usato al massimo una scheda, scrivendo a clienti@asteonlineitalia.it. I dettagli sono nelle';
       }
     }).catch(function(){});
     $('g-titolo').setAttribute('tabindex', '-1'); $('g-titolo').focus();
@@ -188,7 +189,7 @@
   // ── casella del recesso: il testo dipende dal prodotto (parere del legale, 8/12/2026) ──
   var RECESSO = {
     singola: 'Chiedo che il servizio inizi subito. So che con la consegna della scheda perdo il diritto di recesso.',
-    pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.',
+    pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni dal pagamento con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.',
     omaggio: 'Chiedo che il servizio inizi subito e che le schede omaggio siano attivate ora.',
     abbonamento: 'Chiedo che il servizio inizi subito. So che l\'abbonamento non prevede il recesso: posso disdirlo quando voglio, resta attivo fino a fine mese e poi non si rinnova.'
   };

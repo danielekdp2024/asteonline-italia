@@ -7,6 +7,9 @@
  * Il file vero NON va nel repo (è in .gitignore) e il workflow notturno non lo carica né lo cancella.
  */
 return [
+  // ambiente di QUESTO sito: 'produzione' (si può omettere) oppure 'prova'. Sul sito di prova è obbligatorio 'prova'
+  // e il destinatario deve essere l'indirizzo di test.
+  'ambiente' => 'produzione',
   // dove arrivano le richieste (casella o inoltro da creare su Aruba)
   'destinatario' => 'consulenze@asteonlineitalia.it',
   // mittente: una casella ESISTENTE del dominio, altrimenti Aruba la scarta o finisce nello spam

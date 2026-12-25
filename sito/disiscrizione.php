@@ -27,11 +27,20 @@ function disiscrivi(string $t): ?bool {
   $imp = null;
   foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; break; } }
   if (!is_array($imp) || empty($imp['supabase_url']) || empty($imp['anon_key'])) return null;
+  // ── ambiente (17/12/2026) ── Sul sito di prova il workflow «Sito di prova» carica ambiente-sito.php, che vale 'prova'.
+  // Le impostazioni devono dichiarare lo stesso ambiente ('ambiente' => 'prova'): un file copiato dalla produzione non
+  // viene usato, e viceversa. Il database ricontrolla con l'intestazione x-aoi-ambiente (migrazione 0026).
+  $ambiente = @is_readable(__DIR__ . '/ambiente-sito.php') ? (string) (require __DIR__ . '/ambiente-sito.php') : 'produzione';
+  if (!in_array($ambiente, ['produzione', 'prova'], true) || ($imp['ambiente'] ?? 'produzione') !== $ambiente
+      || ($ambiente === 'prova' && empty($imp['sale_ip'])))
+    return null;
+  $imp['ambiente'] = $ambiente;
   $ch = curl_init(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/rpc/contatto_disiscrivi');
   curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => json_encode(['p_token' => $t]),
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key'],
+      'x-aoi-ambiente: ' . $imp['ambiente']],
     CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 10,
   ]);
   $corpo = curl_exec($ch);

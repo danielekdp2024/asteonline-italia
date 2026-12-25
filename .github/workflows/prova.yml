@@ -1,0 +1,92 @@
+name: Sito di prova
+
+# Pubblica il sito di PROVA (hosting separato, Daniele 17/12/2026). Parte quando si aggiorna il ramo «prova»,
+# oppure a mano scegliendo il ramo «prova». Mai da main: l'ambiente «prova» di GitHub accetta solo quel ramo e il
+# controllo dell'ambiente lo ricontrolla.
+#
+# Tutti i valori stanno nell'ambiente «prova» (Settings → Environments → prova), con gli stessi nomi della produzione:
+#   segreti    DATABASE_URL, FTP_HOST, FTP_UTENTE, FTP_PASSWORD, PROVA_PASSWORD
+#   variabili  AMBIENTE=prova, FTP_CARTELLA, SITO_URL, PROVA_UTENTE, HTPASSWD_PERCORSO
+# Se ne manca uno il lavoro si ferma con il suo nome: non usa mai i valori di produzione (scripts/controllo-ambiente.sh,
+# src/sito/prova.ts, src/ambiente-db.ts).
+on:
+  push:
+    branches: [prova]
+  workflow_dispatch:
+    inputs:
+      dati:
+        description: "Esporta anche le aste dal database di prova (serve che il database di prova contenga delle aste)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sito-di-prova
+  cancel-in-progress: false
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Database e FTP stanno nell'ambiente «prova» di GitHub, usabile solo dal ramo «prova» (scripts/controllo-ambiente.sh)
+    environment: prova
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          RAMO: ${{ github.ref_name }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          HA_PROVA_PASSWORD: ${{ secrets.PROVA_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+          SITO_URL: ${{ vars.SITO_URL }}
+          PROVA_UTENTE: ${{ vars.PROVA_UTENTE }}
+          HTPASSWD_PERCORSO: ${{ vars.HTPASSWD_PERCORSO }}
+        run: bash scripts/controllo-ambiente.sh prova database ftp sito
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Prima di scrivere: il database deve dichiararsi «prova» (o essere vuoto: allora viene dichiarato «prova»).
+      # Se è quello di produzione il lavoro si ferma qui, senza toccarlo.
+      - name: Database di prova, controllo
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:ambiente -- prova --prepara
+      - name: Database di prova, migrazioni
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migra && npm run db:ambiente -- prova
+
+      # Protezione (password e noindex) caricata e verificata per prima; poi le pagine.
+      - name: Pubblica il sito di prova
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          RAMO: ${{ github.ref_name }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+          SITO_URL: ${{ vars.SITO_URL }}
+          PROVA_UTENTE: ${{ vars.PROVA_UTENTE }}
+          PROVA_PASSWORD: ${{ secrets.PROVA_PASSWORD }}
+          HTPASSWD_PERCORSO: ${{ vars.HTPASSWD_PERCORSO }}
+        run: npm run prova:pubblica
+
+      # Facoltativo, solo a mano: le aste del database di prova (senza foto: non usa Drive).
+      - name: Dati delle aste dal database di prova
+        if: github.event_name == 'workflow_dispatch' && inputs.dati
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: npm run sito:esporta -- --pubblica --solo-dati --senza-foto

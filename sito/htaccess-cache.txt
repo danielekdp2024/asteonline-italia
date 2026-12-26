@@ -1,5 +1,5 @@
 # ── Cache del sito (Daniele, 10/12/2026) ─────────────────────────────────────────────────────────────────────
-# Da AGGIUNGERE in cima al .htaccess esistente, in /prova/ e (al lancio) nella cartella principale.
+# Da AGGIUNGERE in cima al .htaccess esistente della cartella principale del sito.
 # Non sostituisce il file: le altre regole (https, reindirizzamenti, protezioni) restano com'erano.
 #
 # - tutto il resto (pagine .html e .php, la cartella «/», i dati .json): il browser ricontrolla sempre col server (no-cache); se il file non è
@@ -7,7 +7,7 @@
 # - css, js, svg, pdf, immagini, font: cache normale (7 giorni). Le pagine li chiamano con ?v=<impronta del file>
 #   (npm run sito:versioni), quindi quando un file cambia cambia anche il link e il browser lo riscarica.
 <IfModule mod_headers.c>
-  # Regola generale: anche l'indirizzo della cartella (/, /prova/), che non ha un nome di file e sfuggiva a FilesMatch
+  # Regola generale: anche l'indirizzo della cartella (/), che non ha un nome di file e sfuggiva a FilesMatch
   Header set Cache-Control "no-cache"
   <FilesMatch "\.(css|js|mjs|svg|pdf|png|jpe?g|webp|gif|ico|woff2?)$">
     Header set Cache-Control "public, max-age=604800"

@@ -146,7 +146,7 @@ describe("classifica dei ribassi: cosa esce nei file pubblici", () => {
     provincia: "Viterbo", regione: "Lazio", regione_stimata: "Lazio", tribunale: "Tribunale di Viterbo", procedura: "12", anno_procedura: 2024,
     numero_lotto: "LOTTO UNICO", indirizzo: "Via Roma 3", descrizione: "Piena proprietà di appartamento al piano primo.",
     prezzo_base: "40000.00", offerta_minima: "30000.00", rialzo_minimo: "1000.00", tipo_vendita: "SENZA_INCANTO",
-    modalita_vendita: "TELEMATICA_ASINCRONA", vendita: "2027-02-16T10:00", termine: "2027-02-15T12:00", data_pubblicazione: new Date("2026-12-01"),
+    modalita_vendita: "TELEMATICA_ASINCRONA", vendita: "2027-02-16T10:00", termine: "2027-02-15T12:00", scaduta: false, termine_da_verificare: false, data_pubblicazione: new Date("2026-12-01"),
     ultimo_controllo: new Date("2026-12-22T04:00:00Z"), link_pvp: "https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000002",
     lat: 42.42, lon: 12.1, occupazione_pvp: null, esito: "ok", tipologia_ai: "appartamento", camere: 2, bagni: 1, locali: 3,
     vani_catastali: "4.5", mq: 80, mq_tipo: "commerciale", piano: "primo", ascensore: null, stato_occupazione: null, abusi: null,

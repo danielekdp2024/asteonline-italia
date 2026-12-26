@@ -104,12 +104,20 @@ describe("richieste di scheda", () => {
     expect([b.codice, b.doppione]).toEqual([a.codice, true]);
     expect((await q("select usate from crediti where email = 'a@esempio.it'"))[0].usate).toBe(1);
   });
-  it("doppione di una richiesta che aspetta il pagamento: stessa richiesta, serve ancora il pagamento", async () => {
+  it("doppione di una richiesta che aspetta il pagamento (richieste ferme da prima della 0031): stessa richiesta, serve ancora il pagamento", async () => {
+    await q("insert into crediti (email, origine, schede, usate) values ('a@esempio.it', 'gratuite', 2, 2)");
+    // dal 22/12 (migrazione 0031) una richiesta nuova senza schede non aspetta più il pagamento: questa è una di prima
+    const [vecchia] = await q("insert into richieste_annuncio (link, email, consenso_il, stato) values ($1, 'a@esempio.it', now(), 'attesa_pagamento') returning codice", [LINK]);
+    const b = await richiesta("a@esempio.it");
+    expect(b).toEqual({ ok: true, codice: vecchia.codice, serve_pagamento: true, doppione: true });
+    expect((await q("select count(*)::int n from richieste_annuncio"))[0].n).toBe(1);
+  });
+  it("doppione di un rintraccio gratuito: stessa richiesta, ancora rintraccio, nessuna scheda toccata", async () => {
     await q("insert into crediti (email, origine, schede, usate) values ('a@esempio.it', 'gratuite', 2, 2)");
     const a = await richiesta("a@esempio.it");
-    expect(a.serve_pagamento).toBe(true);
+    expect(a).toMatchObject({ ok: true, rintraccio: true });
     const b = await richiesta("a@esempio.it");
-    expect(b).toEqual({ ok: true, codice: a.codice, serve_pagamento: true, doppione: true });
+    expect(b).toEqual({ ok: true, codice: a.codice, doppione: true, rintraccio: true, saldo: 0 });
     expect((await q("select count(*)::int n from richieste_annuncio"))[0].n).toBe(1);
   });
   it("non è un doppione: altro annuncio, prima richiesta fallita, oppure passati i 30 minuti", async () => {

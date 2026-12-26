@@ -5,6 +5,9 @@
  *   POST  asta (numero PVP) al posto di link: richiesta della Scheda Analisi dalla pagina di un'asta (21/12/2026,
  *         funzione richiesta_crea_asta, migrazione 0029). Stessi consensi, stesse risposte; se le schede sono finite
  *         la risposta porta serve_pagamento.
+ *         Dal link di un annuncio, finite le gratuite e senza crediti, NON si chiede il pagamento: la richiesta parte come
+ *         «solo rintraccio» (22/12/2026, migrazione 0031) e la risposta porta rintraccio: true. Si cerca l'asta e si
+ *         scrive al cliente: niente Scheda Analisi, niente credito.
  *   POST  link, email, consenso_scheda=1 (obbligatorio), contatto (facoltativo: 1 = vuole la consulenza, e allora servono
  *         consenso_email=1 e consenso_telefono=1), sito_web (trappola), secondi → crea la richiesta in coda, risponde {ok, codice, posizione}
  *
@@ -118,7 +121,7 @@ if ($metodo === 'GET') {
   // Mai l'esito, la scheda o il suo link, anche se il database ne restituisse di più (migration 0015 non ancora applicata).
   if (is_array($r) && !empty($r['ok'])) {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo',
-      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate']));
+      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate', 'rintraccio']));
     if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
   }
   risposta_funzione($r);

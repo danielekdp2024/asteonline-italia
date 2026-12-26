@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rapporto giornaliero di controllo del sito: un passaggio ogni 15 minuti. Lo script lavora solo tra le 05:00 e le 13:45,
+     scrive il rapporto a fine giro e comunque dalle 09:30; quando il file del giorno è definitivo esce subito. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/utente</string>
+		<key>PATH</key>
+		<string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>it.asteonline.controllo-sito</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>/Users/utente/Library/Application Support/AsteServizio/controllo-sito.sh</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/utente/Library/Logs/asteonline-controllo-sito.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/utente/Library/Logs/asteonline-controllo-sito.log</string>
+	<key>StartInterval</key>
+	<integer>900</integer>
+</dict>
+</plist>

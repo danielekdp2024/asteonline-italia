@@ -50,6 +50,8 @@ export interface Riga {
   modalita_vendita: string | null;
   vendita: string; // ora italiana, "YYYY-MM-DDTHH:MI"
   termine: string | null;
+  scaduta: boolean; // termine delle offerte passato: non si può più partecipare
+  termine_da_verificare: boolean; // termine del PVP non credibile: non si pubblica, la scheda rimanda al PVP
   data_pubblicazione: Date | null;
   ultimo_controllo: Date | null;
   link_pvp: string;
@@ -134,16 +136,21 @@ export async function planimetriePronte(q: (sql: string) => Promise<{ id_annunci
   }
 }
 
+/** La tipologia come esce nei file pubblici: quella letta in perizia (ripulita) se c'è, altrimenti quella del PVP. */
+export function tipologiaPubblica(r: Pick<Riga, "esito" | "tipologia_ai" | "tipologie_pvp" | "categoria">): string {
+  const tipologiaAi = r.esito === "ok" ? pulito(r.tipologia_ai) : null;
+  return tipologiaAi ? maiuscola(tipologiaAi) : nomeTipologia(r.tipologie_pvp, r.categoria);
+}
+
 /** La riga dell'indice (card, ricerca, maggiori ribassi) e la scheda completa di un'asta, come vanno nei file pubblici. */
 export function datiPubblici(r: Riga, c: Contesto) {
   const letta = r.esito === "ok";
-  const tipologiaAi = letta ? pulito(r.tipologia_ai) : null;
   // problema grave in perizia (abuso non sanabile, condono respinto, demolizione, ripristino): esce solo la descrizione
   // ufficiale del PVP, senza la nostra e senza dire perché (Daniele, 21/12/2026). Nessun campo lo segnala.
   const grave = letta && problemiGravi(r.testi_perizia).length > 0;
   const breve = {
     id: Number(r.id_annuncio),
-    tip: tipologiaAi ? maiuscola(tipologiaAi) : nomeTipologia(r.tipologie_pvp, r.categoria),
+    tip: tipologiaPubblica(r),
     cat: r.categoria,
     com: r.comune ?? null,
     pr: r.sigla_provincia,
@@ -179,6 +186,7 @@ export function datiPubblici(r: Riga, c: Contesto) {
     mod: modalita(r.modalita_vendita),
     tipoVendita: r.tipo_vendita,
     termine: r.termine,
+    ...(r.termine_da_verificare ? { termVer: true } : {}), // «Termine da verificare sul Portale delle Vendite Pubbliche»
     vani: r.vani_catastali != null ? Number(r.vani_catastali) : null,
     loc: r.locali,
     mqTipo: pulito(r.mq_tipo),

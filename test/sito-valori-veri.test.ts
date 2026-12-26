@@ -10,7 +10,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAMPI_VIETATI, RISERVATO, datiPubblici, senzaOccupazioneEConformita, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
+import { CAMPI_VIETATI, RISERVATO, datiPubblici, senzaOccupazioneEConformita, tipologiaPubblica, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
+import { schedaScaduta } from "../src/sito/dati.js";
 import { problemiGravi } from "../src/sito/problemi-gravi.js";
 import { haRibassi, sqlPrecedenti } from "../src/sito/storia.js";
 
@@ -23,7 +24,7 @@ const riga = (campi: Partial<Riga> = {}): Riga => ({
   provincia: "Viterbo", regione: "Lazio", regione_stimata: "Lazio", tribunale: "Tribunale di Viterbo", procedura: "12", anno_procedura: 2024,
   numero_lotto: "1", indirizzo: "Via Libero Rossi 3", descrizione: DESCR_PVP, prezzo_base: "100000.00", offerta_minima: "75000.00",
   rialzo_minimo: "1000.00", tipo_vendita: "SENZA_INCANTO", modalita_vendita: "TELEMATICA_ASINCRONA", vendita: "2027-02-16T10:00",
-  termine: "2027-02-15T12:00", data_pubblicazione: new Date("2026-12-01"), ultimo_controllo: new Date("2026-12-21T04:00:00Z"),
+  termine: "2027-02-15T12:00", scaduta: false, termine_da_verificare: false, data_pubblicazione: new Date("2026-12-01"), ultimo_controllo: new Date("2026-12-21T04:00:00Z"),
   link_pvp: "https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001", lat: 42.42, lon: 12.1,
   occupazione_pvp: "OCCUPATO", esito: "ok", tipologia_ai: "appartamento", camere: 2, bagni: 1, locali: 3, vani_catastali: "4.5", mq: 58,
   mq_tipo: "commerciale", piano: "secondo", ascensore: true, stato_occupazione: "occupato dal debitore", abusi: true,
@@ -98,6 +99,30 @@ describe("esportazione pubblica: niente valori veri di occupazione e conformità
     expect(breve.tip).toBe("Appartamento"); // torna la tipologia dell'annuncio
     expect([scheda.piano, scheda.stato, scheda.risc, scheda.mqTipo]).toEqual([null, null, null, null]);
     expect(scheda.pert).toEqual(["cantina"]);
+  });
+});
+
+describe("aste scadute e termine da verificare: stesse regole dei file pubblici", () => {
+  it("termine non credibile: la scheda porta solo il segnale termVer, e passa il controllo", () => {
+    const r = riga({ termine: null, termine_da_verificare: true });
+    const { breve, scheda } = datiPubblici(r, { nFoto: 2, oggi: OGGI });
+    expect(scheda.termVer).toBe(true);
+    expect(scheda.termine).toBeNull();
+    expect("termVer" in breve).toBe(false);
+    expect([...verificaPubblico(breve, r), ...verificaPubblico(scheda, r)]).toEqual([]);
+    expect("termVer" in datiPubblici(riga(), { nFoto: 2, oggi: OGGI }).scheda).toBe(false);
+  });
+  it("l'avviso di un'asta scaduta usa la tipologia ripulita e non porta fuori nessun valore vero", () => {
+    // tipologia letta in perizia che nomina l'occupazione: non esce, resta quella del PVP
+    const r = riga({ tipologia_ai: "appartamento occupato", scaduta: true });
+    expect(tipologiaPubblica(r)).toBe(datiPubblici(r, { nFoto: 0, oggi: OGGI }).breve.tip);
+    expect(RISERVATO.test(tipologiaPubblica(r))).toBe(false);
+    const avviso = schedaScaduta({ id: 9000001, tip: tipologiaPubblica(r), cat: r.categoria, com: r.comune, pr: r.sigla_provincia, prov: r.provincia, reg: r.regione, termine: r.termine });
+    expect(Object.keys(avviso).sort()).toEqual(["cat", "com", "id", "pr", "prov", "reg", "scaduta", "termine", "tip"]);
+    expect(verificaPubblico(avviso as unknown as Record<string, unknown>)).toEqual([]);
+    for (const k of CAMPI_VIETATI) expect(k in avviso).toBe(false);
+    // il controllo ferma anche un avviso con una tipologia non ripulita
+    expect(verificaPubblico({ ...avviso, tip: "Appartamento occupato" })).not.toEqual([]);
   });
 });
 

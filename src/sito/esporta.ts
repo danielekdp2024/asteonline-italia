@@ -2,7 +2,8 @@
  * Esporta i dati del sito: dopo la raccolta notturna scrive in `sito/dati/`
  *   - indice.json        tutte le aste immobiliari future ancora in vendita (card, ricerca, maggiori ribassi, numeri):
  *                        niente sospese, rinviate, revocate o chiuse dal PVP (ASTA_IN_VENDITA)
- *   - aste/{id}.json     la scheda completa di ogni asta
+ *   - aste/{id}.json     la scheda completa di ogni asta; per un'asta con il termine delle offerte già passato
+ *                        (ASTA_SCADUTA) solo l'avviso per chi apre il link: fuori da indice, ricerca, scheda e foto
  *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
  * Il sito è statico: legge questi file e non tocca mai il database (che resta privato).
  *
@@ -31,10 +32,10 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
-import { ASTA_IN_VENDITA } from "../db/repo.js";
+import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
-import { fotoDichiarate, limiteFoto, limiteFotoValido } from "./dati.js";
-import { datiPubblici, planimetriePronte, verificaPubblico, type Riga } from "./pubblico.js";
+import { fotoDichiarate, limiteFoto, limiteFotoValido, schedaScaduta } from "./dati.js";
+import { datiPubblici, planimetriePronte, tipologiaPubblica, verificaPubblico, type Riga } from "./pubblico.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
 import { asteConRibassi } from "./storia.js";
 import { lottiPerProcedura } from "./ribassi.js";
@@ -55,7 +56,8 @@ async function main() {
             a.tribunale, a.procedura, a.anno_procedura, a.numero_lotto, a.indirizzo, a.descrizione,
             a.prezzo_base, a.offerta_minima, a.rialzo_minimo, a.tipo_vendita, a.modalita_vendita,
             to_char(a.data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita,
-            to_char(a.termine_offerte, 'YYYY-MM-DD"T"HH24:MI') termine,
+            to_char(${TERMINE_CREDIBILE}, 'YYYY-MM-DD"T"HH24:MI') termine, ${ASTA_SCADUTA} scaduta,
+            ${TERMINE_DA_VERIFICARE} termine_da_verificare,
             a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon, a.stato_occupazione occupazione_pvp,
             c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.costo_regolarizzazione, c.spese_condominiali_insolute,
@@ -131,8 +133,23 @@ async function main() {
   // Regione in caricamento (sulSito: false): schede e foto si preparano e si caricano un po' alla volta,
   // ma l'asta entra nell'indice (elenco, ricerca, maggiori ribassi) solo quando la regione viene pubblicata.
   const tutte: number[] = [];
+  const scadute: number[] = [];
   for (const r of righe) {
     const id = Number(r.id_annuncio);
+    if (r.scaduta) {
+      // termine delle offerte passato: niente indice, scheda né foto (quelle online si tolgono); resta solo l'avviso
+      const avviso = schedaScaduta({ id, tip: tipologiaPubblica(r), cat: r.categoria, com: r.comune, pr: r.sigla_provincia, prov: r.provincia, reg: r.regione, termine: r.termine });
+      // REGOLA OBBLIGATORIA (Daniele, 21/12/2026): vale anche per l'avviso, che è un file pubblico come gli altri
+      const vietatoAvviso = verificaPubblico(avviso as unknown as Record<string, unknown>);
+      if (vietatoAvviso.length)
+        throw new GiroBloccato(
+          TITOLO_VALORI_VERI,
+          `Asta ${id} (avviso di asta chiusa): ${[...new Set(vietatoAvviso)].join("; ")}.\n\nIl giro si è fermato prima di caricare o cancellare qualcosa: il sito è rimasto com'è.`,
+        );
+      scadute.push(id);
+      await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
+      continue;
+    }
     const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
@@ -167,7 +184,7 @@ async function main() {
   }
 
   // schede delle aste uscite dall'orizzonte: si tolgono
-  const vive = new Set(tutte.map((id) => `${id}.json`));
+  const vive = new Set([...tutte, ...scadute].map((id) => `${id}.json`));
   for (const f of await readdir(join(USCITA, "aste"))) if (!vive.has(f)) await rm(join(USCITA, "aste", f));
 
   const unGiorno = 86_400_000;
@@ -181,7 +198,8 @@ async function main() {
     JSON.stringify({ aggiornato: (ultima?.fine ?? oggi).toISOString(), numeri, aste: indice }),
   );
   console.log(
-    `🌐 Sito: ${indice.length} aste nell'elenco (${tutte.length - indice.length} in preparazione, regione non ancora pubblicata) ` +
+    `🌐 Sito: ${indice.length} aste nell'elenco (${tutte.length - indice.length} in preparazione, regione non ancora pubblicata; ` +
+      `${scadute.length} con il termine delle offerte passato: solo l'avviso) ` +
       `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove} (aste ${astePreparate}${asteRinviate ? `, ${asteRinviate} rinviate al prossimo giro per il limite di ${limite}` : ""})` : ""}`,
   );
   await conn.chiudi();
@@ -189,7 +207,7 @@ async function main() {
     // Esportazione vuota o molto più piccola del sito: non si pubblica (cancellerebbe schede e foto dal server).
     const prima = Object.keys(pub.manifest.file).filter((k) => k.startsWith("dati/aste/")).length;
     const limiteCalo = caloMassimo(process.env.SITO_CALO_MASSIMO);
-    const motivo = indice.length === 0 ? "L'indice è vuoto: nessuna asta da pubblicare." : esportazioneSospetta(prima, tutte.length, limiteCalo);
+    const motivo = indice.length === 0 ? "L'indice è vuoto: nessuna asta da pubblicare." : esportazioneSospetta(prima, tutte.length + scadute.length, limiteCalo);
     if (motivo)
       throw new GiroBloccato(
         TITOLO_CALO,

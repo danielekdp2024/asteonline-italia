@@ -20,7 +20,7 @@
 <link rel="icon" href="assets/logo-asteonline.svg?v=176233dc" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css?v=f47674ac">
-<link rel="stylesheet" href="styles.css?v=57416e43">
+<link rel="stylesheet" href="styles.css?v=b7ace33e">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -177,6 +177,7 @@
         <p>L'offerta minima è la cifra più bassa con cui puoi partecipare alla gara.</p>
         <p>Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nella <a href="#prezzi">Scheda Analisi</a> o in <a href="#consulenza">consulenza</a>.</p>
       </div>
+      <p class="nota-rib muted" id="rib-tetto">Mostriamo solo le aste con un ribasso fino al 60%.</p>
       <div class="carte" data-ui id="rib-carte" aria-live="polite"></div>
     </div>
   </section>
@@ -362,8 +363,9 @@
         <h1 id="h-scheda" tabindex="-1">Scheda asta</h1>
         <p class="muted" id="sc-sotto"></p>
       </div>
+      <div id="sc-chiusa" hidden style="display:flex;flex-direction:column;gap:24px"><div id="sc-chiusa-testo" aria-live="polite" style="display:flex;flex-direction:column;gap:24px"></div><div id="sc-chiusa-modulo" style="max-width:560px"></div></div>
       <div class="galleria" id="sc-galleria" aria-label="Foto dell'immobile"></div>
-      <div class="colonne">
+      <div class="colonne" id="sc-colonne">
         <div class="principale">
           <section class="box" aria-labelledby="h-sintesi">
             <h2 id="h-sintesi">Informazioni sull'asta</h2>
@@ -475,7 +477,7 @@
 
 
 <script src="funzioni-scheda.js?v=59ad864b"></script>
-<script src="app.js?v=3fc24c98"></script>
+<script src="app.js?v=794f9432"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

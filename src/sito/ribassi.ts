@@ -10,7 +10,15 @@
  * nell'elenco, nella ricerca e nella sua pagina con gli stessi importi di prima: non entra soltanto nella classifica.
  * Nell'indice pubblico esce solo `rib: true` per le aste ammesse; il motivo dell'esclusione non esce mai.
  * Nessuna regola guarda occupazione, conformità o problemi gravi della perizia.
+ *
+ * Tetto del 60% (Daniele, 22/12/2026, dopo aver controllato a mano i ribassi più alti rimasti): entrano solo le aste con un
+ * ribasso NON superiore al 60% del valore di stima. Sopra quella soglia il dato è quasi sempre da verificare di persona,
+ * anche quando nessuna delle sette regole lo segnala. Come le escluse dalle regole, queste aste restano in elenco, nella
+ * ricerca e nella loro pagina: non entrano soltanto nella classifica.
  */
+
+/** Ribasso massimo ammesso in classifica: (valore di stima − offerta minima) / valore di stima. */
+export const RIBASSO_MASSIMO = 0.6;
 
 export interface DatiRibasso {
   valoreStima: number | null;
@@ -58,10 +66,16 @@ export function motiviEsclusione(d: DatiRibasso): string[] {
   return motivi;
 }
 
-/** L'asta può entrare nella classifica: ha i due importi, l'offerta minima è sotto la stima e nessun segnale di dato sbagliato. */
+/** Il ribasso non supera il tetto. Mezzo centesimo di tolleranza: un 60% esatto non deve cadere per un arrotondamento. */
+export function entroIlTetto(valoreStima: number, offertaMinima: number): boolean {
+  return valoreStima - offertaMinima <= valoreStima * RIBASSO_MASSIMO + 0.005;
+}
+
+/** L'asta può entrare nella classifica: ha i due importi, l'offerta minima è sotto la stima, il ribasso non supera il 60%
+ *  e non c'è nessun segnale di dato sbagliato. */
 export function ammessaAiRibassi(d: DatiRibasso): boolean {
   const stima = d.valoreStima ?? 0, off = d.offertaMinima ?? 0;
-  return stima > 0 && off > 0 && off < stima && motiviEsclusione(d).length === 0;
+  return stima > 0 && off > 0 && off < stima && entroIlTetto(stima, off) && motiviEsclusione(d).length === 0;
 }
 
 /** Quanti lotti in vendita ha ogni procedura (tribunale, numero, anno), contati sulle aste che si esportano. */

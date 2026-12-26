@@ -24,6 +24,7 @@
     "prova:schema-estesa": "tsx src/perizie/prova-schema-estesa.ts",
     "sito:versioni": "tsx src/sito/versioni.ts",
     "sito:comuni": "tsx src/sito/comuni.ts",
+    "sito:rapporto": "tsx src/sito/rapporto.ts",
     "foto:ag": "tsx src/foto-ag.ts"
   },
   "dependencies": {

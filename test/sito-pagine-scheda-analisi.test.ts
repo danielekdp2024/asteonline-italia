@@ -195,6 +195,9 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
       "Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nella Scheda Analisi o in consulenza.");
     expect(sezione).toContain('nella <a href="#prezzi">Scheda Analisi</a> o in <a href="#consulenza">consulenza</a>.');
     expect(sezione.indexOf('id="rib-come"')).toBeLessThan(sezione.indexOf('id="rib-carte"'));
+    // la riga sul tetto del 60% sta fuori dal riquadro, subito sotto, sopra le card (Daniele, 22/12/2026)
+    expect(sezione).toContain('</div>\n      <p class="nota-rib muted" id="rib-tetto">Mostriamo solo le aste con un ribasso fino al 60%.</p>\n      <div class="carte"');
+    expect(testo.split("Mostriamo solo")[0]).not.toContain("60%");
     expect(sezione).not.toMatch(/id="rib-come"[^>]*hidden/);
     expect(home).toContain('<section id="prezzi"');
     expect(home).toContain('id="consulenza"');
@@ -219,6 +222,13 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
     expect(RIB_MAX).toBe(12);
     expect(scelte).toHaveLength(12);
     expect(scelte[0].id).toBe(129);
+    // ordine per la percentuale intera che si legge sulla card; a parità, la vendita più vicina (i millesimi non decidono)
+    const pari = [asta(11, 100000, 42190, { data: "2027-02-20T10:00" }), asta(12, 100000, 42185, { data: "2027-01-15T10:00" }),
+                  asta(13, 100000, 42100, { data: "2027-03-01T10:00" }), asta(14, 100000, 41900, { data: "2027-04-01T10:00" }),
+                  asta(15, 100000, 42185, { data: "2027-01-15T10:00" })];
+    // 57,81% · 57,815% · 57,9% si leggono tutti «−57%»: decide la data; 58,1% si legge «−58%» e viene prima
+    expect(maggioriRibassi(pari, "Viterbo", "", ADESSO).map((a) => a.id)).toEqual([14, 12, 15, 11, 13]);
+    expect(prezziRibasso(asta(16, 100000, 43000))).toContain("<b>−57%</b>");           // 57% esatto resta 57
     // il prezzo base non entra nel calcolo: cambiarlo non cambia l'ordine
     expect(maggioriRibassi(aste.map((a) => ({ ...a, base: 1 })), "Viterbo", "", ADESSO).map((a) => a.id)).toEqual([4, 2, 3, 1]);
   });

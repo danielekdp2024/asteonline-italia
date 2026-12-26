@@ -65,10 +65,12 @@ describe.skipIf(!HA_PHP)("firma del sito nelle chiamate al database", () => {
   it("analizza.php con il numero dell'asta chiama richiesta_crea_asta (firma e impronta comprese), non richiesta_crea", async () => {
     const r = await invia("analizza.php", { asta: "4656821", email: "mario@esempio.it", consenso_scheda: "1", contatto: "0" });
     expect(r.http).toBe(200);
-    expect(chiamate.map((c) => c.url)).toEqual(["/rest/v1/rpc/richiesta_crea_asta"]);
-    expect(chiamate[0].corpo).toMatchObject({ p_id_pvp: 4656821, p_email: "mario@esempio.it", p_consenso_contatto: false });
-    expect(chiamate[0].firma).toBe("segreto-di-prova");
-    expect(chiamate[0].corpo.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
+    // prima il controllo «asta ancora partecipabile» (migrazione 0034), poi la richiesta
+    expect(chiamate.map((c) => c.url)).toEqual(["/rest/v1/rpc/asta_scaduta", "/rest/v1/rpc/richiesta_crea_asta"]);
+    expect(chiamate[0].corpo).toEqual({ p_id_pvp: 4656821 });
+    expect(chiamate[1].corpo).toMatchObject({ p_id_pvp: 4656821, p_email: "mario@esempio.it", p_consenso_contatto: false });
+    expect(chiamate[1].firma).toBe("segreto-di-prova");
+    expect(chiamate[1].corpo.p_ip_hash).toMatch(/^[a-f0-9]{64}$/);
   });
   it("analizza.php rifiuta un numero d'asta che non è un numero, senza chiamare il database", async () => {
     for (const asta of ["abc", "0", "12345678901", "46 or 1=1"]) {

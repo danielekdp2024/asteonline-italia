@@ -75,6 +75,13 @@
   function nonTrovata(){
     mostra(el('p', TITOLO_NON_DISPONIBILE, 'titolo-esito'), el('p', TESTO_NON_DISPONIBILE), el('p', 'Vuoi che verifichiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
   }
+  // 4b. asta riconosciuta, ma il termine per le offerte è passato (Daniele, 26/12/2026): lo stesso avviso della pagina
+  // dell'asta, con le aste simili ancora aperte; lì si legge anche che la Scheda Analisi non è stata scalata.
+  function astaChiusa(id){
+    if (!/^[1-9][0-9]{0,8}$/.test(String(id))) { nonTrovata(); return; }
+    try { sessionStorage.setItem('aoi-non-scalata', String(id)); } catch (e) {}
+    location.href = 'index.html#asta/' + id;
+  }
   function nuovo(){
     chiudi(); codice = null; saldoInvio = null; $('f').reset(); $('f').hidden = false; $('intro').hidden = false;
     $('esito').hidden = true; $('esito').replaceChildren(); $('a-link').focus();
@@ -85,7 +92,7 @@
       if (!x.ok) { avanzamento(''); return attendi(30000); }
       if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda Analisi inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
       if (x.stato === 'attesa_pagamento') { servePagamento(); return; }
-      if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }
+      if (x.stato === 'non_trovata') { chiudi(); if (x.asta_chiusa) astaChiusa(x.asta_chiusa); else nonTrovata(); return; }
       if (x.stato === 'errore') { chiudi(); mostra(el('p', TESTO_TECNICO), pulsanteConsulenza()); return; }
       // 5. oltre 15 minuti (errori temporanei o servizio fermo): messaggio onesto, si continua a controllare più piano
       var lento = (x.minuti >= 15) || (x.attesa_tecnica && Date.now() - avvio > 15 * 60000) || x.servizio_attivo === false;
@@ -117,6 +124,7 @@
     d.append('secondi', String(Math.round((Date.now() - avvio) / 1000)));
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
+      if (!x.ok && x.asta_chiusa) { astaChiusa(x.asta_chiusa); return; }
       if (!x.ok) throw new Error(x.errore || '');
       $('a-stato').textContent = ''; giri = 0; avvio = Date.now(); codice = x.codice; emailCliente = email;
       saldoInvio = typeof x.saldo === 'number' ? x.saldo : null;

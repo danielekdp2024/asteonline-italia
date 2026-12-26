@@ -473,7 +473,11 @@
     $('sc-sotto').textContent = a ? a.tip + (a.com ? ' a ' + a.com : '') + (a.pr ? ' (' + a.pr + ')' : '') + ' · asta n. ' + id : 'Asta n. ' + id;
     $('h-modulo').textContent = 'Richiedi consulenza';
     var simili = a ? asteSimili(a, d.aste) : [];
+    // chi arriva da «Ho visto un annuncio» (analisi.html) con la richiesta chiusa perché l'asta non è più partecipabile
+    var nonScalata = false;
+    try { nonScalata = sessionStorage.getItem('aoi-non-scalata') === String(id); } catch (e) {}
     $('sc-chiusa-testo').innerHTML = '<div class="vuoto box"><p>' + esc(testoChiusa(a)) + '</p>' +
+      (nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +
       '<p class="muted">' + (simili.length ? 'Qui sotto trovi aste simili ancora aperte.' : 'Cerca tra le aste ancora aperte.') + ' Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>' +
       '<div class="btn-row"><a class="btn btn--primary" href="' + esc($('sc-zona').getAttribute('href')) + '">' + (dove ? 'Vedi le aste a ' + esc(dove) : 'Cerca tra le aste') + '</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div></div>' +
       (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + simili.map(card).join('') + '</div>' : '');

@@ -6,7 +6,7 @@
  *   - le aste visibili che non dovrebbero esserlo: termine delle offerte passato, sospese o revocate (numero e id);
  *   - per categoria: totale, con foto, senza foto, senza perizia, senza mq, senza stima, senza occupazione,
  *     vendita entro 30 giorni e senza foto; per ogni mancanza il motivo: «assente alla fonte», «manca da noi»,
- *     «non ancora verificato»;
+ *     «non ancora verificato» (regole nella funzione motivo());
  *   - la catena delle foto: campi previsti, «non misurato» finché i dati non ci sono;
  *   - 5 aste di campione con foto, termine e data attesi.
  * Nel file non entrano mai dati di clienti, nomi di persone o segreti: solo numeri d'asta, conteggi, date e stati.
@@ -24,7 +24,7 @@ import "dotenv/config";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ASTA_IN_VENDITA, connettiPostgres, E_PERIZIA, type Query } from "../db/repo.js";
+import { ASTA_IN_VENDITA, ASTA_SCADUTA, connettiPostgres, E_PERIZIA, TERMINE_DA_VERIFICARE, type Query } from "../db/repo.js";
 import { occupazione } from "./dati.js";
 
 export const SITO_PREDEFINITO = "https://www.asteonlineitalia.it";
@@ -120,8 +120,11 @@ export interface RigaAsta {
   termine_non_credibile: boolean; // termine precedente alla pubblicazione dell'annuncio: errore di battitura alla fonte
   vendita_passata: boolean;
   entro_30_giorni: boolean;
-  foto_fonte: number; // foto del PVP elencate nel database
-  foto_altri_portali: number; // foto di altri portali nel database: oggi non si pubblicano
+  foto_pvp: number; // foto del PVP trovate (nel database)
+  foto_altri_portali: number; // foto trovate su altri portali: oggi non si pubblicano
+  pdf_di_foto: boolean; // tra gli allegati c'è un PDF che dal nome è di foto: oggi non viene letto
+  catena_foto_conclusa: boolean; // la catena foto ha guardato PVP, perizia e siti collegati (oggi è spenta: sempre false)
+  siti_controllati: boolean; // i siti collegati all'annuncio sono stati controllati, senza errori
   ha_perizia: boolean; // perizia scaricata
   perizia_elencata: boolean; // un allegato che è una perizia esiste, scaricato o no
   perizia_da_scaricare: boolean; // elencata e non ancora tentata o in attesa
@@ -131,15 +134,24 @@ export interface RigaAsta {
   stato_occupazione: string | null;
 }
 
+/**
+ * Tra gli allegati c'è un PDF che dal nome è di foto (stessa regola dell'estrazione delle foto dai PDF: «foto»,
+ * «fotografico», «immagini», «rilievo», «sopralluogo»; non mappe, planimetrie, visure, avvisi senza «foto» nel nome).
+ * Questi PDF oggi non vengono letti: l'asta ha foto alla fonte anche se nel database non ce n'è nessuna.
+ */
+export const PDF_DI_FOTO = `exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.nome_file ~* '\\.pdf(\\?|$)'
+            and l.nome_file ~* '(foto|fotograf|immagin|rilievo|sopralluog)'
+            and not (l.nome_file ~* '(mappa|planim|frazionament|visur|estratto|catast|aerofotogramm|ordinanz|avviso)' and l.nome_file !~* 'foto'))`;
+
 export const SQL_RIGHE = `
   select a.id_annuncio::text id, a.categoria, ${ASTA_IN_VENDITA} in_vendita, a.stato,
          to_char(a.data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita,
          to_char(a.termine_offerte, 'YYYY-MM-DD"T"HH24:MI') termine,
-         coalesce(a.termine_offerte < ${ADESSO}, false) termine_passato,
-         coalesce(a.termine_offerte::date < a.data_pubblicazione, false) termine_non_credibile,
+         (${ASTA_SCADUTA} and a.data_ora_vendita >= ${ADESSO}) termine_passato,
+         ${TERMINE_DA_VERIFICARE} termine_non_credibile,
          coalesce(a.data_ora_vendita < ${ADESSO}, false) vendita_passata,
          coalesce(a.data_ora_vendita < ${ADESSO} + interval '30 days', false) entro_30_giorni,
-         (select count(*)::int from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp') foto_fonte,
+         (select count(*)::int from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp') foto_pvp,
          (select count(*)::int from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_altri_portali,
          exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is not null and l.drive_file_id <> 'non-disponibile'
                    and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
@@ -147,6 +159,11 @@ export const SQL_RIGHE = `
                    and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) perizia_elencata,
          exists (select 1 from allegati l where l.id_annuncio = a.id_annuncio and l.drive_file_id is null
                    and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) perizia_da_scaricare,
+         ${PDF_DI_FOTO} pdf_di_foto,
+         -- la catena foto (PVP, perizia, siti collegati) non è ancora accesa: nessuna asta risulta guardata fino in fondo
+         false catena_foto_conclusa,
+         (exists (select 1 from fonti_esterne f where f.id_annuncio = a.id_annuncio and f.esito in ('trovata', 'niente'))
+            and not exists (select 1 from fonti_esterne f where f.id_annuncio = a.id_annuncio and f.esito = 'errore')) siti_controllati,
          c.esito, c.mq, (c.valore_stima is not null) stima, c.stato_occupazione
     from aste a left join caratteristiche c on c.id_annuncio = a.id_annuncio
    where a.id_annuncio = any($1::bigint[])`;
@@ -172,27 +189,39 @@ export const SQL_PUBBLICABILI = `
 
 // ───────────── perché un dato manca ─────────────
 
-/** Motivo per cui manca la perizia (o null se c'è). */
+/**
+ * Motivo per cui manca la perizia (o null se c'è). Senza nessun allegato che sia una perizia è «assente alla fonte»
+ * solo se sono stati controllati anche i siti collegati all'annuncio; altrimenti non si sa ancora.
+ */
 function motivoPerizia(r: RigaAsta): Motivo | null {
   if (r.ha_perizia) return null;
-  if (!r.perizia_elencata) return "assente alla fonte"; // l'annuncio non ha nessun allegato che sia una perizia
   if (r.perizia_da_scaricare) return "manca da noi"; // c'è, non l'abbiamo ancora scaricata
-  return "non ancora verificato"; // elencata ma segnata «non disponibile»: tolta alla fonte o scaricamento abbandonato
+  if (r.perizia_elencata) return "non ancora verificato"; // elencata ma segnata «non disponibile»: tolta alla fonte o scaricamento abbandonato
+  return r.siti_controllati ? "assente alla fonte" : "non ancora verificato";
 }
 
 /**
- * Motivo per cui manca un dato su un'asta online (null se il dato c'è).
- *  - foto: nessuna foto del PVP nel database = assente alla fonte; ci sono ma online ne risultano 0 = manca da noi;
- *  - perizia: nessun allegato che sia una perizia = assente alla fonte; elencata e da scaricare = manca da noi;
- *    segnata «non disponibile» = non ancora verificato;
+ * Motivo per cui manca un dato su un'asta online (null se il dato c'è). Regole di Daniele del 26/12/2026.
+ *  - foto (online ne risultano 0):
+ *      «manca da noi» se tra gli allegati c'è un PDF di foto, oppure ci sono foto trovate e non ancora online;
+ *      «assente alla fonte» solo dopo che la catena foto ha guardato PVP, perizia e siti collegati senza trovarne;
+ *      «non ancora verificato» in tutti gli altri casi. «Nessuna foto del PVP nel database» NON vuol dire che alla
+ *      fonte non ci sono: i PDF di foto e i PNG animati non sono ancora letti.
+ *  - perizia: da scaricare = manca da noi; nessun allegato che sia una perizia = assente alla fonte solo se sono stati
+ *      controllati anche i siti collegati, altrimenti non ancora verificato; segnata «non disponibile» = non ancora
+ *      verificato;
  *  - mq, stima, occupazione (dati della perizia): senza perizia vale il motivo della perizia; perizia non ancora letta,
- *    illeggibile o lettura in errore = manca da noi; letta ma il dato non è stato trovato (o il lotto non è stato
- *    riconosciuto) = non ancora verificato: può mancare nella perizia o essere sfuggito alla lettura.
+ *      illeggibile o lettura in errore = manca da noi; letta ma il dato non è stato trovato (o il lotto non è stato
+ *      riconosciuto) = non ancora verificato: può mancare nella perizia o essere sfuggito alla lettura.
  * `r` nullo: asta online che non è nel database = non ancora verificato.
  */
 export function motivo(campo: Mancanza, r: RigaAsta | null, fotoOnline: number): Motivo | null {
   if (!r) return campo === "foto" && fotoOnline > 0 ? null : "non ancora verificato";
-  if (campo === "foto") return fotoOnline > 0 ? null : r.foto_fonte > 0 ? "manca da noi" : "assente alla fonte";
+  if (campo === "foto") {
+    if (fotoOnline > 0) return null;
+    if (r.pdf_di_foto || r.foto_pvp > 0 || r.foto_altri_portali > 0) return "manca da noi";
+    return r.catena_foto_conclusa ? "assente alla fonte" : "non ancora verificato";
+  }
   if (campo === "perizia") return motivoPerizia(r);
   const letta = r.esito === "ok";
   const presente = campo === "mq" ? r.mq != null : campo === "stima" ? r.stima : occupazione(r.stato_occupazione) != null;
@@ -210,7 +239,7 @@ export interface VoceIndice {
 function contiVuoti() {
   return {
     totale: 0, con_foto: 0, senza_foto: 0, senza_perizia: 0, senza_mq: 0, senza_stima: 0, senza_occupazione: 0,
-    vendita_entro_30_giorni_senza_foto: 0, senza_foto_ma_con_foto_di_altri_portali: 0,
+    vendita_entro_30_giorni_senza_foto: 0, senza_foto_con_pdf_di_foto: 0, senza_foto_ma_con_foto_di_altri_portali: 0,
     mancanze: Object.fromEntries(MANCANZE.map((m) => [m, Object.fromEntries(MOTIVI.map((x) => [x, 0]))])) as Record<Mancanza, Record<Motivo, number>>,
   };
 }
@@ -227,7 +256,8 @@ export function perCategoria(indice: VoceIndice[], righe: Map<number, RigaAsta>)
       else {
         c.senza_foto++;
         if (r?.entro_30_giorni) c.vendita_entro_30_giorni_senza_foto++;
-        if (r && r.foto_fonte === 0 && r.foto_altri_portali > 0) c.senza_foto_ma_con_foto_di_altri_portali++;
+        if (r?.pdf_di_foto) c.senza_foto_con_pdf_di_foto++;
+        if (r && r.foto_pvp === 0 && r.foto_altri_portali > 0) c.senza_foto_ma_con_foto_di_altri_portali++;
       }
       for (const m of MANCANZE) {
         const perche = motivo(m, r, v.foto);
@@ -249,7 +279,7 @@ export function daTogliere(indice: VoceIndice[], righe: Map<number, RigaAsta>) {
   const con = (f: (r: RigaAsta) => boolean) => indice.filter((v) => { const r = righe.get(v.id); return !!r && f(r); }).map((v) => v.id);
   const nonInVendita = indice.map((v) => righe.get(v.id)).filter((r): r is RigaAsta => !!r && !r.in_vendita);
   return {
-    termine_passato: gruppo(con((r) => r.in_vendita && r.termine_passato && !r.termine_non_credibile && !r.vendita_passata)),
+    termine_passato: gruppo(con((r) => r.in_vendita && r.termine_passato)),
     termine_non_credibile: gruppo(con((r) => r.termine_non_credibile)),
     sospese_o_revocate: { ...gruppo(nonInVendita.map((r) => r.id)), per_stato: conta(nonInVendita.map((r) => r.stato)) },
     vendita_passata: gruppo(con((r) => r.in_vendita && r.vendita_passata)),
@@ -293,11 +323,13 @@ export function catenaFoto() {
 }
 
 export const LEGENDA = {
-  "assente alla fonte": "Il dato non c'è nell'annuncio: nessuna foto del PVP (le sole che oggi si pubblicano), nessun allegato che sia una perizia.",
-  senza_foto_ma_con_foto_di_altri_portali: "Aste senza foto del PVP per cui nel database ci sono foto di altri portali, oggi non pubblicate.",
-  "manca da noi": "Alla fonte c'è, da noi no: foto non ancora online, perizia da scaricare o da leggere (anche illeggibile o lettura in errore).",
-  "non ancora verificato": "Non si sa: perizia letta ma dato non trovato, lotto non riconosciuto, perizia segnata non disponibile, asta non nel database.",
-  termine_non_credibile: "Termine delle offerte precedente alla pubblicazione dell'annuncio: errore di battitura alla fonte, l'asta non è scaduta.",
+  "manca da noi": "Alla fonte c'è, da noi no. Foto: tra gli allegati c'è un PDF di foto, oppure ci sono foto trovate e non ancora online. Perizia: elencata e da scaricare. Mq, stima, occupazione: perizia presente ma non ancora letta, illeggibile o lettura in errore.",
+  "assente alla fonte": "Si è guardato dappertutto e non c'è. Foto: solo dopo che la catena foto ha guardato PVP, perizia e siti collegati senza trovarne (oggi la catena non è accesa: il numero è 0). Perizia: nessun allegato che sia una perizia e siti collegati controllati; lo stesso vale per mq, stima e occupazione quando manca la perizia.",
+  "non ancora verificato": "Tutti gli altri casi: non si sa ancora. Foto: nessuna foto trovata e catena foto non conclusa (i PDF e i PNG animati non sono ancora letti). Perizia: nessun allegato e siti collegati non controllati, oppure segnata non disponibile. Mq, stima, occupazione: perizia letta ma dato non trovato, lotto non riconosciuto. Asta non nel database.",
+  senza_foto_con_pdf_di_foto: "Aste senza foto online che tra gli allegati hanno un PDF di foto (dal nome): contate in «manca da noi».",
+  senza_foto_ma_con_foto_di_altri_portali: "Aste senza foto del PVP per cui sono state trovate foto su altri portali, oggi non pubblicate: contate in «manca da noi».",
+  termine_passato: "Aste online con il termine delle offerte passato e la vendita non ancora tenuta: devono essere 0.",
+  termine_non_credibile: "Termine delle offerte precedente alla pubblicazione dell'annuncio: errore di battitura alla fonte. L'asta non è scaduta, resta online fino alla vendita e la scheda scrive «Termine da verificare sul Portale delle Vendite Pubbliche».",
   aste_uscite: "Aste uscite dalle condizioni di pubblicazione dall'ultima raccolta riuscita prima di oggi: vendita passata, sospese, revocate, chiuse.",
   definitivo: "true quando il giro di oggi è riuscito e il sito è stato aggiornato dopo la raccolta; altrimenti il file descrive la situazione al momento della scrittura.",
 };

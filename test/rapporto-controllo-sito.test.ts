@@ -12,14 +12,14 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   campione, catenaFoto, componi, daTogliere, giaDefinitivo, giriGithub, MANCANZE, motivo, MOTIVI, nomeFile, perCategoria, quandoRoma,
-  riassuntoGiro, SQL_RACCOLTE, SQL_RIGHE, SQL_USCITE, type Raccolta, type RigaAsta,
+  LEGENDA, riassuntoGiro, SQL_RACCOLTE, SQL_RIGHE, SQL_USCITE, type Raccolta, type RigaAsta,
 } from "../src/sito/rapporto.js";
 import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 const riga = (x: Partial<RigaAsta> & { id: number }): RigaAsta => ({
   categoria: "residenziale", in_vendita: true, stato: "in_corso", vendita: "2027-02-10T10:00", termine: "2027-02-09T12:00",
   termine_passato: false, termine_non_credibile: false, vendita_passata: false, entro_30_giorni: false,
-  foto_fonte: 5, foto_altri_portali: 0, ha_perizia: true, perizia_elencata: true, perizia_da_scaricare: false,
+  foto_pvp: 5, foto_altri_portali: 0, pdf_di_foto: false, catena_foto_conclusa: false, siti_controllati: false, ha_perizia: true, perizia_elencata: true, perizia_da_scaricare: false,
   esito: "ok", mq: 80, stima: true, stato_occupazione: "libero", ...x,
 });
 const raccolta = (x: Partial<Raccolta>): Raccolta => ({
@@ -77,21 +77,51 @@ describe("il giro del giorno", () => {
 });
 
 describe("perché un dato manca", () => {
-  it("foto: nessuna foto alla fonte, oppure ci sono ma non online", () => {
+  const senzaFoto = { foto_pvp: 0, foto_altri_portali: 0, pdf_di_foto: false };
+  it("foto: «nessuna foto del PVP nel database» NON vuol dire assente alla fonte (i PDF di foto non sono ancora letti)", () => {
+    // caso tipico: appartamento senza immagini nel database, catena foto non conclusa
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto }), 0)).toBe("non ancora verificato");
+    // anche con i siti collegati controllati: finché la catena non ha guardato PVP, perizia e siti, non si sa
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, siti_controllati: true }), 0)).toBe("non ancora verificato");
+  });
+  it("foto «manca da noi»: PDF di foto tra gli allegati, oppure foto trovate e non ancora online", () => {
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, pdf_di_foto: true }), 0)).toBe("manca da noi");
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, foto_pvp: 6 }), 0)).toBe("manca da noi");
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, foto_altri_portali: 4 }), 0)).toBe("manca da noi");
+    // il PDF di foto vale anche a catena conclusa: la foto c'è, tocca a noi
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, pdf_di_foto: true, catena_foto_conclusa: true }), 0)).toBe("manca da noi");
+  });
+  it("foto «assente alla fonte»: solo dopo che la catena ha guardato PVP, perizia e siti collegati senza trovarne", () => {
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, catena_foto_conclusa: true }), 0)).toBe("assente alla fonte");
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto, catena_foto_conclusa: false }), 0)).not.toBe("assente alla fonte");
+  });
+  it("foto: con foto online non manca niente; asta online che non è nel database = non ancora verificato", () => {
     expect(motivo("foto", riga({ id: 1 }), 5)).toBeNull();
-    expect(motivo("foto", riga({ id: 1, foto_fonte: 0 }), 0)).toBe("assente alla fonte");
-    expect(motivo("foto", riga({ id: 1, foto_fonte: 6 }), 0)).toBe("manca da noi");
-    expect(motivo("foto", null, 0)).toBe("non ancora verificato"); // asta online che non è nel database
+    expect(motivo("foto", riga({ id: 1, ...senzaFoto }), 2)).toBeNull();
+    expect(motivo("foto", null, 0)).toBe("non ancora verificato");
   });
-  it("perizia: non allegata, da scaricare, segnata non disponibile", () => {
+  it("oggi la catena foto è spenta: l'interrogazione non segna nessuna asta come guardata fino in fondo", () => {
+    expect(SQL_RIGHE).toContain("false catena_foto_conclusa");
+  });
+  it("perizia: senza allegato è «assente alla fonte» solo con i siti collegati controllati", () => {
+    const senza = { ha_perizia: false, perizia_elencata: false, perizia_da_scaricare: false };
     expect(motivo("perizia", riga({ id: 1 }), 0)).toBeNull();
-    expect(motivo("perizia", riga({ id: 1, ha_perizia: false, perizia_elencata: false }), 0)).toBe("assente alla fonte");
+    expect(motivo("perizia", riga({ id: 1, ...senza, siti_controllati: true }), 0)).toBe("assente alla fonte");
+    expect(motivo("perizia", riga({ id: 1, ...senza, siti_controllati: false }), 0)).toBe("non ancora verificato");
+    // elencata e da scaricare: tocca a noi, qualunque cosa dicano i siti
     expect(motivo("perizia", riga({ id: 1, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: true }), 0)).toBe("manca da noi");
-    expect(motivo("perizia", riga({ id: 1, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: false }), 0)).toBe("non ancora verificato");
+    // elencata ma segnata non disponibile: non si sa, anche con i siti controllati
+    expect(motivo("perizia", riga({ id: 1, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: false, siti_controllati: true }), 0)).toBe("non ancora verificato");
   });
-  it("mq, stima, occupazione: dipendono dalla perizia e dalla sua lettura", () => {
-    const senza = riga({ id: 1, ha_perizia: false, perizia_elencata: false, esito: "senza_perizia", mq: null, stima: false, stato_occupazione: null });
-    for (const m of ["mq", "stima", "occupazione"] as const) expect(motivo(m, senza, 0)).toBe("assente alla fonte");
+  it("mq, stima, occupazione senza perizia: stessa regola della perizia", () => {
+    const senza = { ha_perizia: false, perizia_elencata: false, perizia_da_scaricare: false, esito: "senza_perizia", mq: null, stima: false, stato_occupazione: null };
+    for (const m of ["mq", "stima", "occupazione"] as const) {
+      expect(motivo(m, riga({ id: 1, ...senza, siti_controllati: true }), 0)).toBe("assente alla fonte");
+      expect(motivo(m, riga({ id: 1, ...senza, siti_controllati: false }), 0)).toBe("non ancora verificato");
+      expect(motivo(m, riga({ id: 1, ...senza, perizia_elencata: true, perizia_da_scaricare: true }), 0)).toBe("manca da noi");
+    }
+  });
+  it("mq, stima, occupazione con la perizia: dipendono dalla lettura", () => {
     // perizia presente ma non letta, illeggibile o in errore: tocca a noi
     for (const esito of [null, "perizia_illeggibile", "errore", "senza_perizia"]) {
       expect(motivo("mq", riga({ id: 1, esito, mq: null }), 0)).toBe("manca da noi");
@@ -107,24 +137,34 @@ describe("perché un dato manca", () => {
     // un valore rimasto da una lettura non riuscita non conta come presente
     expect(motivo("mq", riga({ id: 1, esito: "errore", mq: 70 }), 0)).toBe("manca da noi");
   });
+  it("la legenda dice le stesse regole", () => {
+    expect(Object.keys(LEGENDA).slice(0, 3)).toEqual(["manca da noi", "assente alla fonte", "non ancora verificato"]);
+    expect(LEGENDA["manca da noi"]).toContain("PDF di foto");
+    expect(LEGENDA["manca da noi"]).toContain("foto trovate e non ancora online");
+    expect(LEGENDA["assente alla fonte"]).toContain("solo dopo che la catena foto ha guardato PVP, perizia e siti collegati");
+    expect(LEGENDA["assente alla fonte"]).toContain("siti collegati controllati");
+    expect(LEGENDA["non ancora verificato"]).toContain("Tutti gli altri casi");
+    // niente più la frase sbagliata della prima versione
+    expect(JSON.stringify(LEGENDA)).not.toContain("nessuna foto del PVP (le sole");
+  });
 });
 
 describe("conteggi per categoria e aste da togliere", () => {
   const righe = new Map<number, RigaAsta>([
     riga({ id: 1 }), // completa, con foto
-    riga({ id: 2, foto_fonte: 0, foto_altri_portali: 4, entro_30_giorni: true }), // senza foto alla fonte, foto solo su altri portali
-    riga({ id: 3, foto_fonte: 6, entro_30_giorni: true, ha_perizia: false, perizia_elencata: false, esito: null, mq: null, stima: false, stato_occupazione: null }),
+    riga({ id: 2, foto_pvp: 0, foto_altri_portali: 4, entro_30_giorni: true }), // nessuna foto PVP, foto trovate su altri portali
+    riga({ id: 3, foto_pvp: 0, pdf_di_foto: true, entro_30_giorni: true, siti_controllati: true, ha_perizia: false, perizia_elencata: false, esito: null, mq: null, stima: false, stato_occupazione: null }),
     riga({ id: 4, categoria: "box", esito: null, mq: null, stima: false, stato_occupazione: null }),
     riga({ id: 5, categoria: "box", termine_passato: true }), // termine passato davvero
-    riga({ id: 6, termine_passato: true, termine_non_credibile: true }), // termine impossibile: non è scaduta
+    riga({ id: 6, termine_non_credibile: true }), // termine impossibile: non è scaduta
     riga({ id: 7, in_vendita: false, stato: "sospesa" }),
-    riga({ id: 8, in_vendita: false, stato: "revocata" }),
+    riga({ id: 8, in_vendita: false, stato: "revocata", foto_pvp: 0 }), // nessuna foto trovata, catena non conclusa
   ].map((r) => [r.id, r]));
   const indice = [{ id: 1, foto: 5 }, { id: 2, foto: 0 }, { id: 3, foto: 0 }, { id: 4, foto: 2 }, { id: 5, foto: 1 }, { id: 6, foto: 1 }, { id: 7, foto: 1 }, { id: 8, foto: 0 }, { id: 99, foto: 0 }];
 
   it("per categoria: totale, foto, perizia, mq, stima, occupazione, vendita entro 30 giorni senza foto", () => {
     const c = perCategoria(indice, righe);
-    expect(c.residenziale).toMatchObject({ totale: 6, con_foto: 3, senza_foto: 3, senza_perizia: 1, senza_mq: 1, senza_stima: 1, senza_occupazione: 1, vendita_entro_30_giorni_senza_foto: 2, senza_foto_ma_con_foto_di_altri_portali: 1 });
+    expect(c.residenziale).toMatchObject({ totale: 6, con_foto: 3, senza_foto: 3, senza_perizia: 1, senza_mq: 1, senza_stima: 1, senza_occupazione: 1, vendita_entro_30_giorni_senza_foto: 2, senza_foto_con_pdf_di_foto: 1, senza_foto_ma_con_foto_di_altri_portali: 1 });
     expect(c.box).toMatchObject({ totale: 2, con_foto: 2, senza_foto: 0, senza_perizia: 0, senza_mq: 1, senza_stima: 1, senza_occupazione: 1 });
     expect(c["non nel database"]).toMatchObject({ totale: 1, senza_foto: 1 });
     expect(c.tutte.totale).toBe(9);
@@ -138,8 +178,13 @@ describe("conteggi per categoria e aste da togliere", () => {
       expect(somma("stima")).toBe(cat.senza_stima);
       expect(somma("occupazione")).toBe(cat.senza_occupazione);
     }
-    // senza foto online: la 2 (nessuna foto alla fonte), la 3 e la 8 (foto alla fonte, non online)
-    expect(c.residenziale.mancanze.foto).toEqual({ "assente alla fonte": 1, "manca da noi": 2, "non ancora verificato": 0 });
+    // senza foto online: la 2 (foto di altri portali) e la 3 (PDF di foto) mancano da noi; la 8 non si sa ancora
+    expect(c.residenziale.mancanze.foto).toEqual({ "assente alla fonte": 0, "manca da noi": 2, "non ancora verificato": 1 });
+    // la 3 non ha perizia e i siti collegati sono stati controllati: assente alla fonte, e così mq, stima e occupazione
+    expect(c.residenziale.mancanze.perizia).toEqual({ "assente alla fonte": 1, "manca da noi": 0, "non ancora verificato": 0 });
+    expect(c.residenziale.mancanze.mq).toEqual({ "assente alla fonte": 1, "manca da noi": 0, "non ancora verificato": 0 });
+    // l'asta online che non è nel database: tutto «non ancora verificato»
+    for (const m of MANCANZE) expect(c["non nel database"].mancanze[m]).toEqual({ "assente alla fonte": 0, "manca da noi": 0, "non ancora verificato": 1 });
     expect(c.box.mancanze.mq).toEqual({ "assente alla fonte": 0, "manca da noi": 1, "non ancora verificato": 0 });
   });
   it("da togliere: termine passato, sospese o revocate, con numero e id; il termine impossibile sta a parte", () => {
@@ -186,7 +231,7 @@ describe("il file", () => {
   const ingressi = {
     quando: new Date("2026-12-26T08:41:00Z"), sito: "https://www.asteonlineitalia.it",
     indice: { aggiornato: "2026-12-26T05:43:30.405Z", aste: [{ id: 1, foto: 5 }, { id: 2, foto: 0 }] },
-    righe: [riga({ id: 1 }), riga({ id: 2, foto_fonte: 0 })], raccolte: [raccolta({})], uscite: 7,
+    righe: [riga({ id: 1 }), riga({ id: 2, foto_pvp: 0 })], raccolte: [raccolta({})], uscite: 7,
   };
   it("ha le parti richieste; è definitivo solo a giro riuscito", () => {
     const r = componi(ingressi);
@@ -261,6 +306,12 @@ describe("interrogazioni sul database", () => {
     await asta(5, "in_corso", "P", "- interval '3 hours'", "- interval '1 day'", "- interval '40 days'"); // vendita passata da tre ore
     await asta(6, "in_corso", "P", "- interval '10 days'", "- interval '11 days'", "- interval '60 days'"); // uscita da tempo
     await q(`insert into immagini (id_annuncio, ordine, url_pvp, fonte) values (1, 1, 'u', 'pvp'), (1, 2, 'u', 'pvp'), (2, 1, 'u', 'astalegale')`);
+    // PDF di foto (dal nome) e nomi che non lo sono: planimetria con «rilievo», avviso
+    await q(`insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values
+             (21, 3, 'ALTRO', 'Documentazione fotografica lotto 1.pdf', 'l', 'x'), (22, 4, null, 'rilievo planimetrico.pdf', 'l', 'x'),
+             (23, 5, 'ALTRO', 'FOTO.PDF', 'l', null), (24, 1, 'ALTRO', 'foto esterno.jpg', 'l', 'x')`);
+    // siti collegati: controllati senza errori per la 4; con un errore per la 5; mai per le altre
+    await q(`insert into fonti_esterne (id_annuncio, sito, url, esito) values (4, 'fallco', 'u', 'niente'), (5, 'fallco', 'u', 'niente'), (5, 'astegiudiziarie', 'u', 'errore')`);
     await q(`insert into allegati (id_allegato, id_annuncio, tipo, nome_file, link_pvp, drive_file_id) values
              (11, 1, 'PERIZ', 'perizia.pdf', 'l', 'abc'), (12, 2, 'PERIZ', 'perizia.pdf', 'l', null),
              (13, 3, 'PERIZ', 'perizia.pdf', 'l', 'non-disponibile'), (14, 4, 'AVEND', 'avviso.pdf', 'l', 'def')`);
@@ -274,11 +325,21 @@ describe("interrogazioni sul database", () => {
   it("una riga per asta con quello che serve per contare e classificare", async () => {
     const r = Object.fromEntries((await q<any>(SQL_RIGHE, [[1, 2, 3, 4, 5, 999]])).map((x) => [Number(x.id), x]));
     expect(Object.keys(r).map(Number).sort()).toEqual([1, 2, 3, 4, 5]); // la 999 non esiste
-    expect(r[1]).toMatchObject({ categoria: "residenziale", in_vendita: true, termine_passato: false, termine_non_credibile: false, vendita_passata: false, entro_30_giorni: true, foto_fonte: 2, foto_altri_portali: 0, ha_perizia: true, perizia_elencata: true, perizia_da_scaricare: false, esito: "ok", mq: 85, stima: true, stato_occupazione: "libero" });
-    expect(r[2]).toMatchObject({ termine_passato: true, termine_non_credibile: false, foto_fonte: 0, foto_altri_portali: 1, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: true, esito: null, stima: false });
-    expect(r[3]).toMatchObject({ termine_passato: true, termine_non_credibile: true, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: false, esito: "perizia_illeggibile" });
-    expect(r[4]).toMatchObject({ in_vendita: false, stato: "sospesa", entro_30_giorni: false, ha_perizia: false, perizia_elencata: false });
-    expect(r[5]).toMatchObject({ vendita_passata: true });
+    expect(r[1]).toMatchObject({ categoria: "residenziale", in_vendita: true, termine_passato: false, termine_non_credibile: false, vendita_passata: false, entro_30_giorni: true, foto_pvp: 2, foto_altri_portali: 0, pdf_di_foto: false, catena_foto_conclusa: false, siti_controllati: false, ha_perizia: true, perizia_elencata: true, perizia_da_scaricare: false, esito: "ok", mq: 85, stima: true, stato_occupazione: "libero" });
+    expect(r[2]).toMatchObject({ termine_passato: true, termine_non_credibile: false, foto_pvp: 0, foto_altri_portali: 1, pdf_di_foto: false, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: true, esito: null, stima: false });
+    // termine impossibile: non conta come passato; ha un PDF di foto
+    expect(r[3]).toMatchObject({ termine_passato: false, termine_non_credibile: true, pdf_di_foto: true, ha_perizia: false, perizia_elencata: true, perizia_da_scaricare: false, esito: "perizia_illeggibile" });
+    // «rilievo planimetrico» non è un PDF di foto; siti collegati controllati senza errori
+    expect(r[4]).toMatchObject({ in_vendita: false, stato: "sospesa", entro_30_giorni: false, ha_perizia: false, perizia_elencata: false, pdf_di_foto: false, siti_controllati: true });
+    // vendita passata: non è più «termine passato con vendita futura»; un controllo in errore non vale come controllato
+    expect(r[5]).toMatchObject({ vendita_passata: true, termine_passato: false, pdf_di_foto: true, siti_controllati: false });
+    // dalle righe del database al motivo
+    const m = (id: number, campo: "foto" | "perizia") => motivo(campo, { ...r[id], id }, 0);
+    expect(m(3, "foto")).toBe("manca da noi"); // PDF di foto
+    expect(m(2, "foto")).toBe("manca da noi"); // foto trovate su un altro portale
+    expect(m(4, "foto")).toBe("non ancora verificato"); // niente trovato, catena non conclusa
+    expect(m(4, "perizia")).toBe("assente alla fonte"); // nessun allegato, siti controllati
+    expect(m(5, "perizia")).toBe("non ancora verificato"); // nessun allegato, un sito in errore
     expect(r[1].vendita).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   });
   it("aste uscite dall'ultima raccolta: per data (5) e per stato (4); non quelle uscite prima (6)", async () => {

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>it.asteonline.foto-astalegale</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-c</string>
+    <string>"$HOME/Library/Application Support/AsteServizio/foto-astalegale.sh"</string>
+  </array>
+  <!-- ogni 15 minuti; il programma esce subito se l'interruttore è spento, fuori fascia, al tetto o con clienti in coda -->
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/utente/Library/Logs/asteonline-foto-astalegale.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/utente/Library/Logs/asteonline-foto-astalegale.log</string>
+</dict>
+</plist>

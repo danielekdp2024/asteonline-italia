@@ -12,13 +12,18 @@ export const RICHIESTE_RACCOLTA_VERA = 200;
 
 export type Query = <T = any>(sql: string, params?: unknown[]) => Promise<T[]>;
 
+/** Esegue `fn` in una transazione: commit se finisce, rollback se lancia un errore. */
+export type Transazione = <T>(fn: (q: Query) => Promise<T>) => Promise<T>;
+
 /** Connessione a Supabase/Postgres da DATABASE_URL. */
-export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void> }> {
+export async function connettiPostgres(url: string): Promise<{ q: Query; chiudi: () => Promise<void>; transazione: Transazione }> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connect_timeout: 30 });
   return {
     q: async (text, params = []) => (await sql.unsafe(text, params as any[])) as any,
     chiudi: () => sql.end({ timeout: 5 }),
+    transazione: (fn) =>
+      sql.begin((tx) => fn(async (text, params = []) => (await tx.unsafe(text, params as any[])) as any)) as Promise<any>,
   };
 }
 
@@ -286,7 +291,7 @@ export class Repo {
          -- distinct on: se il PVP elenca lo stesso sito due volte, l'asta va visitata una volta sola (primo link)
          select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia,
                 not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA}) manca_perizia,
-                not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null) mancano_foto,
+                not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola) mancano_foto,
                 a.data_ora_vendita
          from aste a
          cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
@@ -300,7 +305,7 @@ export class Repo {
                 and (f.esito <> 'trovata'
                      or not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA}))))
            and (not exists (select 1 from allegati where id_annuncio = a.id_annuncio and ${E_SCARICATO} and ${E_PERIZIA})
-                or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null))
+                or not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola))
          order by a.id_annuncio, e.n
        ) x
        order by manca_perizia desc, data_ora_vendita  -- prima le aste senza perizia, poi quelle senza foto
@@ -316,9 +321,9 @@ export class Repo {
    * Prima le aste con la vendita più vicina.
    */
   async asteSenzaFotoDaSito(sito: string, host: string, limite: number) {
-    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null }>(
-      `select id_annuncio, url, sigla_provincia from (
-         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.data_ora_vendita
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null; regione: string | null }>(
+      `select id_annuncio, url, sigla_provincia, regione from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.regione, a.data_ora_vendita
          from aste a
          cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
          left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = $1
@@ -326,7 +331,7 @@ export class Repo {
            and a.categoria not in ('beni_mobili', 'crediti_societa')
            and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
            and s->>'urlInserizione' ilike 'https://' || $2 || '/%'
-           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null)
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.tipo = 'foto' and not i.piccola)
            and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '7 days'))
          order by a.id_annuncio, e.n
        ) x
@@ -335,6 +340,51 @@ export class Repo {
       [sito, host, limite],
     );
     return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /**
+   * Aste per le foto da astalegale.net (contratto PRO): future, senza foto (PVP o astalegale), con la scheda
+   * www.astalegale.net in siti[] del PVP, vendita oltre 48 ore.
+   * Ordine (Daniele, 19/12): prima il Lazio, poi le altre regioni, sempre dalla vendita più vicina.
+   * Si ricontrollano dopo 14 giorni se erano 'niente' (nessuna galleria) o 'errore' (Daniele, 19/12).
+   * Con `ids` si limita a quelle aste (es. l'area di prova del 17/12).
+   */
+  async asteSenzaFotoAstalegale(limite: number, ids?: number[]) {
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null; regione: string | null }>(
+      `select id_annuncio, url, sigla_provincia, regione from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.regione, a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         left join fonti_esterne f on f.id_annuncio = a.id_annuncio and f.sito = 'astalegale'
+         where a.stato = 'in_corso'
+           -- solo vendite oltre 48 ore (Daniele, 18/12): le foto di un'asta che si vende fra poco non servono
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome') + interval '48 hours'
+           and s->>'urlInserizione' ilike 'https://www.astalegale.net/%'
+           and a.categoria not in ('beni_mobili', 'crediti_societa')
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.tipo = 'foto' and not i.piccola and i.fonte in ('pvp', 'astalegale'))
+           and (f.id_annuncio is null or (f.esito in ('niente', 'errore') and f.controllato_il < now() - interval '14 days'))
+           and ($2::bigint[] is null or a.id_annuncio = any($2::bigint[]))
+         order by a.id_annuncio, e.n
+       ) x
+       order by (regione = 'Lazio') desc nulls last, data_ora_vendita
+       limit $1`,
+      [limite, ids ?? null],
+    );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /** Interruttore unico del portale (tabella portali_esterni). Senza riga = spento. */
+  async portale(portale: string): Promise<{ acceso: boolean; motivo: string | null; cambiato_il: Date | null }> {
+    const r = await this.q<{ acceso: boolean; motivo: string | null; cambiato_il: Date }>(
+      `select acceso, motivo, cambiato_il from portali_esterni where portale = $1`,
+      [portale],
+    );
+    return r[0] ?? { acceso: false, motivo: "portale non presente in portali_esterni", cambiato_il: null };
+  }
+
+  /** Spegne il portale dopo un blocco: resta spento finché Daniele non lo riaccende. */
+  async spegniPortale(portale: string, motivo: string) {
+    await this.q(`select portale_spegni($1, $2)`, [portale, motivo]);
   }
 
   /** Il sito ha risposto con un blocco (403/429/verifica): resta spento finché Daniele non toglie la riga 'blocco'. */
@@ -358,12 +408,53 @@ export class Repo {
     );
   }
 
-  async salvaImmagineEsterna(idAnnuncio: number, ordine: number, url: string, driveId: string, link: string, fonte: string) {
-    await this.q(
-      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link, fonte) values ($1, $2, $3, $4, $5, $6)
-       on conflict (id_annuncio, ordine) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link`,
-      [idAnnuncio, ordine, url, driveId, link, fonte],
+  /**
+   * Archivio interno dei portali (Daniele, 19/12 17:29): aste in corso, solo immobili, vendita oltre 48 ore, SENZA foto
+   * PVP, con la scheda sul portale (`rxScheda` sull'indirizzo in siti[].urlInserizione). Prima il Lazio, poi le
+   * altre, dalla vendita più vicina. Sola lettura: cosa è già fatto lo sa il database locale dell'archivio.
+   */
+  async astePerArchivio(rxScheda: string, ids?: number[]) {
+    const r = await this.q<{ id_annuncio: string; url: string; sigla_provincia: string | null; regione: string | null }>(
+      `select id_annuncio, url, sigla_provincia, regione from (
+         select distinct on (a.id_annuncio) a.id_annuncio, s->>'urlInserizione' url, a.sigla_provincia, a.regione, a.data_ora_vendita
+         from aste a
+         cross join lateral jsonb_array_elements(case when jsonb_typeof(a.raw_dettaglio->'siti') = 'array' then a.raw_dettaglio->'siti' else '[]'::jsonb end) with ordinality as e(s, n)
+         where a.stato = 'in_corso'
+           and a.data_ora_vendita >= (now() at time zone 'Europe/Rome') + interval '48 hours'
+           and a.categoria not in ('beni_mobili', 'crediti_societa')
+           and coalesce(s->>'urlInserizione', '') ~* $1
+           and not exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp' and i.drive_file_id is not null)
+           and ($2::bigint[] is null or a.id_annuncio = any($2::bigint[]))
+         order by a.id_annuncio, e.n
+       ) x
+       order by (regione = 'Lazio') desc nulls last, data_ora_vendita`,
+      [rxScheda, ids ?? null],
     );
+    return r.map((x) => ({ ...x, id: Number(x.id_annuncio) }));
+  }
+
+  /** Foto (o planimetria-immagine, tipo 'planimetria': mai nella galleria) presa da un sito esterno, già su Drive. */
+  async salvaImmagineEsterna(idAnnuncio: number, ordine: number, url: string, driveId: string, link: string, fonte: string,
+                             tipo: "foto" | "planimetria" = "foto", piccola = false) {
+    // piccola (0028): foto sotto gli 800 px senza versione più grande, salvata ma mai nella galleria del sito
+    await this.q(
+      `insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, drive_link, fonte, tipo, piccola) values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (id_annuncio, ordine) do update set drive_file_id = excluded.drive_file_id, drive_link = excluded.drive_link,
+         tipo = excluded.tipo, piccola = excluded.piccola`,
+      [idAnnuncio, ordine, url, driveId, link, fonte, tipo, piccola],
+    );
+  }
+
+  /**
+   * Il lavoro di fondo su un portale (foto astalegale) può andare? Interruttore, fascia oraria, tetto del giorno e
+   * coda clienti (migrazione 0027). I clienti hanno sempre la precedenza.
+   */
+  async portaleLavoro(portale: string): Promise<{ puo: boolean; motivo: string; richieste_oggi: number; tetto: number | null }> {
+    const [r] = await this.q<{ puo: boolean; motivo: string; richieste_oggi: number; tetto: number | null }>(
+      `select puo, motivo, richieste_oggi, tetto from portale_lavoro($1)`,
+      [portale],
+    );
+    return r ?? { puo: false, motivo: "portale_lavoro senza risposta", richieste_oggi: 0, tetto: null };
   }
 
   async segnaFonteEsterna(r: { id_annuncio: number; sito: string; url: string; esito: string; perizie: number; foto: number }) {

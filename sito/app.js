@@ -25,13 +25,74 @@
   function giorniA(s){ return Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / 86400000)); }
   var CAT = { residenziale: 'Residenziale', commerciale: 'Commerciale', terreni: 'Terreno', box: 'Box auto', industriale: 'Industriale', altro: 'Altro' };
 
+  // <scadute> (funzioni pure, provate in test/aste-scadute.test.ts)
+  // Aste a cui non si può più partecipare (Daniele, 26/12/2026). Il giro che aggiorna i dati è notturno: un'asta il cui
+  // termine per le offerte passa durante il giorno sparisce da elenco, ricerca e occasioni all'ora giusta perché si
+  // filtra anche qui, a ogni lettura. Le date dei dati sono in ora italiana ("AAAA-MM-GGTHH:MM"): si confrontano con
+  // l'ora di Roma, non con quella del computer di chi guarda.
+  function adessoRoma(quando){
+    var d = quando || new Date(), p = {};
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(d).forEach(function(x){ p[x.type] = x.value; });
+      return p.year + '-' + p.month + '-' + p.day + 'T' + (p.hour === '24' ? '00' : p.hour) + ':' + p.minute;
+    } catch (e) { // browser senza fusi orari: ora del computer
+      var z = function(n){ return (n < 10 ? '0' : '') + n; };
+      return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
+    }
+  }
+  // fino a quando si può partecipare: il termine per le offerte; se manca (o è dopo la vendita) la data di vendita.
+  // Nell'indice il termine è «term», nella scheda «termine».
+  function finePartecipazione(a){
+    var t = a.term || a.termine || '', v = a.data || '';
+    return t && (!v || t < v) ? t : v;
+  }
+  function astaScaduta(a, adesso){
+    if (a.scaduta) return true; // avviso scritto dal giro notturno al posto della scheda
+    var f = finePartecipazione(a);
+    return !!f && f <= adesso;
+  }
+  // indice senza le aste scadute, con i numeri in apertura ricalcolati
+  function soloPartecipabili(d, adesso){
+    var aste = d.aste.filter(function(a){ return !astaScaduta(a, adesso); });
+    if (aste.length === d.aste.length) return d;
+    // «questa settimana»: vendite entro 7 giorni (somma sul calendario, come scritto nei dati)
+    var tra7 = new Date(Date.parse(adesso + ':00Z') + 7 * 86400000).toISOString().slice(0, 16);
+    return { aggiornato: d.aggiornato, aste: aste,
+      numeri: { attive: aste.length, nuoveOggi: d.numeri.nuoveOggi, settimana: aste.filter(function(a){ return a.data <= tra7; }).length } };
+  }
+  // aste simili ancora aperte: stessa categoria; prima lo stesso comune, poi la provincia, poi la regione; al massimo 3
+  function asteSimili(a, aste){
+    var n = function(s){ return String(s || '').toLowerCase().trim(); };
+    return aste.map(function(b){
+      if (String(b.id) === String(a.id) || b.cat !== a.cat) return null;
+      var g = a.pr && b.pr === a.pr && a.com && n(b.com) === n(a.com) ? 0 : a.pr && b.pr === a.pr ? 1 : a.reg && n(b.reg) === n(a.reg) ? 2 : 3;
+      return g < 3 ? { g: g, a: b } : null;
+    }).filter(Boolean).sort(function(x, y){ return x.g - y.g || x.a.data.localeCompare(y.a.data); }).slice(0, 3).map(function(x){ return x.a; });
+  }
+  // testo per chi apre il link diretto di un'asta chiusa (a = scheda o avviso; null = asta non più tra i dati)
+  function testoChiusa(a){
+    if (!a) return 'Questa asta non è più tra quelle in programma: il termine per partecipare è passato, oppure la vendita è stata rinviata o annullata.';
+    var f = finePartecipazione(a), g = f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '', o = f.length > 10 ? f.slice(11, 16) : '';
+    if (!g) return 'A questa asta non si può più partecipare.';
+    if ((a.term || a.termine) === f) return 'Il termine per presentare le offerte è scaduto il ' + g + (o ? ' alle ' + o : '') + ': a questa asta non si può più partecipare.';
+    return 'La vendita era fissata per il ' + g + (o ? ' alle ' + o : '') + ': a questa asta non si può più partecipare.';
+  }
+  // termine sbagliato alla fonte (precedente alla pubblicazione dell'annuncio; nella scheda «termVer»): non si mostra,
+  // al suo posto il rimando alla pagina dell'asta sul PVP (Daniele, 26/12/2026)
+  function termineDaVerificare(id){
+    var url = /^\d+$/.test(String(id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + id : 'https://pvp.giustizia.it';
+    return 'Termine da verificare sul <a href="' + url + '" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>';
+  }
+  // </scadute>
+
   var dati = null;
   function carica(){
     if (!dati) dati = fetch('dati/indice.json', { cache: 'no-cache' }).then(function(r){
       if (!r.ok) throw new Error('indice ' + r.status);
       return r.json();
     });
-    return dati;
+    return dati.then(function(d){ return soloPartecipabili(d, adessoRoma()); });
   }
 
   // ───────────── card d'asta ─────────────
@@ -384,14 +445,39 @@
     mostra('scheda');
     moduloIn('scheda');
     $('sc-errore').hidden = true;
-    Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ if (!r.ok) throw new Error('nf'); return r.json(); }), carica()])
-      .then(function(x){ disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0); })
-      .catch(function(){
-        $('h-scheda').textContent = 'Asta non trovata';
-        $('sc-errore').textContent = 'Questa asta non è tra quelle in programma: potrebbe essere già stata venduta o rinviata. Cerca tra le aste attive o richiedi una consulenza: la prima è sempre gratuita.';
-        $('sc-errore').hidden = false;
-        window.scrollTo(0, 0);
-      });
+    schedaChiusa(false);
+    // la scheda che manca (404) non è un errore dei dati: si mostra l'avviso di asta chiusa
+    Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; }), carica()])
+      .then(function(x){
+        if (!x[0] || astaScaduta(x[0], adessoRoma())) { disegnaChiusa(id, x[0], x[1]); window.scrollTo(0, 0); return; }
+        disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0);
+      })
+      .catch(function(){ disegnaChiusa(id, null, { aste: [] }); window.scrollTo(0, 0); });
+  }
+  // Link diretto a un'asta a cui non si può più partecipare (o che non è più tra i dati): niente scheda, un messaggio
+  // chiaro e fino a tre aste simili ancora aperte. Il modulo resta, come richiesta di consulenza senza asta.
+  function schedaChiusa(si){
+    $('sc-chiusa').hidden = !si;
+    $('sc-etichette').hidden = si; $('sc-galleria').hidden = si; $('sc-colonne').hidden = si;
+  }
+  function disegnaChiusa(id, a, d){
+    astaCorrente = null;
+    schedaChiusa(true);
+    $('sc-chiusa-modulo').appendChild($('consulenza')); // moduloIn('scheda') lo rimette al suo posto alla prossima scheda
+    document.title = 'Asta non più disponibile · AsteOnline Italia';
+    var dove = a ? (a.com || a.prov || '') : '';
+    $('sc-zona').href = a && a.com && a.pr ? hashCerca({ zona: a.com, pr: a.pr, ambito: 'comune' }) : dove ? hashCerca({ zona: dove }) : '#cerca';
+    $('sc-zona').textContent = dove ? 'Aste a ' + dove : 'Aste';
+    $('sc-n').textContent = 'Asta n. ' + id;
+    $('h-scheda').textContent = 'Asta non più disponibile';
+    $('sc-sotto').textContent = a ? a.tip + (a.com ? ' a ' + a.com : '') + (a.pr ? ' (' + a.pr + ')' : '') + ' · asta n. ' + id : 'Asta n. ' + id;
+    $('h-modulo').textContent = 'Richiedi consulenza';
+    var simili = a ? asteSimili(a, d.aste) : [];
+    $('sc-chiusa-testo').innerHTML = '<div class="vuoto box"><p>' + esc(testoChiusa(a)) + '</p>' +
+      '<p class="muted">' + (simili.length ? 'Qui sotto trovi aste simili ancora aperte.' : 'Cerca tra le aste ancora aperte.') + ' Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>' +
+      '<div class="btn-row"><a class="btn btn--primary" href="' + esc($('sc-zona').getAttribute('href')) + '">' + (dove ? 'Vedi le aste a ' + esc(dove) : 'Cerca tra le aste') + '</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div></div>' +
+      (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + simili.map(card).join('') + '</div>' : '');
+    applica();
   }
   function disegnaScheda(a, d){
     astaCorrente = a;
@@ -428,9 +514,9 @@
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
-      a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
+      a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,
       a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
-    $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
+    $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + (r[2] ? r[1] : esc(r[1])) + '</dd></div>'; }).join(''); // r[2]: testo già pronto con il link (solo il termine da verificare)
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);

@@ -372,6 +372,7 @@ describe("raccolta: allegati rotti saltati senza fermare la notte (13/12: tre PD
       registraErroreAllegato: async (id: number) => { errori.push(id); return { tentativi: 1, abbandonato: false }; },
       segnaAllegato: async (id: number) => { archiviati.push(id); },
       registraImmagine: async () => {},
+      registraFonteFoto: async () => {},
       chiudiSeCompleta: async (id: number) => { chiuse.push(id); },
     },
     archivio: { carica: async () => ({ id: "drive-1", link: "https://drive/1" }) },

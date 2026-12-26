@@ -64,6 +64,21 @@ export const NOME_NON_PERIZIA =
 export const ASTA_IN_VENDITA = `(a.stato = 'in_corso' and a.stato_annuncio_pvp is distinct from 'C')`;
 
 /**
+ * Termine delle offerte da usare (26/12/2026): quello del PVP, tranne quando è precedente alla pubblicazione
+ * dell'annuncio. Un termine così è impossibile: è un errore di battitura alla fonte (di solito l'anno: termine
+ * 12/01/2026 per una vendita del 14/01/2027, annuncio pubblicato a novembre 2026) e allora vale come mancante.
+ */
+export const TERMINE_CREDIBILE =
+  `(case when a.data_pubblicazione is null or a.termine_offerte::date >= a.data_pubblicazione then a.termine_offerte end)`;
+
+/**
+ * Condizione SQL (alias `a`): all'asta non si può più partecipare perché il termine per le offerte è passato
+ * (ora di Roma). Se il termine manca o non è credibile vale la data di vendita (least() ignora i valori mancanti).
+ * Il sito toglie queste aste da indice, ricerca, schede e foto; nel database restano.
+ */
+export const ASTA_SCADUTA = `(least(${TERMINE_CREDIBILE}, a.data_ora_vendita) < (now() at time zone 'Europe/Rome'))`;
+
+/**
  * Quali allegati sono perizie: tipo PERIZ o STIMA; gli allegati generici (ALTRO o senza tipo) con "perizia", "stima"
  * o "CTU" nel nome (regola storica, invariata); e qualsiasi allegato con un nome da perizia (NOME_PERIZIA) che non sia
  * di un altro documento (NOME_NON_PERIZIA). Le colonne sono quelle di `allegati`, senza alias.

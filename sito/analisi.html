@@ -94,6 +94,16 @@
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
     mostra(el('p', 'Scheda Analisi inviata a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non la trovi, controlla anche nella cartella Spam.'), azioni);
   }
+  // 3 ter. asta trovata ma Scheda Analisi non fattibile (perizia non pubblicata, o non abbinabile con certezza al lotto):
+  // la scheda non è stata scalata e al cliente è partita una mail con le informazioni principali (Daniele, 22/12/2026)
+  function senzaScheda(x){
+    var dove = maschera(emailCliente) || x.email || 'la tua email';
+    var altro = el('button', astaPvp ? 'Torna all\'asta' : 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
+    var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
+    mostra(el('p', 'Per questa asta non siamo riusciti a preparare la Scheda Analisi.', 'titolo-esito'),
+           el('p', 'La perizia non è pubblicata sul Portale delle Vendite Pubbliche, oppure non è stato possibile abbinarla con certezza al lotto in vendita. La Scheda Analisi non ti è stata scalata.'),
+           el('p', 'Ti abbiamo scritto a ' + dove + ' con le informazioni principali dell\'asta. Se non trovi la mail, controlla anche nella cartella Spam.'), azioni);
+  }
   // 4. asta non disponibile o annuncio non riconosciuto: un solo messaggio
   function nonTrovata(){
     mostra(el('p', TITOLO_NON_DISPONIBILE, 'titolo-esito'), el('p', TESTO_NON_DISPONIBILE), el('p', 'Vuoi che verifichiamo noi? Richiedi una consulenza gratuita.'), pulsanteConsulenza());
@@ -108,6 +118,7 @@
     fetch('analizza.php?codice=' + encodeURIComponent(codice)).then(function(r){ return r.json(); }).then(function(x){
       if (!x.ok) { avanzamento(''); return attendi(30000); }
       if (x.rintraccio === true) rintraccio = true;
+      if (x.senza_scheda === true && x.stato === 'pronta' && x.email_inviata) { avanzamento(''); chiudi(); senzaScheda(x); return; }
       if (rintraccio && x.stato === 'pronta' && x.email_inviata) { avanzamento('Asta trovata: ti abbiamo scritto.'); chiudi(); setTimeout(function(){ rintracciata(x); }, 1500); return; }
       if (x.stato === 'pronta' && x.email_inviata) { avanzamento('Scheda Analisi inviata alla tua email.'); chiudi(); setTimeout(function(){ inviata(x); }, 1500); return; }
       if (x.stato === 'attesa_pagamento') { servePagamento(); return; }

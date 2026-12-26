@@ -179,7 +179,7 @@ describe("rintraccio gratuito: pagina e punto d'ingresso del sito", () => {
   const php = readFileSync("sito/analizza.php", "utf8");
 
   it("analizza.php lascia passare alla pagina il campo rintraccio dello stato", () => {
-    expect(php).toMatch(/'schede_gratuite', 'schede_pagate', 'rintraccio'\]/);
+    expect(php).toMatch(/'schede_gratuite', 'schede_pagate', 'rintraccio'[,\]]/);
   });
 
   it("la pagina non chiede il pagamento: conferma, avanzamento ed esito propri del rintraccio", () => {

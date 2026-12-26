@@ -96,6 +96,8 @@ export async function immaginiPdf(contenuto: Buffer, opz: { pagine?: number[]; a
   const doc = await compito.promise;
   const pagine = doc.numPages;
   const out: ImmaginePdf[] = [];
+  /** Testo di ogni pagina (vuoto se la pagina è solo una scansione): serve a riconoscere le case di confronto. */
+  const testi = new Map<number, string>();
   try {
     const quali = opz.pagine ?? Array.from({ length: doc.numPages }, (_, i) => i + 1);
     for (const n of quali) {
@@ -140,10 +142,14 @@ export async function immaginiPdf(contenuto: Buffer, opz: { pagine?: number[]; a
         }
       }
       out.push(...unisciStrisce(qui));
+      if (qui.length) {
+        const tc = await pag.getTextContent();
+        testi.set(n, tc.items.map((i) => ("str" in i ? i.str : "")).join(" ").replace(/\s+/g, " ").trim());
+      }
       pag.cleanup();
     }
   } finally {
     await compito.destroy();
   }
-  return { pagine, immagini: out };
+  return { pagine, immagini: out, testi };
 }

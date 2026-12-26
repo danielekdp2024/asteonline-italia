@@ -141,3 +141,36 @@ describe("PDF di foto", () => {
     expect(foto.filter((f) => !f.scarto)).toHaveLength(2);
   });
 });
+
+describe("case di confronto e copie", () => {
+  it("le pagine di indagine di mercato, comparabili, annunci e quotazioni non sono l'immobile in asta", async () => {
+    const { paginaDiConfronto } = await import("../src/foto/estrai.js");
+    expect(paginaDiConfronto("Indagine di Mercato - Riferimento n.1 Indagine di Mercato - Riferimento n.2")).toMatch(/casa di confronto/);
+    expect(paginaDiConfronto("Banca dati delle quotazioni immobiliari - Risultato")).toMatch(/casa di confronto/);
+    expect(paginaDiConfronto("PREZZO € /MQ REDDITO € /MQ x MESE SAGGIO ANNUO")).toMatch(/casa di confronto/);
+    expect(paginaDiConfronto("Foto 3 - Cucina")).toBeNull();
+    expect(paginaDiConfronto("")).toBeNull();
+  });
+  it("tra due copie della stessa foto si tiene la più grande", async () => {
+    const { senzaDoppie } = await import("../src/foto/doppie.js");
+    // una «scena» con forme grandi (come una stanza), non rumore: l'impronta deve reggere il rimpicciolimento
+    const scena = (w: number, h: number, giro: boolean) => {
+      const px = Buffer.alloc(w * h * 3);
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const v = giro ? Math.round((255 * y) / h) : Math.round((255 * x) / w) ^ (((x / w) * 4) | 0) * 40;
+          px.fill(v, (y * w + x) * 3, (y * w + x) * 3 + 3);
+        }
+      return sharp(px, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+    };
+    const grande = await scena(800, 600, false);
+    const piccola = await sharp(grande).resize(200, 150).jpeg().toBuffer();
+    const altra = await scena(800, 600, true);
+    const tenute = await senzaDoppie([
+      { jpeg: piccola, larghezza: 200, altezza: 150 },
+      { jpeg: grande, larghezza: 800, altezza: 600 },
+      { jpeg: altra, larghezza: 800, altezza: 600 },
+    ]);
+    expect(tenute).toEqual([1, 2]);
+  });
+});

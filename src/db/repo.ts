@@ -71,6 +71,9 @@ export const ASTA_IN_VENDITA = `(a.stato = 'in_corso' and a.stato_annuncio_pvp i
 export const TERMINE_CREDIBILE =
   `(case when a.data_pubblicazione is null or a.termine_offerte::date >= a.data_pubblicazione then a.termine_offerte end)`;
 
+/** Il PVP riporta un termine, ma non è credibile: sul sito al suo posto «Termine da verificare sul Portale delle Vendite Pubbliche». */
+export const TERMINE_DA_VERIFICARE = `(a.termine_offerte is not null and ${TERMINE_CREDIBILE} is null)`;
+
 /**
  * Condizione SQL (alias `a`): all'asta non si può più partecipare perché il termine per le offerte è passato
  * (ora di Roma). Se il termine manca o non è credibile vale la data di vendita (least() ignora i valori mancanti).

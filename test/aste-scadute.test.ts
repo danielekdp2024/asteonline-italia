@@ -11,7 +11,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE } from "../src/db/repo.js";
+import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../src/db/repo.js";
 import { schedaScaduta } from "../src/sito/dati.js";
 import { SUPABASE_FINTO } from "./supabase-finto.js";
 
@@ -60,6 +60,10 @@ describe("condizione dell'esportazione: termine delle offerte passato", () => {
     const r = await q<{ id_annuncio: string; c: boolean }>(`select a.id_annuncio, ${TERMINE_CREDIBILE} is not null c from aste a order by a.id_annuncio`);
     expect(Object.fromEntries(r.map((x) => [Number(x.id_annuncio), x.c]))).toEqual({ 1: true, 2: true, 3: false, 4: false, 5: true, 6: true, 7: true, 8: true });
   });
+  it("termine da verificare: solo quando il PVP ne riporta uno che non è credibile (non quando manca)", async () => {
+    const r = await q<{ id_annuncio: string; v: boolean }>(`select a.id_annuncio, ${TERMINE_DA_VERIFICARE} v from aste a order by a.id_annuncio`);
+    expect(r.filter((x) => x.v).map((x) => Number(x.id_annuncio))).toEqual([4]);
+  });
   it("le aste restano nel database: la condizione non cancella nulla", async () => {
     expect((await q<{ n: number }>("select count(*)::int n from aste"))[0].n).toBe(8);
   });
@@ -95,7 +99,8 @@ describe("esportazione: per un'asta scaduta resta solo l'avviso", () => {
 // le funzioni di sito/app.js tra i segnaposto <scadute> … </scadute>
 const app = readFileSync("sito/app.js", "utf8");
 const pezzo = app.slice(app.indexOf("// <scadute>"), app.indexOf("// </scadute>"));
-const f = new Function(`${pezzo}; return { adessoRoma, finePartecipazione, astaScaduta, soloPartecipabili, asteSimili, testoChiusa };`)() as {
+const f = new Function(`${pezzo}; return { adessoRoma, finePartecipazione, astaScaduta, soloPartecipabili, asteSimili, testoChiusa, termineDaVerificare };`)() as {
+  termineDaVerificare: (id: unknown) => string;
   adessoRoma: (d?: Date) => string;
   finePartecipazione: (a: object) => string;
   astaScaduta: (a: object, adesso: string) => boolean;
@@ -184,6 +189,27 @@ describe("link diretto a un'asta scaduta: messaggio chiaro e aste simili", () =>
     expect(chiusa).toContain("schedaChiusa(true)");
     expect(chiusa).toContain("asteSimili(a, d.aste)");
     for (const vietato of ["a.off", "a.base", "a.stima", "galleria(", "a.descr"]) expect(chiusa).not.toContain(vietato);
+  });
+});
+
+describe("termine sbagliato alla fonte: non si mostra, la scheda rimanda al PVP", () => {
+  it("l'esportazione segna la scheda (termVer) e non pubblica il termine", () => {
+    const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
+    expect(sorgente).toContain("${TERMINE_DA_VERIFICARE} termine_da_verificare,");
+    expect(sorgente).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
+  });
+  it("la frase è quella decisa, con il link alla pagina dell'asta sul PVP", () => {
+    expect(f.termineDaVerificare(4674225)).toBe(
+      'Termine da verificare sul <a href="https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=4674225" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>',
+    );
+    // numero non valido: il link porta al portale, mai a un indirizzo costruito con testo qualunque
+    expect(f.termineDaVerificare('1"><script>')).toContain('href="https://pvp.giustizia.it"');
+  });
+  it("nella scheda compare al posto del termine, solo se il termine non c'è e la scheda è segnata", () => {
+    expect(app).toContain("a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,");
+    // l'asta con il termine da verificare resta aperta fino alla vendita
+    expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2026-12-26T10:00")).toBe(false);
+    expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2027-01-14T10:00")).toBe(true);
   });
 });
 

@@ -78,6 +78,12 @@
     if ((a.term || a.termine) === f) return 'Il termine per presentare le offerte è scaduto il ' + g + (o ? ' alle ' + o : '') + ': a questa asta non si può più partecipare.';
     return 'La vendita era fissata per il ' + g + (o ? ' alle ' + o : '') + ': a questa asta non si può più partecipare.';
   }
+  // termine sbagliato alla fonte (precedente alla pubblicazione dell'annuncio; nella scheda «termVer»): non si mostra,
+  // al suo posto il rimando alla pagina dell'asta sul PVP (Daniele, 26/12/2026)
+  function termineDaVerificare(id){
+    var url = /^\d+$/.test(String(id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + id : 'https://pvp.giustizia.it';
+    return 'Termine da verificare sul <a href="' + url + '" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>';
+  }
   // </scadute>
 
   var dati = null;
@@ -508,9 +514,9 @@
     // dati della vendita
     var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di perizia', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
       ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
-      a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : null,
+      a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,
       a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
-    $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('');
+    $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + (r[2] ? r[1] : esc(r[1])) + '</dd></div>'; }).join(''); // r[2]: testo già pronto con il link (solo il termine da verificare)
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
     $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);

@@ -32,7 +32,7 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
-import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE } from "../db/repo.js";
+import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
@@ -65,6 +65,7 @@ interface Riga {
   vendita: string; // ora italiana, "YYYY-MM-DDTHH:MI"
   termine: string | null;
   scaduta: boolean; // termine delle offerte passato: non si può più partecipare
+  termine_da_verificare: boolean; // termine del PVP non credibile: non si pubblica, la scheda rimanda al PVP
   data_pubblicazione: Date | null;
   ultimo_controllo: Date | null;
   link_pvp: string;
@@ -112,6 +113,7 @@ async function main() {
             a.prezzo_base, a.offerta_minima, a.rialzo_minimo, a.tipo_vendita, a.modalita_vendita,
             to_char(a.data_ora_vendita, 'YYYY-MM-DD"T"HH24:MI') vendita,
             to_char(${TERMINE_CREDIBILE}, 'YYYY-MM-DD"T"HH24:MI') termine, ${ASTA_SCADUTA} scaduta,
+            ${TERMINE_DA_VERIFICARE} termine_da_verificare,
             a.data_pubblicazione, a.ultimo_controllo, a.link_pvp, a.lat, a.lon,
             c.esito, c.tipologia tipologia_ai, c.camere, c.bagni, c.locali, c.vani_catastali, c.mq, c.mq_tipo,
             c.piano, c.ascensore, c.stato_occupazione, c.abusi, c.pertinenze, c.creato_il perizia_letta_il,
@@ -239,6 +241,7 @@ async function main() {
       mod: modalita(r.modalita_vendita),
       tipoVendita: r.tipo_vendita,
       termine: r.termine,
+      ...(r.termine_da_verificare ? { termVer: true } : {}), // «Termine da verificare sul Portale delle Vendite Pubbliche»
       vani: r.vani_catastali != null ? Number(r.vani_catastali) : null,
       loc: r.locali,
       mqTipo: r.mq_tipo,

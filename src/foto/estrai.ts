@@ -22,6 +22,20 @@ export interface FotoEstratta {
   scarto?: string;
 }
 
+/**
+ * La pagina parla di altri immobili? Nelle perizie le «indagini di mercato» mostrano case di confronto (comparabili,
+ * annunci dei portali, quotazioni): quelle foto NON sono l'immobile in asta e vanno scartate, mai ripulite.
+ * Stessa gravità di persone e targhe. Una filigrana di portale immobiliare dentro una perizia è lo stesso segnale.
+ * (26/12: la 4659864 a pagina 45 aveva la cucina di un'altra casa, «Indagine di Mercato - Riferimento n.2».)
+ */
+export const RX_CONFRONTO =
+  /indagin[ei] di mercato|ricerca di mercato|comparabil|immobil[ei] (simil[ei]|di confronto|di riferimento)|riferimento n\.?\s*\d|annunc[io]|offert[ae] (in vendita|immobiliar)|quotazion[ei]|borsino|osservatorio (del mercato|immobiliare)|prezzi? (richiest|di offerta)|prezzo\s*€\s*\/\s*mq|saggio (annuo|di capitalizzazione)|stimatrix|immobiliare\.it|idealista|casa\.it|subito\.it|tecnocasa|gabetti|tempocasa/i;
+
+export function paginaDiConfronto(testo: string | undefined): string | null {
+  const m = testo?.match(RX_CONFRONTO);
+  return m ? `casa di confronto: la pagina parla di «${m[0]}», non è l'immobile in asta` : null;
+}
+
 const LATO_MIN = 200; // sotto questa misura (lato corto, in pixel) sono loghi, timbri, firme, icone
 
 /**
@@ -85,7 +99,7 @@ export async function estraiFoto(nome: string, contenuto: Buffer, avvisa: (t: st
     avvisa(`${nome}: né PDF né PNG`);
     return out;
   }
-  const { immagini } = await immaginiPdf(contenuto, { avvisa });
+  const { immagini, testi } = await immaginiPdf(contenuto, { avvisa });
   const perPagina = new Map<number, number>();
   for (const im0 of immagini) {
     const im = im0.rotazione ? { ...im0, ...(await ruota(im0, im0.rotazione)) } : im0;
@@ -100,6 +114,10 @@ export async function estraiFoto(nome: string, contenuto: Buffer, avvisa: (t: st
       perPagina.set(im.pagina, pos);
       await aggiungi(im, im.pagina, pos, "pdf-immagine", out);
     }
+  }
+  for (const f of out) {
+    const confronto = paginaDiConfronto(testi.get(f.pagina));
+    if (confronto) f.scarto = confronto; // vale più di ogni altro motivo: non è la casa giusta
   }
   return out;
 }

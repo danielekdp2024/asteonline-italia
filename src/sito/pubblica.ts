@@ -53,6 +53,9 @@ export interface Manifest {
   /** Quante foto ha davvero online ogni asta (1.webp, 2.webp… in fila): caricate col conteggio o verificate sul server.
    *  Un'asta in `foto` senza voce qui è stata caricata prima del 14/12/2026 e non è ancora stata verificata. */
   fotoN?: Record<string, number>;
+  /** Da dove vengono le foto online di ogni asta (21/12/2026): «pvp» o «p:<impronta>» (versioni pulite dei portali).
+   *  Senza voce: caricate prima, «pvp» oppure foto di altri siti se il database ne ha (vedi sito/pulite.ts). */
+  fotoFonte?: Record<string, string>;
 }
 
 /** La parte del client FTP usata qui (nei test la sostituisce un server finto in memoria). */
@@ -107,6 +110,7 @@ export function leggiManifest(testo: string): Manifest {
   if (!oggetto(m) || !oggetto(m.file) || !Array.isArray(m.foto) || !m.foto.every((n) => Number.isInteger(n)))
     throw new Error("manca «file» o «foto»");
   if (m.fotoN !== undefined && !oggetto(m.fotoN)) throw new Error("«fotoN» non valido");
+  if (m.fotoFonte !== undefined && !oggetto(m.fotoFonte)) throw new Error("«fotoFonte» non valido");
   return m;
 }
 
@@ -151,7 +155,7 @@ export function adattaManifest(m: Manifest, cartella: string): Manifest {
   if (m.cartella === cartella) return m;
   const file: Record<string, string> = {};
   for (const [k, v] of Object.entries(m.file)) if (k.startsWith("dati/")) file[k] = v;
-  return { file, foto: m.foto, cartella, ...(m.fotoN ? { fotoN: m.fotoN } : {}) };
+  return { file, foto: m.foto, cartella, ...(m.fotoN ? { fotoN: m.fotoN } : {}), ...(m.fotoFonte ? { fotoFonte: m.fotoFonte } : {}) };
 }
 
 export class Pubblicazione {
@@ -304,11 +308,11 @@ export class Pubblicazione {
    * soloDati: carica solo dati/ (indice, schede, foto) e lascia com'è tutto il resto del server, anche i file del sito
    * caricati a mano. Senza, carica anche i FILE_SITO cambiati.
    */
-  async carica(dirDati: string, asteVive: number[], soloDati = false) {
+  async carica(dirDati: string, asteVive: number[], soloDati = false, foto: OpzioniFoto = {}) {
     const conto: ContoGiro = { inizio: Date.now(), asteFoto: 0, file: 0, fileFoto: 0, tolti: 0, erroriFtp: 0 };
     let esito = "interrotto";
     try {
-      await this.caricaTutto(dirDati, asteVive, soloDati, conto);
+      await this.caricaTutto(dirDati, asteVive, soloDati, conto, foto);
       esito = "completato";
     } finally {
       const riga = rigaRapporto(conto, esito, Date.now());
@@ -318,7 +322,8 @@ export class Pubblicazione {
     }
   }
 
-  private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro) {
+  private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro, opz: OpzioniFoto = {}) {
+    const fonti = opz.fonti ?? {};
     const vive = new Set(asteVive);
     const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
     for (const f of soloDati ? [] : FILE_SITO) {
@@ -337,7 +342,8 @@ export class Pubblicazione {
     if (existsSync(dirFoto)) {
       for (const id of await readdir(dirFoto)) {
         const n = Number(id);
-        if (!vive.has(n) || giaOnline.has(n)) continue;
+        // già online: si ricarica solo se cambia la fonte delle foto (es. Fallco col watermark → versione pulita, 21/12)
+        if (!vive.has(n) || (giaOnline.has(n) && !(n in fonti))) continue;
         const file = await elenca(join(dirFoto, id));
         const quante = fotoInFila(file.map((f) => f.split(/[\\/]/).pop()!));
         if (!quante) continue; // cartella senza la prima foto: l'asta non diventa «online», si riprova al prossimo giro
@@ -394,7 +400,7 @@ export class Pubblicazione {
       if (caricati % MANIFEST_OGNI === 0) {
         // (con i conteggi delle foto già verificati in questo giro, che così non vanno persi)
         const parziale: Manifest = { file: { ...this.manifest.file }, foto: this.manifest.foto, cartella: this.cartella,
-          ...(this.manifest.fotoN ? { fotoN: this.manifest.fotoN } : {}) };
+          ...(this.manifest.fotoN ? { fotoN: this.manifest.fotoN } : {}), ...(this.manifest.fotoFonte ? { fotoFonte: this.manifest.fotoFonte } : {}) };
         for (const r of locali.keys()) if (r in nuovo.file) parziale.file[r] = nuovo.file[r];
         await conRiprova("manifest parziale", async () => {
           await this.ftp.ensureDir(`${this.cartella}/dati`);
@@ -403,6 +409,34 @@ export class Pubblicazione {
         dirCorrente = "";
       }
     }
+    // foto sostituite: sul server si tolgono quelle in più della versione vecchia (anche se il manifest non le conosce)
+    // e quelle delle aste da togliere (FOTO_TOGLI_ESTERNE: foto di altri siti senza versione pulita)
+    const sostituite = fotoNuove.filter((id) => giaOnline.has(id));
+    const togli = new Set((opz.togli ?? []).filter((id) => giaOnline.has(id) && !fotoNuove.includes(id)));
+    for (const id of [...sostituite, ...togli]) {
+      const cartella = `${this.cartella}/dati/foto/${id}`;
+      let nomi: string[] = [];
+      try {
+        nomi = await fileDellaCartella(this.ftp, cartella);
+      } catch (err) {
+        console.warn(`   ⚠️  foto dell'asta ${id}: cartella non leggibile (${err instanceof Error ? err.message : err})`);
+        continue;
+      }
+      dirCorrente = "";
+      for (const nome of nomi) {
+        const remoto = `dati/foto/${id}/${nome}`;
+        if (remoto in nuovo.file && !togli.has(id)) continue; // file della versione nuova
+        try {
+          await conRiprova(`togli ${remoto}`, () => this.ftp.remove(`${this.cartella}/${remoto}`));
+          conto.tolti++;
+        } catch (err) {
+          if (!fileAssente(err)) console.warn(`   ⚠️  ${remoto} non tolto: ${err instanceof Error ? err.message : err}`);
+        }
+        delete this.manifest.file[remoto];
+      }
+    }
+    if (sostituite.length || togli.size)
+      console.log(`   foto sostituite per ${sostituite.length} aste, tolte per ${togli.size} aste (foto di altri siti senza versione pulita)`);
     // via le schede e le foto delle aste uscite dall'orizzonte
     let tolti = 0, nonTolti = 0;
     for (const remoto of Object.keys(this.manifest.file)) {
@@ -411,7 +445,8 @@ export class Pubblicazione {
         nuovo.file[remoto] = this.manifest.file[remoto]; // file del sito: non si tocca
         continue;
       }
-      if (remoto.startsWith("dati/foto/") && vive.has(Number(remoto.split("/")[2]))) {
+      const astaFoto = Number(remoto.split("/")[2]);
+      if (remoto.startsWith("dati/foto/") && vive.has(astaFoto) && !togli.has(astaFoto) && !sostituite.includes(astaFoto)) {
         nuovo.file[remoto] = this.manifest.file[remoto]; // foto già online di un'asta viva
         continue;
       }
@@ -429,12 +464,16 @@ export class Pubblicazione {
       conto.tolti = tolti;
     }
     if (nonTolti) console.warn(`   ⚠️  ${nonTolti} file non cancellati dal server per errori FTP: si riprova al prossimo giro`);
-    nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id)), ...fotoNuove])];
+    nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id) && !togli.has(id)), ...fotoNuove])];
     nuovo.fotoN = {};
+    nuovo.fotoFonte = {};
     for (const id of nuovo.foto) {
       const n = contate[id] ?? this.manifest.fotoN?.[id];
       if (n != null) nuovo.fotoN[id] = n;
+      const f = fotoNuove.includes(id) && id in fonti ? fonti[id] : this.manifest.fotoFonte?.[id];
+      if (f) nuovo.fotoFonte[id] = f;
     }
+    if (!Object.keys(nuovo.fotoFonte).length) delete nuovo.fotoFonte;
     await conRiprova("manifest", async () => {
       await this.ftp.ensureDir(`${this.cartella}/dati`);
       await this.ftp.uploadFrom(Readable.from([JSON.stringify(nuovo)]), `${this.cartella}/dati/manifest.json`);
@@ -449,6 +488,12 @@ async function elenca(p: string): Promise<string[]> {
   const out: string[] = [];
   for (const x of await readdir(p)) out.push(...(await elenca(join(p, x))));
   return out;
+}
+
+/** Foto dei portali (21/12/2026): fonte delle foto preparate in questo giro e aste di cui togliere le foto dal server. */
+export interface OpzioniFoto {
+  fonti?: Record<number, string>;
+  togli?: number[];
 }
 
 export interface ContoGiro {

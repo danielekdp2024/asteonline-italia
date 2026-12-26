@@ -24,6 +24,13 @@
  *
  * Con --pubblica le foto già presenti sul sito non si rigenerano (elenco in dati/manifest.json sul server):
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
+ *
+ * Foto dei portali (Daniele 21/12/2026, src/sito/pulite.ts): con FOTO_PULITE=1 le aste senza foto PVP prendono le
+ * VERSIONI PULITE di astalegale o, se mancano, di Fallco (elenco su Drive scritto da `npm run pulite:carica`).
+ * Spento (default) il sito resta com'è: solo foto PVP. Le aste che hanno sul server foto di altri siti dei giri fino
+ * al 17/12 (Fallco col watermark) le sostituiscono con le pulite; quelle senza versioni pulite le tolgono dal server
+ * solo con FOTO_TOGLI_ESTERNE=1 (finché è spento restano lì come oggi, non collegate da nessuna pagina).
+ * Planimetrie: nel sito niente (né file, né link, né voci). La voce «Planimetria» la gestiscono #122/#125 (Daniele, 22/12).
  */
 import "dotenv/config";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -35,6 +42,8 @@ import { ASTA_IN_VENDITA } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, senzaNomi } from "./dati.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
+import { CARTELLA_PULITE, CHIAVE_ELENCO, fonteOnline, fotoVolute, leggiElenco, type ElencoPulite, type FonteFoto } from "./pulite.js";
+import { Drive } from "../storage/drive.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -159,6 +168,10 @@ async function main() {
   await mkdir(join(USCITA, "aste"), { recursive: true });
   const indice = [];
   const archivio = senzaFoto ? null : new ArchivioDrive();
+  const pulite = await elencoPulite();
+  const fontiPreparate: Record<number, FonteFoto> = {}; // fonte delle foto preparate in questo giro
+  const daTogliere: number[] = []; // aste con foto di altri siti sul server e nessuna versione pulita
+  let astePulite = 0;
   let fotoNuove = 0;
   const limite = limiteFoto(process.env.FOTO_PER_NOTTE);
   if (archivio && !limiteFotoValido(process.env.FOTO_PER_NOTTE))
@@ -171,19 +184,28 @@ async function main() {
   for (const r of righe) {
     const id = Number(r.id_annuncio);
     const tipologia = r.tipologia_ai && r.esito === "ok" ? maiuscola(r.tipologia_ai) : nomeTipologia(r.tipologie_pvp, r.categoria);
-    const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
-    // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
-    // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
-    const online = fotoOnline.has(id) && !r.foto_esterne;
+    // PVP prima di tutto; senza PVP le versioni pulite dei portali (astalegale, poi Fallco), se accese
+    const voluta = fotoVolute(r.foto ?? [], pulite?.aste[String(id)]);
+    const foto = voluta.foto.slice(0, FOTO_PER_ASTA);
+    // un'asta conta come «online» solo se le foto sul server vengono dalla fonte giusta: quelle di altri siti dei giri
+    // fino al 17/12 («esterne») non contano, così si preparano e le sostituiscono le PVP o le pulite (19/12, 21/12)
+    // Con FOTO_PULITE spento (pulite = null) tutto come prima del 21/12: nessuna sostituzione sul server.
+    const sulServer = fotoOnline.has(id) ? fonteOnline(pub?.manifest.fotoFonte, id, r.foto_esterne) : null;
+    const online = pulite ? sulServer != null && sulServer === voluta.fonte : fotoOnline.has(id) && !r.foto_esterne;
+    if (pulite && sulServer === "esterne" && !voluta.fonte) daTogliere.push(id);
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
     const dirFoto = join(USCITA, "foto", String(id));
     let preparate: number | null = null; // foto pronte in locale per il caricamento
     if (archivio && foto.length && !online) {
       if (astePreparate < limite) {
         astePreparate++;
+        // foto da sostituire (fonte cambiata): niente avanzi di una preparazione precedente nella cartella
+        if (pulite && sulServer != null) await rm(dirFoto, { recursive: true, force: true });
         const f = await preparaFoto((x) => archivio.leggi(x), dirFoto, foto, (t) => console.warn(`   ⚠️  asta ${id}, ${t}`));
         fotoNuove += f.nuove;
         preparate = f.totale;
+        if (pulite && f.totale && voluta.fonte) fontiPreparate[id] = voluta.fonte;
+        if (f.totale && voluta.fonte !== "pvp") astePulite++;
       } else asteRinviate++;
     }
     if (preparate == null && !online) preparate = fotoLocali(dirFoto);
@@ -272,6 +294,7 @@ async function main() {
     `🌐 Sito: ${indice.length} aste nell'elenco (${tutte.length - indice.length} in preparazione, regione non ancora pubblicata) ` +
       `in ${USCITA}${archivio ? `, foto nuove ${fotoNuove} (aste ${astePreparate}${asteRinviate ? `, ${asteRinviate} rinviate al prossimo giro per il limite di ${limite}` : ""})` : ""}`,
   );
+  if (pulite) console.log(`🧽 Versioni pulite dei portali: foto preparate per ${astePulite} aste; ${daTogliere.length} aste hanno sul server foto di altri siti senza versione pulita`);
   await conn.chiudi();
   if (pub) {
     // Esportazione vuota o molto più piccola del sito: non si pubblica (cancellerebbe schede e foto dal server).
@@ -286,7 +309,26 @@ async function main() {
           "Se invece il calo è vero, imposta per un giro la variabile del repository SITO_CALO_MASSIMO a 100, " +
           "lancia «Aggiorna sito (solo dati)» e poi toglila.",
       );
-    await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));
+    await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"), {
+      fonti: fontiPreparate,
+      togli: process.env.FOTO_TOGLI_ESTERNE === "1" ? daTogliere : [],
+    });
+  }
+}
+
+/** Elenco delle versioni pulite da Drive, solo con FOTO_PULITE=1. Se non si legge: nessuna foto dei portali stanotte. */
+async function elencoPulite(): Promise<ElencoPulite | null> {
+  if (process.env.FOTO_PULITE !== "1") return null;
+  try {
+    const drive = new Drive(CARTELLA_PULITE);
+    const id = await drive.trovaConChiave(CHIAVE_ELENCO);
+    if (!id) throw new Error("elenco non trovato su Drive");
+    const e = leggiElenco((await drive.scarica(id)).toString("utf8"));
+    console.log(`🧽 Versioni pulite dei portali: elenco del ${e.generato}, ${Object.keys(e.aste).length} aste`);
+    return e;
+  } catch (err) {
+    console.warn(`⚠️  Versioni pulite dei portali non lette (${err instanceof Error ? err.message : err}): stanotte solo foto PVP`);
+    return null;
   }
 }
 

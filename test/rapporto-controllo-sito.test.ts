@@ -361,20 +361,39 @@ describe("Mac mini: scrive il file su Drive a fine giro e comunque entro le 10:0
   it("lo script è valido e scrive solo nella cartella con l'identificativo giusto", () => {
     execFileSync("zsh", ["-n", "scripts/mac/controllo-sito.sh"]);
     expect(sh).toContain("CARTELLA_ID=1aqNXCD18zd18YNkefVv__rQ8XB7lEtNj");
-    expect(sh).toContain(`xattr -p 'com.google.drivefs.item-id#S' "$d" 2>/dev/null)" == "$CARTELLA_ID"`);
+    expect(sh).toContain(`if id=$(xattr -p 'com.google.drivefs.item-id#S' "$d" 2>/dev/null); then`);
+    expect(sh).toContain('if [[ "$id" == "$CARTELLA_ID" ]]; then');
     expect(sh).toContain('file="${oggi}_CONTROLLO_SITO.json"');
   });
   it("dalle 09:30 scrive comunque; il file definitivo non si rifà; se il programma fallisce resta un file che lo dice", () => {
     expect(sh).toMatch(/\(\( adesso >= 930 \)\) && comunque=true/);
     expect(sh).toContain("$comunque && opzioni+=(--comunque)");
-    expect(sh).toContain(`grep -q '"definitivo": true' "$dest/$file"`);
+    // il definitivo si ricorda in un file locale: da launchd lo script non può rileggere il file su Drive
+    expect(sh).toContain('[[ "$(cat "$FATTO" 2>/dev/null)" == "$oggi" ]] && exit 0');
+    expect(sh).toContain('[[ "$esito" == *"Rapporto definitivo scritto"* || "$esito" == *"già definitivo"* ]] && print -r -- "$oggi" > "$FATTO"');
     expect(sh).toContain('"rapporto": "non riuscito"');
     expect(sh).toMatch(/adesso < 500 \|\| adesso > 1345/);
   });
   it("un passaggio ogni 15 minuti, e lo script di prova non scrive", () => {
     expect(plist).toMatch(/<key>StartInterval<\/key>\s*<integer>900<\/integer>/);
     expect(plist).toContain("AsteServizio/controllo-sito.sh");
-    expect(sh).toMatch(/if \$prova; then\n\s+GIRI_GITHUB=.*rapporto\.ts\n\s+exit \$\?/);
+    expect(sh).toMatch(/if \$prova; then\n\s+echo "esecuzioni di GitHub lette:.*>&2\n\s+GIRI_GITHUB=.*\$programma\n\s+exit \$\?/);
+  });
+  it("da launchd macOS lascia a ogni programma solo i propri file nella cartella di Drive: lo script ne tiene conto", () => {
+    // l'identificativo non si legge da launchd: vale solo il percorso verificato da un avvio dal terminale
+    expect(sh).toContain('mkdir -p "$BASE" && print -r -- "$d" > "$VERIFICATA"');
+    expect(sh).toContain('elif [[ -d "$d" && "$(cat "$VERIFICATA" 2>/dev/null)" == "$d" ]]; then');
+    // nella cartella di Drive scrive solo node: lo script non ci scrive mai direttamente (nemmeno il file di ripiego)
+    expect(sh).not.toMatch(/>\s*"\$dest/);
+    expect(sh).toContain(`TESTO="$testo" node -e 'require("fs").writeFileSync(process.argv[1], process.env.TESTO + "\\n")' "$dest/$file"`);
+    // e non ci legge: niente grep, cat o ls sulla cartella
+    expect(sh).not.toMatch(/(grep|cat|ls|head)\b[^\n|]*"\$dest/);
+    // un solo processo node con un tempo massimo: una lettura bloccata non ferma i passaggi successivi
+    expect(sh).toContain("programma=(perl -e 'alarm shift; exec @ARGV' $TEMPO_MAX node --import tsx src/sito/rapporto.ts)");
+    expect(sh).not.toContain("npx tsx");
+    // la prova dice su stderr cosa trova (serve lanciata da launchd, prima di installare)
+    expect(sh).toContain('echo "cartella di Drive: trovata ($come)" >&2');
+    expect(sh).toContain('echo "cartella di Drive: NON trovata" >&2');
   });
   it("l'indirizzo del database non si copia e non si stampa; la copia del codice non è la cartella di lavoro", () => {
     expect(sh).not.toMatch(/cat\s+"?\$ENV_FILE|source\s+"?\$ENV_FILE|echo.*DATABASE_URL/);

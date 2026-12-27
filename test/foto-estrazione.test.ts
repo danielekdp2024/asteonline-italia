@@ -144,9 +144,16 @@ describe("PDF di foto", () => {
 
 describe("case di confronto e copie", () => {
   it("le pagine di indagine di mercato, comparabili, annunci e quotazioni non sono l'immobile in asta", async () => {
-    const { paginaDiConfronto } = await import("../src/foto/estrai.js");
+    const { paginaDiConfronto, esitoConfronto } = await import("../src/foto/estrai.js");
     expect(paginaDiConfronto("Indagine di Mercato - Riferimento n.1 Indagine di Mercato - Riferimento n.2")).toMatch(/casa di confronto/);
-    expect(paginaDiConfronto("Banca dati delle quotazioni immobiliari - Risultato")).toMatch(/casa di confronto/);
+    // un indizio solo non basta: la foto si ferma come «da verificare»
+    expect(paginaDiConfronto("Banca dati delle quotazioni immobiliari - Risultato")).toBeNull();
+    expect(esitoConfronto("Banca dati delle quotazioni immobiliari - Risultato")?.esito).toBe("da verificare");
+    expect(esitoConfronto("Foto 2 - riferimento n. 1 della planimetria")?.esito).toBe("da verificare");
+    expect(esitoConfronto("Annuncio n. 4 - prezzo richiesto 120.000")?.esito).toBe("confronto");
+    expect(esitoConfronto("Immobili comparabili")?.esito).toBe("confronto");
+    // pagina mista: descrizione del bene con la sua foto, poi la stima (Daniele, 27/12: nel dubbio da verificare)
+    expect(esitoConfronto("descrizione consistenza ex centrale termica ... quotazioni OMI, prezzo €/mq")?.esito).toBe("da verificare");
     expect(paginaDiConfronto("PREZZO € /MQ REDDITO € /MQ x MESE SAGGIO ANNUO")).toMatch(/casa di confronto/);
     expect(paginaDiConfronto("Foto 3 - Cucina")).toBeNull();
     expect(paginaDiConfronto("")).toBeNull();
@@ -172,5 +179,23 @@ describe("case di confronto e copie", () => {
       { jpeg: altra, larghezza: 800, altezza: 600 },
     ]);
     expect(tenute).toEqual([1, 2]);
+  });
+  it("tra due copie vince quella a colori, anche se più piccola (Daniele, 27/12)", async () => {
+    const { gruppiDoppie } = await import("../src/foto/doppie.js");
+    const sharp = (await import("sharp")).default;
+    const w = 480, h = 360, rgb = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 3;
+      rgb[i] = (x * 255) / w; rgb[i + 1] = (y * 255) / h; rgb[i + 2] = ((x + y) % 97) * 2;
+    }
+    const colore = await sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).resize(240).jpeg().toBuffer();
+    const bn = await sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).greyscale().toColourspace("srgb").jpeg().toBuffer();
+    const g = await gruppiDoppie([
+      { jpeg: bn, larghezza: 480, altezza: 360 },
+      { jpeg: colore, larghezza: 240, altezza: 180 },
+    ]);
+    expect(g).toHaveLength(1);
+    expect(g[0].tenuta).toBe(1);
+    expect(g[0].grandeBn).toBe(0);
   });
 });

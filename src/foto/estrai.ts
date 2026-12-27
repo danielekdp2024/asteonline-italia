@@ -20,6 +20,8 @@ export interface FotoEstratta {
   jpeg: Buffer;
   /** Se c'è, la foto non va in galleria. */
   scarto?: string;
+  /** Se c'è, la foto si ferma finché qualcuno non la guarda (es. un solo indizio di casa di confronto). */
+  daVerificare?: string;
 }
 
 /**
@@ -28,12 +30,52 @@ export interface FotoEstratta {
  * Stessa gravità di persone e targhe. Una filigrana di portale immobiliare dentro una perizia è lo stesso segnale.
  * (26/12: la 4659864 a pagina 45 aveva la cucina di un'altra casa, «Indagine di Mercato - Riferimento n.2».)
  */
-export const RX_CONFRONTO =
-  /indagin[ei] di mercato|ricerca di mercato|comparabil|immobil[ei] (simil[ei]|di confronto|di riferimento)|riferimento n\.?\s*\d|annunc[io]|offert[ae] (in vendita|immobiliar)|quotazion[ei]|borsino|osservatorio (del mercato|immobiliare)|prezzi? (richiest|di offerta)|prezzo\s*€\s*\/\s*mq|saggio (annuo|di capitalizzazione)|stimatrix|immobiliare\.it|idealista|casa\.it|subito\.it|tecnocasa|gabetti|tempocasa/i;
+/** Titoli che da soli dicono «casa di confronto». */
+export const RX_CONFRONTO_FORTE =
+  /indagin[ei] di mercato|ricerca di mercato|comparabil[ei]|immobil[ei] (simil[ei]|di confronto|di raffronto|comparat)|beni di confronto|stimatrix/i;
+
+/** Indizi che da soli non bastano: servono almeno due indizi diversi. */
+export const INDIZI_CONFRONTO: [string, RegExp][] = [
+  ["annunci", /annunc[io]/i],
+  ["offerte in vendita", /offert[ae] (in vendita|immobiliar)/i],
+  ["quotazioni", /quotazion[ei]|borsino|osservatorio (del mercato|immobiliare)/i],
+  ["riferimento numerato", /riferimento n\.?\s*\d/i],
+  ["prezzo richiesto", /prezz[oi] (richiest|di offerta|offerto)/i],
+  ["prezzo al metro quadro", /(€|euro)\s*\/\s*mq|prezzo\s*€?\s*\/\s*mq|€\s*al\s*mq/i],
+  ["saggio di capitalizzazione", /saggio (annuo|di capitalizzazione)/i],
+  ["portale immobiliare", /immobiliare\.it|idealista|casa\.it|subito\.it|tecnocasa|gabetti|tempocasa/i],
+];
+
+/** @deprecated per compatibilità: vale la regola a due livelli di paginaDiConfronto */
+export const RX_CONFRONTO = RX_CONFRONTO_FORTE;
+
+/** Segni che la pagina descrive (anche) l'immobile in asta: allora gli indizi generici non bastano per scartare. */
+export const RX_IMMOBILE_IN_ASTA =
+  /consistenza|descrizione (del bene|dei beni|dell'immobile|del lotto)|documentazione fotografica|rilievo fotografico|foto(grafia)?\s*n\.?\s*\d/i;
+
+export interface EsitoConfronto {
+  esito: "confronto" | "da verificare";
+  motivo: string;
+}
+
+/**
+ * La pagina parla di altre case? Un titolo chiaro («indagine di mercato», «comparabili») basta;
+ * altrimenti servono almeno due indizi diversi, su una pagina che non descrive anche l'immobile in asta.
+ * Nel dubbio (un indizio solo, o pagina mista) = da verificare.
+ */
+export function esitoConfronto(testo: string | undefined): EsitoConfronto | null {
+  if (!testo) return null;
+  const f = testo.match(RX_CONFRONTO_FORTE);
+  if (f) return { esito: "confronto", motivo: `casa di confronto: la pagina parla di «${f[0]}», non è l'immobile in asta` };
+  const trovati = INDIZI_CONFRONTO.filter(([, rx]) => rx.test(testo)).map(([n]) => n);
+  if (trovati.length >= 2 && !RX_IMMOBILE_IN_ASTA.test(testo)) return { esito: "confronto", motivo: `casa di confronto: la pagina parla di ${trovati.join(" e ")}, non è l'immobile in asta` };
+  if (trovati.length >= 1) return { esito: "da verificare", motivo: `forse una casa di confronto: la pagina parla di ${trovati.join(" e ")}` };
+  return null;
+}
 
 export function paginaDiConfronto(testo: string | undefined): string | null {
-  const m = testo?.match(RX_CONFRONTO);
-  return m ? `casa di confronto: la pagina parla di «${m[0]}», non è l'immobile in asta` : null;
+  const e = esitoConfronto(testo);
+  return e?.esito === "confronto" ? e.motivo : null;
 }
 
 const LATO_MIN = 200; // sotto questa misura (lato corto, in pixel) sono loghi, timbri, firme, icone
@@ -116,8 +158,9 @@ export async function estraiFoto(nome: string, contenuto: Buffer, avvisa: (t: st
     }
   }
   for (const f of out) {
-    const confronto = paginaDiConfronto(testi.get(f.pagina));
-    if (confronto) f.scarto = confronto; // vale più di ogni altro motivo: non è la casa giusta
+    const confronto = esitoConfronto(testi.get(f.pagina));
+    if (confronto?.esito === "confronto") f.scarto = confronto.motivo; // vale più di ogni altro motivo: non è la casa giusta
+    else if (confronto && !f.scarto) f.daVerificare = confronto.motivo;
   }
   return out;
 }

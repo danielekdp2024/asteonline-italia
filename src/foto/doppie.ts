@@ -88,23 +88,58 @@ export async function eCopiaDi(piccola: Buffer, grande: Buffer): Promise<boolean
   return false;
 }
 
-/**
- * Indici delle foto da tenere: per ogni gruppo di copie resta la più grande in pixel.
- * L'ordine originale delle foto tenute non cambia.
- */
-export async function senzaDoppie(foto: { jpeg: Buffer; larghezza: number; altezza: number }[], soglia = 6): Promise<number[]> {
-  const imp = await Promise.all(foto.map((f) => impronta(f.jpeg)));
-  const ordine = foto.map((_, i) => i).sort((a, b) => foto[b].larghezza * foto[b].altezza - foto[a].larghezza * foto[a].altezza);
-  const tenute: number[] = [];
-  for (const i of ordine) {
-    let copia = tenute.some((t) => distanza(imp[t], imp[i]) <= soglia);
-    for (const t of tenute) {
-      if (copia) break;
-      // la ricerca dentro la foto grande serve solo per le miniature: le copie della stessa misura le prende l'impronta
-      const rapporto = (foto[t].larghezza * foto[t].altezza) / (foto[i].larghezza * foto[i].altezza);
-      if (rapporto >= 1.3) copia = await eCopiaDi(foto[i].jpeg, foto[t].jpeg);
-    }
-    if (!copia) tenute.push(i);
+/** Foto a colori? (le scansioni in bianco e nero hanno i tre canali quasi uguali) */
+export async function aColori(jpeg: Buffer): Promise<boolean> {
+  const { data, info } = await sharp(jpeg).removeAlpha().resize(64, 64, { fit: "fill" }).raw().toBuffer({ resolveWithObject: true });
+  const c = info.channels;
+  if (c < 3) return false;
+  let somma = 0;
+  for (let i = 0; i < data.length; i += c) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    somma += Math.max(r, g, b) - Math.min(r, g, b);
   }
-  return tenute.sort((a, b) => a - b);
+  return somma / (data.length / c) >= 12;
+}
+
+export interface GruppoDoppie {
+  /** foto tenuta: a colori se ce n'è una, altrimenti la più grande */
+  tenuta: number;
+  /** le altre copie della stessa foto */
+  copie: number[];
+  /** la copia più grande in bianco e nero, se è più grande della tenuta a colori (per riportarvi i colori) */
+  grandeBn?: number;
+}
+
+/**
+ * Raggruppa le copie della stessa foto. In ogni gruppo vince quella a colori; a parità di colore, la più grande.
+ */
+export async function gruppiDoppie(foto: { jpeg: Buffer; larghezza: number; altezza: number }[], soglia = 6): Promise<GruppoDoppie[]> {
+  const area = (i: number) => foto[i].larghezza * foto[i].altezza;
+  const imp = await Promise.all(foto.map((f) => impronta(f.jpeg)));
+  const colore = await Promise.all(foto.map((f) => aColori(f.jpeg)));
+  const ordine = foto.map((_, i) => i).sort((a, b) => area(b) - area(a));
+  const capi: number[] = [];
+  const gruppo = new Map<number, number[]>();
+  for (const i of ordine) {
+    let capo = capi.find((t) => distanza(imp[t], imp[i]) <= soglia);
+    if (capo === undefined)
+      for (const t of capi) {
+        // la ricerca dentro la foto grande serve solo per le miniature: le copie della stessa misura le prende l'impronta
+        if (area(t) / area(i) >= 1.3 && (await eCopiaDi(foto[i].jpeg, foto[t].jpeg))) { capo = t; break; }
+      }
+    if (capo === undefined) { capi.push(i); gruppo.set(i, [i]); }
+    else gruppo.get(capo)!.push(i);
+  }
+  return capi.map((capo) => {
+    const membri = gruppo.get(capo)!; // dal più grande al più piccolo
+    const tenuta = membri.find((i) => colore[i]) ?? membri[0];
+    const g: GruppoDoppie = { tenuta, copie: membri.filter((i) => i !== tenuta) };
+    if (colore[tenuta] && !colore[membri[0]] && area(membri[0]) / area(tenuta) >= 1.3) g.grandeBn = membri[0];
+    return g;
+  });
+}
+
+/** Indici delle foto da tenere (una per gruppo di copie), nell'ordine originale. */
+export async function senzaDoppie(foto: { jpeg: Buffer; larghezza: number; altezza: number }[], soglia = 6): Promise<number[]> {
+  return (await gruppiDoppie(foto, soglia)).map((g) => g.tenuta).sort((a, b) => a - b);
 }

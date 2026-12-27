@@ -120,8 +120,14 @@ export async function archiviaAllegati(ctx: Contesto, idAnnuncio: number) {
     // Un PNG animato contiene più pagine: in galleria si vedrebbe solo il primo fotogramma (la copertina), quindi non
     // si registra come foto ma come fonte da cui estrarre. Lo stesso per i PDF di foto e le perizie, prima mai letti.
     const genere = genereFonteFoto(a.nome_file, a.tipo, contenuto);
-    if (genere) await ctx.repo.registraFonteFoto(idAnnuncio, Number(a.id_allegato), genere);
-    else if (eImmagine(a.nome_file)) await ctx.repo.registraImmagine(idAnnuncio, Number(a.id_allegato), a.link_pvp, f.id, f.link);
+    if (genere) {
+      // solo un segno per l'estrazione (spenta): se non riesce, il giro va avanti come prima
+      try {
+        await ctx.repo.registraFonteFoto(idAnnuncio, Number(a.id_allegato), genere);
+      } catch (err) {
+        console.warn(`   ⚠️  asta ${idAnnuncio}, fonte foto non registrata: ${err instanceof Error ? err.message : err}`);
+      }
+    } else if (eImmagine(a.nome_file)) await ctx.repo.registraImmagine(idAnnuncio, Number(a.id_allegato), a.link_pvp, f.id, f.link);
     ctx.conta.file++;
   }
   await ctx.repo.chiudiSeCompleta(idAnnuncio);

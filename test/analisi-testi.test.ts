@@ -22,7 +22,7 @@ const testiPhp = [...php.matchAll(/=> \[\d+, (?:'((?:[^'\\]|\\.)*)'|[A-Z_]+)\]/g
 describe("un solo messaggio quando la Scheda Analisi non si può fare", () => {
   it("la pagina usa quel messaggio per la richiesta non trovata e per il link scritto male", () => {
     expect(pagina).toContain(`var TITOLO_NON_DISPONIBILE = '${UNICO}';`);
-    expect(pagina).toContain("if (x.stato === 'non_trovata') { chiudi(); nonTrovata(); return; }");
+    expect(pagina).toContain("if (x.stato === 'non_trovata') { chiudi(); if (x.asta_chiusa) astaChiusa(x.asta_chiusa); else nonTrovata(); return; }");
     expect(pagina).toMatch(/!link_ \? 'Incolla il link dell\\'annuncio\.' : .* \? '' : TITOLO_NON_DISPONIBILE\)/);
   });
   it("non restano i testi che distinguevano i casi", () => {

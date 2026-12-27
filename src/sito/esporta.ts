@@ -39,7 +39,8 @@ import { fotoLocali, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
-const FOTO_PER_ASTA = 8;
+/** Foto per asta sul sito: abitazioni fino a 20, le altre categorie fino a 8 (Daniele, 27/12). */
+export const fotoPerAsta = (categoria: string) => (categoria === "residenziale" ? 20 : 8);
 
 
 interface Riga {
@@ -183,7 +184,7 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
-    const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
+    const foto = (r.foto ?? []).slice(0, fotoPerAsta(r.categoria));
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     const online = fotoOnline.has(id) && !r.foto_esterne;

@@ -79,7 +79,11 @@ describe("esportazione: per un'asta scaduta resta solo l'avviso", () => {
     const blocco = sorgente.slice(salto, sorgente.indexOf("}", sorgente.indexOf("continue;", salto)));
     expect(blocco).toContain("schedaScaduta(");
     expect(blocco).toContain("continue;");
-    for (const dopo of ["preparaFoto(", "indice.push(breve)", "tutte.push(id)", "const scheda = {"]) expect(sorgente.indexOf(dopo)).toBeGreaterThan(salto);
+    // la scheda pubblica nasce in pubblico.ts (datiPubblici): anche quella viene dopo il salto
+    for (const dopo of ["preparaFoto(", "indice.push(breve)", "tutte.push(id)", "datiPubblici(r, { nFoto, oggi })"]) expect(sorgente.indexOf(dopo)).toBeGreaterThan(salto);
+    // l'avviso è un file pubblico: la tipologia è quella ripulita e passa dallo stesso controllo delle schede
+    expect(blocco).toContain("tip: tipologiaPubblica(r)");
+    expect(blocco).toContain("verificaPubblico(avviso");
   });
   it("l'avviso non si cancella come scheda uscita e conta nel controllo del calo; le foto online si tolgono", () => {
     expect(sorgente).toContain("new Set([...tutte, ...scadute].map((id) => `${id}.json`))");
@@ -196,7 +200,8 @@ describe("termine sbagliato alla fonte: non si mostra, la scheda rimanda al PVP"
   it("l'esportazione segna la scheda (termVer) e non pubblica il termine", () => {
     const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
     expect(sorgente).toContain("${TERMINE_DA_VERIFICARE} termine_da_verificare,");
-    expect(sorgente).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
+    // la scheda pubblica la costruisce pubblico.ts
+    expect(readFileSync("src/sito/pubblico.ts", "utf8")).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
   });
   it("la frase è quella decisa, con il link alla pagina dell'asta sul PVP", () => {
     expect(f.termineDaVerificare(4674225)).toBe(

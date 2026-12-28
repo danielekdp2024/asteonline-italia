@@ -16,14 +16,14 @@ describe("sito senza citazioni di provenienza", () => {
       expect([String(rx), rx.test(index)]).toEqual([String(rx), false]);
     }
   });
-  it("l'avviso è quello esatto, col link al Portale delle Vendite Pubbliche", () => {
+  it("l'avviso è quello esatto e nomina il Portale delle Vendite Pubbliche senza link (Daniele, 28/12/2026)", () => {
     expect(index.split(AVVISO).length - 1).toBe(3); // domande, documenti ufficiali (sostituito nella scheda), piè di pagina
-    expect(index).toContain(AVVISO + '<a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.');
-    expect(app.replace(/\\'/g, "'")).toContain(AVVISO + '<a href="');
-    expect(app).toContain("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=");
+    expect(index.split(AVVISO + "Portale delle Vendite Pubbliche.").length - 1).toBe(3);
+    expect(app.replace(/\\'/g, "'")).toContain(AVVISO + "Portale delle Vendite Pubbliche.';");
+    expect(app + index).not.toContain("giustizia.it");
   });
-  it("la scheda mette l'avviso con il link all'asta", () => {
-    expect(app).toMatch(/\$\('sc-avvertenza'\)\.innerHTML = avvertenza\(a\.id\)/);
+  it("la scheda mette l'avviso come solo testo", () => {
+    expect(app).toContain("$('sc-avvertenza').textContent = avvertenza();");
     expect(index).toMatch(/id="sc-avvertenza"/);
   });
 });

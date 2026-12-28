@@ -7,8 +7,12 @@ Queste regole le cambia solo Daniele. Nessuna sessione, script o PR le modifica 
 - **Siti delle aste**: le autorizzazioni sono già gestite, rimozione dei marchi compresa. Filigrane, loghi e nomi dei
   portali si tolgono sempre.
 - **Google Maps, Street View, Google Earth**: mai pubblicati.
-- **Persone**: si toglie il corpo (cancellazione e ricostruzione dello sfondo); se si vede solo il volto, si sfoca.
-  **Targhe e cognomi** (campanelli, cassette postali, targhette, firme): si sfocano.
+- **Persone** (regola del 28/12/2026, sera): se si vede un viso riconoscibile di una persona vera, si copre **solo il
+  viso** (sfocatura o alone grigio) e il corpo resta. Viso già coperto, persona di spalle o viso non visibile: la foto
+  non si tocca ed è approvata. Le persone non si cancellano più con LaMa: LaMa serve solo per filigrane, loghi e
+  scritte. TV, quadri e poster non si toccano; nelle foto di famiglia si coprono i visi. Nel dubbio non si sfoca: si
+  guarda il ritaglio ingrandito.
+- **Targhe e cognomi** (campanelli, cassette postali, targhette, firme): si sfocano.
 - **Online va solo la foto corretta, ricontrollata e «approvata».** L'originale resta nell'archivio interno e non si
   modifica.
 - **Fonti delle foto**: prima il PVP (foto, allegati e perizia), poi i siti di «Pubblicato anche in», fermandosi al

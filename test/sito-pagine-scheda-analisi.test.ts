@@ -135,10 +135,24 @@ describe("card e pagina dell'asta", () => {
 });
 
 describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
+  it("sotto il titolo: due righe separate dentro hero__lead, nessuna traccia della frase vecchia, il link ha la sua sezione", () => {
+    const lead = home.slice(home.indexOf('<div class="hero__lead">'), home.indexOf("</div>", home.indexOf('<div class="hero__lead">')));
+    expect(lead.match(/<p>/g)).toHaveLength(2);
+    expect(lead.match(/<strong>[^<]+:<\/strong>/g)).toEqual(["<strong>Gratis, in tutta Italia:</strong>", "<strong>Solo se vuoi approfondire:</strong>"]);
+    expect(lead.match(/<a [^>]*>[^<]*<\/a>/g)).toEqual(['<a href="#prezzi">Scheda Analisi</a>']);
+    expect(home).toContain('<section id="prezzi"');
+    expect(home).not.toContain("Per rischi e costi c'è la Scheda Analisi.");
+    expect(home.match(/class="hero__lead"/g)).toHaveLength(1);
+    const css = readFileSync("sito/styles.css", "utf8");
+    expect(css).toMatch(/\.hero__lead p\{margin:0\}/);
+    expect(css).toMatch(/\.hero__lead strong\{[^}]*font-weight:600/);
+  });
   it("descrizione, sottotitolo, passo 2, esempio di ricerca, FAQ", () => {
     for (const t of [
       `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">`,
-      `<p class="hero__lead">Prezzo, data di vendita, descrizione e link agli atti di ogni asta, gratis e in tutta Italia. Per rischi e costi c'è la Scheda Analisi.</p>`,
+      // sotto il titolo: due righe, l'inizio in grassetto; «Scheda Analisi» porta alla sezione dei prezzi (Daniele, 28/12/2026)
+      `<p><strong>Gratis, in tutta Italia:</strong> compila i campi e trova prezzo, data di vendita, descrizione e link agli atti di ogni asta.</p>`,
+      `<p><strong>Solo se vuoi approfondire:</strong> la <a href="#prezzi">Scheda Analisi</a>, con rischi e costi dell'asta che ti interessa. Le prime 2 sono gratuite, poi si acquista.</p>`,
       "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>",
       "<span><i>Occupazione</i><b>Disponibile nella Scheda Analisi</b></span><span><i>Conformità</i><b>Disponibile nella Scheda Analisi</b></span>",
       `<button class="esempio" type="button">Casa con giardino in Tuscia</button>`,

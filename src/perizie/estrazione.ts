@@ -68,7 +68,10 @@ export type SchedaPerizia = z.infer<typeof SchedaPerizia>;
  * schede (da-servizio.ts, campo `schema: "estesa"`): il giro notturno resta sulla versione 2 finché Daniele non decide,
  * perché cambiare VERSIONE_SCHEDA farebbe rileggere a pagamento tutte le aste.
  */
-export const VERSIONE_SCHEDA_ESTESA = 4;
+export const VERSIONE_SCHEDA_ESTESA = 5;
+// Versione 5 (Daniele, 28/12/2026, dopo la Scheda dell'asta 4652161 di Lecco): avvertenze per chi compra (amianto, opere
+// da rimuovere, obblighi dell'aggiudicatario, fabbricato non in condominio) e altri costi a suo carico; l'avviso di vendita
+// si legge INSIEME alla perizia, perché riporta precisazioni del perito che nel file della perizia non ci sono.
 
 // Schema volutamente semplice (stringhe, pochi campi annullabili): con oggetti e campi annullabili annidati l'API rifiuta
 // lo schema («compiled grammar is too large»). Stringa vuota = dato non riportato.
@@ -136,6 +139,16 @@ export const SchedaPeriziaEstesa = SchedaPerizia.extend({
   classe_energetica_stimata: s.describe(
     'solo se l\'APE manca: la classe energetica che il perito stima o presume (es. "stima preliminare: classe G") come sola lettera e numero, es. "G"; null se il perito non ne indica una o se c\'è l\'APE',
   ),
+  avvertenze_acquirente: z
+    .string()
+    .describe(
+      'avvertenze e rischi per chi compra che NON stanno già negli altri campi, una frase breve per voce, separate da ";": materiali pericolosi (amianto, eternit, cemento-amianto) anche se solo "probabili"; opere o manufatti senza titolo su parti comuni o sul lotto, se vanno rimossi o non sono regolarizzabili; obblighi che la perizia o l\'avviso pongono a carico dell\'aggiudicatario (bonifiche, rimozioni, pratiche, notifiche all\'ASL, documenti da produrre); fabbricato non costituito in condominio; altri rischi segnalati (statica, fognatura, vincoli). Mantieni il grado di certezza del documento ("molto probabilmente", "da verificare"). Niente importi qui. Stringa vuota se non ce ne sono',
+    ),
+  altri_costi_acquirente: z
+    .string()
+    .describe(
+      'costi a carico di chi compra DIVERSI dalla regolarizzazione già scritta in costi_regolarizzazione (documenti tecnici e certificazioni, rimozioni, bonifiche, allacci), nello stesso formato "IMPORTO | MOTIVO" separati da ";". Se l\'importo è oltre IVA scrivilo nel motivo, es. "2600 | documenti tecnici per eventuali lavori (oltre IVA)". Stringa vuota se nessuno',
+    ),
   dati_aggiornati: s.describe(
     'SOLO un elenco, MAI frasi: per ogni campo della scheda preso da un documento più recente (integrazione, chiarimento, perizia aggiornata) scrivi "NOME DEL CAMPO | gg/mm/aaaa" con la data di quel documento, separati da ";". Es. "valore di stima | 12/03/2026; conformità urbanistica | 12/03/2026; costi di regolarizzazione | 12/03/2026". null se nessun campo è cambiato',
   ),
@@ -148,7 +161,40 @@ export type SchedaPeriziaEstesa = z.infer<typeof SchedaPeriziaEstesa>;
  * rifiuta lo schema («compiled grammar is too large»): il 9/12/2026, dopo la #59, falliva ogni scheda dei clienti.
  * A ogni modifica di SchedaPerizia o SchedaPeriziaEstesa lanciare `npm run prova:schema-estesa`.
  */
-export const SchedaPeriziaEstesaApi = SchedaPeriziaEstesa.omit({ stato_occupazione_nota: true });
+export const SchedaPeriziaEstesaApi = SchedaPeriziaEstesa.omit({ stato_occupazione_nota: true, stato_occupazione: true, piani_edificio: true });
+// Dalla versione 5 escono dallo schema mandato all'API anche stato_occupazione (doppione di occupazione_tipo, che nella
+// scheda estesa è obbligatorio) e piani_edificio (la Scheda non lo usa): senza toglierli, i due campi nuovi delle
+// avvertenze e degli altri costi facevano rifiutare lo schema. leggiPerizia li rimette: stato_occupazione ricavato da
+// occupazione_tipo, piani_edificio a null.
+
+/** stato_occupazione (scheda versione 2) ricavato da occupazione_tipo (scheda estesa). */
+export function statoDaTipo(tipo: string | null | undefined): SchedaPerizia["stato_occupazione"] {
+  switch (tipo) {
+    case "libero":
+    case "occupato dal debitore":
+    case "occupato senza titolo":
+      return tipo;
+    case "locazione opponibile":
+    case "locazione non opponibile":
+      return "locato a terzi";
+    case "comodato":
+    case "assegnazione casa coniugale":
+      return "altro";
+    default:
+      return null;
+  }
+}
+
+/** Rimette nella scheda estesa i campi tolti dallo schema dell'API (vedi SchedaPeriziaEstesaApi). */
+export function completaEstesa<T extends Record<string, unknown>>(letta: T): T {
+  if (!("occupazione_tipo" in letta)) return letta;
+  return {
+    stato_occupazione_nota: null,
+    stato_occupazione: statoDaTipo(letta.occupazione_tipo as string | null),
+    piani_edificio: null,
+    ...letta,
+  };
+}
 
 const SISTEMA_ESTESA = `
 Compila TUTTI i campi che il documento riporta: composizione, superfici con il loro tipo, diritto e quota, classe
@@ -160,8 +206,30 @@ SOLO DATI CERTI: scrivi un dato solo se il documento lo afferma in modo chiaro. 
 documento più recente lo chiarisce), espresso come ipotesi o dubbio dell'esperto ("presumibilmente", "sembrerebbe",
 "non è stato possibile verificare") o ricavato da te per deduzione, NON scriverlo: metti null. Meglio un campo vuoto che
 un dato incerto.
-Costi di regolarizzazione: una riga per costo in costi_regolarizzazione ("importo | motivo"), anche se le conformità
-risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE).
+Costi di regolarizzazione: una riga per OGNI costo indicato dal perito in costi_regolarizzazione ("importo | motivo"),
+anche se le conformità risultano conformi (es. costi per aggiornare la planimetria o redigere l'APE). Riportale TUTTE, una
+per una: spese tecniche, oneri e sanzioni comunali, diritti di segreteria, pratica catastale, diritti catastali. La somma
+delle righe deve dare il totale indicato dal perito, che va in costo_regolarizzazione_euro: se non torna, hai saltato una riga.
+RISCHI E AVVERTENZE (eccezione alla regola dei dati certi): un rischio per chi compra si riporta SEMPRE in
+avvertenze_acquirente, anche quando il perito lo esprime come probabile o da verificare (es. "tubazione molto
+probabilmente rivestita di amianto", "manufatti realizzati probabilmente senza titolo"). Scrivilo con lo stesso grado di
+certezza del documento, senza farlo diventare una certezza e senza ometterlo. Questi passaggi stanno spesso nei paragrafi
+"Altre informazioni per l'acquirente", "Ulteriori avvertenze", "Note" e nell'avviso di vendita.
+AVVISO DI VENDITA: se tra i documenti c'è anche l'avviso di vendita (o l'ordinanza), leggilo insieme alla perizia. Riporta
+spesso precisazioni successive del perito ("nella successiva integrazione ha precisato…") e obblighi per l'aggiudicatario
+che nella perizia non ci sono: opere non regolarizzabili da rimuovere, bonifiche, documenti da produrre con il loro costo.
+Valgono come documento più recente. Dell'avviso non servono modalità di partecipazione, cauzione, saldo e spese di
+trasferimento. I valori restano quelli della PERIZIA: valore_stima_euro è il valore finale del perito dopo gli
+abbattimenti (anche se è vicino al prezzo base dell'avviso), valore_mercato_euro quello prima. In avvertenze_acquirente non
+riportare le clausole uguali in ogni avviso (vendita a corpo e non a misura, assenza di garanzia per vizi, termine di 120
+giorni per la domanda di sanatoria, cancellazione delle formalità): solo ciò che riguarda QUESTO immobile.
+Se la perizia non indica l'occupazione e l'avviso sì, usa l'avviso; se l'avviso dice solo "occupato" senza dire da chi, o
+che è stato emesso l'ordine di liberazione, scrivilo in avvertenze_acquirente. Vanno in avvertenze_acquirente anche: la
+vendita soggetta (o che può essere soggetta) a IVA; unità o locali non censiti in catasto; morosità o pendenze verso il
+condominio di cui il documento non dà l'importo.
+Condominio: se il documento dice che il fabbricato non è costituito in condominio scrivilo in avvertenze_acquirente con
+queste parole: "fabbricato non costituito in condominio" (le spese comuni annue, se indicate, vanno comunque in
+spese_condominiali_annue_euro).
 Più documenti: leggili TUTTI insieme come un'unica pratica, sia quando sono file separati sia quando sono uniti nello
 stesso file (es. la perizia seguita, nelle ultime pagine, da un'integrazione con la sua intestazione e la sua data).
 Ricava la data di ciascun documento dal testo e ordinali per data. Se un'integrazione, un chiarimento o una perizia
@@ -194,7 +262,11 @@ export interface DatiAnnuncio {
   descrizione: string | null;
 }
 
-export type Perizia = { nome: string; nota?: string } & ({ tipo: "testo"; testo: string } | { tipo: "pdf"; pdf: Buffer });
+/** ruolo "avviso": il file è l'avviso di vendita letto insieme alla perizia (assente = perizia). */
+export type Perizia = { nome: string; nota?: string; ruolo?: "perizia" | "avviso" } & (
+  | { tipo: "testo"; testo: string }
+  | { tipo: "pdf"; pdf: Buffer }
+);
 
 export interface EsitoLettura {
   scheda: SchedaPerizia | SchedaPeriziaEstesa | null;
@@ -227,14 +299,15 @@ function contenuto(annuncio: DatiAnnuncio, perizie: Perizia[], o: OpzioniLettura
   perizie.forEach((p, i) => {
     // più file (perizia, integrazioni, chiarimenti, perizia aggiornata): numerati nell'ordine di caricamento
     const nota = (n > 1 ? ` [file ${i + 1} di ${n}, in ordine di caricamento]` : "") + (p.nota ? ` (${p.nota})` : "");
+    const avviso = o.documento === "avviso" || p.ruolo === "avviso";
     if (p.tipo === "pdf") {
       blocchi.push({
         type: "document",
-        title: p.nome + nota,
+        title: (p.ruolo === "avviso" ? "Avviso di vendita: " : "") + p.nome + nota,
         source: { type: "base64", media_type: "application/pdf", data: p.pdf.toString("base64") },
       });
     } else {
-      blocchi.push({ type: "text", text: `=== ${o.documento === "avviso" ? "Avviso di vendita" : "Perizia"}: ${p.nome}${nota} ===\n${p.testo}` });
+      blocchi.push({ type: "text", text: `=== ${avviso ? "Avviso di vendita" : "Perizia"}: ${p.nome}${nota} ===\n${p.testo}` });
     }
   });
   blocchi.push({ type: "text", text: `${intestazione}\n\nCompila la scheda del lotto di questo annuncio.` });
@@ -266,7 +339,7 @@ export async function leggiPerizia(
   });
   const letta = r.stop_reason === "end_turn" ? (r.parsed_output ?? null) : null;
   return {
-    scheda: letta && !("stato_occupazione_nota" in letta) ? { stato_occupazione_nota: null, ...letta } : letta,
+    scheda: letta ? (completaEstesa(letta as Record<string, unknown>) as unknown as SchedaPerizia | SchedaPeriziaEstesa) : null,
     stop: r.stop_reason,
     tokenIngresso: r.usage.input_tokens,
     tokenUscita: r.usage.output_tokens,

@@ -1,0 +1,116 @@
+/**
+ * Correzione automatica delle foto (Daniele, 28/12/2026, punti 7 e 8): interruttore, stato da scrivere nel database,
+ * tetti di spesa, ordine della coda, gallerie da rifare, migrazione 0035 e il suo ritorno indietro.
+ */
+import { PGlite } from "@electric-sql/pglite";
+import { readdirSync, readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { CODA_SQL, decisione, interruttoreAcceso, oltre, tettoRimasto, type Esito } from "../src/foto/correzione.js";
+import { PRONTE_SQL } from "../src/sito/gallerie-da-rifare.js";
+import { SUPABASE_FINTO } from "./supabase-finto.js";
+
+describe("interruttore", () => {
+  it("acceso solo con «accesa»", () => {
+    expect(interruttoreAcceso("accesa")).toBe(true);
+    for (const v of ["spenta", "Accesa", true, 1, null, undefined, ""]) expect(interruttoreAcceso(v)).toBe(false);
+  });
+});
+
+describe("dall'esito della correzione allo stato", () => {
+  const m = (e: Esito[]) => new Map(e.map((x) => [x.id, x]));
+  it("approvata corretta → copia corretta; approvata intatta → l'originale", () => {
+    expect(decisione({ id: "a", stato: "approvata", dopo: "dopo1/a.jpg" }, m([]))).toEqual({ stato: "approvata", copia: "dopo1/a.jpg", ritagli: [] });
+    expect(decisione({ id: "a", stato: "approvata", dopo: null }, m([]))).toEqual({ stato: "approvata", copia: "originale", ritagli: [] });
+  });
+  it("da guardare ed esclusa non hanno copia: non vanno online", () => {
+    expect(decisione({ id: "a", stato: "da_guardare", dopo: "dopo2/a.jpg" }, m([])).copia).toBeNull();
+    expect(decisione({ id: "a", stato: "esclusa" }, m([]))).toEqual({ stato: "esclusa", copia: null, ritagli: [] });
+  });
+  it("pagina: entrano i soli ritagli approvati; nessuno approvato → da guardare", () => {
+    const p: Esito = { id: "1/2", stato: "da_guardare", figli: [
+      { id: "1/2#1", stato: "approvata", dopo: "dopo1/1_2_r1.jpg" }, { id: "1/2#2", stato: "da_guardare" }, { id: "1/2#3", stato: "approvata", dopo: null }] };
+    expect(decisione(p, m([]))).toEqual({ stato: "approvata", copia: null, ritagli: ["dopo1/1_2_r1.jpg", "ritagli/1_2_r3.jpg"] });
+    expect(decisione({ id: "x", stato: "approvata", figli: [{ id: "x#1", stato: "da_guardare" }] }, m([])).stato).toBe("da_guardare");
+  });
+  it("foto uguale: stessa decisione della prima", () => {
+    const prima: Esito = { id: "a", stato: "approvata", dopo: "dopo1/a.jpg" };
+    expect(decisione({ id: "b", stato: "uguale", uguale_a: "a" }, m([prima])).copia).toBe("dopo1/a.jpg");
+    expect(decisione({ id: "b", stato: "uguale", uguale_a: "z" }, m([prima])).stato).toBe("da_guardare");
+  });
+});
+
+describe("tetti e orari", () => {
+  it("il tetto rimasto è il più stretto tra giorno e totale (50 $)", () => {
+    expect(tettoRimasto({ spesaOggi: 1, spesaTotale: 10, tettoGiorno: 6, tettoTotale: 50 })).toBe(5);
+    expect(tettoRimasto({ spesaOggi: 1, spesaTotale: 48, tettoGiorno: 6, tettoTotale: 50 })).toBe(2);
+    expect(tettoRimasto({ spesaOggi: 7, spesaTotale: 48, tettoGiorno: 6, tettoTotale: 50 })).toBe(0);
+  });
+  it("dopo l'ora limite e prima delle 05:00 non si aprono lotti nuovi", () => {
+    const roma = (hm: string) => new Date(`2027-01-10T${hm}:00+01:00`);
+    expect(oltre("23:30", roma("05:15"))).toBe(false);
+    expect(oltre("23:30", roma("23:40"))).toBe(true);
+    expect(oltre("23:30", roma("02:30"))).toBe(true);
+  });
+});
+
+describe("migrazione 0035, coda e ritorno indietro", () => {
+  let db: PGlite;
+  const q = async <T = any>(sql: string, params?: unknown[]) => (await db.query<T>(sql, params as any[])).rows as T[];
+
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.exec(SUPABASE_FINTO);
+    for (const f of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort()) {
+      await db.exec(readFileSync(`supabase/migrations/${f}`, "utf8"));
+    }
+    const asta = async (id: number, cat: string, giorni: number) => {
+      await q(`insert into aste (id_annuncio, categoria, stato, stato_annuncio_pvp, dettaglio_completo, data_ora_vendita)
+               values ($1, $2, 'in_corso', 'P', true, (now() at time zone 'Europe/Rome') + ($3 || ' days')::interval)`, [id, cat, String(giorni)]);
+    };
+    await asta(1, "terreni", 2);
+    await asta(2, "commerciale", 3);
+    await asta(3, "residenziale", 30);
+    await asta(4, "residenziale", 5);
+    for (const id of [1, 2, 3]) await q(`insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, fonte) values ($1, 1, 'u', 'f${id}', 'pvp')`, [id]);
+    for (let o = 1; o <= 14; o++) await q(`insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, fonte) values (4, $1, 'u', $2, 'pvp')`, [o, `g${o}`]);
+  }, 60000);
+
+  it("le foto nascono «da_controllare» e l'interruttore nasce spento", async () => {
+    const [s] = await q<{ n: number }>("select count(*)::int n from immagini where stato = 'da_controllare'");
+    expect(s.n).toBe(17);
+    const [c] = await q<{ valore: unknown }>("select valore from pvp_config where chiave = 'correzione_foto'");
+    expect(interruttoreAcceso(c.valore)).toBe(false);
+    await expect(q("update immagini set stato = 'pubblicata' where id_annuncio = 1")).rejects.toThrow();
+  });
+
+  it("coda: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi; al massimo 12 foto per asta", async () => {
+    const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100]);
+    const aste = [...new Set(r.map((x) => Number(x.id_annuncio)))];
+    expect(aste).toEqual([4, 3, 2, 1]);
+    expect(r.filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it("gallerie da rifare: solo le aste con tutte le prime 12 foto controllate, non ancora rifatte", async () => {
+    expect(await q(PRONTE_SQL, [10])).toEqual([]);
+    await q("update immagini set stato = 'approvata', drive_file_id_corretta = 'c' where id_annuncio = 4 and ordine <= 12");
+    await q("update immagini set stato = 'esclusa' where id_annuncio = 1");
+    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10])).map((r) => Number(r.id_annuncio))).toEqual([4, 1]);
+    await q("insert into gallerie_corrette (id_annuncio) values (4)");
+    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10])).map((r) => Number(r.id_annuncio))).toEqual([1]);
+  });
+
+  it("ritorno indietro: via colonne, tabella e interruttore; le foto restano", async () => {
+    await db.exec(readFileSync("supabase/indietro/0035_stato_foto_indietro.sql", "utf8"));
+    const col = await q<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta', 'ritagli_corretti', 'controllo', 'controllata_il')");
+    expect(col).toEqual([]);
+    expect(await q("select 1 from information_schema.tables where table_name = 'gallerie_corrette'")).toEqual([]);
+    expect(await q("select 1 from pvp_config where chiave = 'correzione_foto'")).toEqual([]);
+    const [n] = await q<{ n: number }>("select count(*)::int n from immagini");
+    expect(n.n).toBe(17);
+    // e si può riapplicare
+    await db.exec(readFileSync("supabase/migrations/0035_stato_foto.sql", "utf8"));
+    const [s] = await q<{ n: number }>("select count(*)::int n from immagini where stato = 'da_controllare'");
+    expect(s.n).toBe(17);
+  });
+});

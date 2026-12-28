@@ -66,3 +66,16 @@ describe("esportazione: solo foto approvate", () => {
     expect(src).not.toMatch(/preparaFoto\([^)]*r\.foto/);
   });
 });
+
+describe("pagine di perizia ritagliate", () => {
+  it("una pagina approvata entra con le copie corrette dei ritagli, al suo posto", () => {
+    const s = sceltaGalleria([
+      { drive_file_id: "a", stato: "approvata", drive_file_id_corretta: "a2" },
+      { drive_file_id: "pagina", stato: "approvata", drive_file_id_corretta: null, ritagli_corretti: ["r1", "r2"] },
+      { drive_file_id: "pagina-da-guardare", stato: "da_guardare", ritagli_corretti: ["x1"] },
+      { drive_file_id: "b", stato: "approvata", drive_file_id_corretta: "b2" },
+    ], new Set(), 8);
+    expect(s.daPreparare).toEqual(["a2", "r1", "r2", "b2"]);
+    expect(sceltaGalleria([{ drive_file_id: "p", stato: "approvata", ritagli_corretti: ["1", "2", "3"] }], new Set(), 2).daPreparare).toEqual(["1", "2"]);
+  });
+});

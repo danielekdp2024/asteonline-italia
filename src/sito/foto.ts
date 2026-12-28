@@ -62,6 +62,8 @@ export interface FotoAsta {
   drive_file_id: string;
   stato?: StatoFoto | null;
   drive_file_id_corretta?: string | null;
+  /** pagina di perizia con più foto: le copie corrette dei ritagli, al posto della pagina (migrazione 0035) */
+  ritagli_corretti?: string[] | null;
 }
 
 /**
@@ -75,7 +77,10 @@ export function sceltaGalleria(foto: FotoAsta[] | null, escluse: Set<string>, qu
   const buone = (foto ?? []).filter((f) => !escluse.has(f.drive_file_id) && f.stato !== "esclusa");
   return {
     tutte: buone.map((f) => f.drive_file_id).slice(0, quante),
-    daPreparare: fotoPubblicabili(buone).map((f) => f.drive_file_id_corretta as string).slice(0, quante),
+    daPreparare: buone
+      .filter((f) => f.stato === "approvata")
+      .flatMap((f) => (f.ritagli_corretti?.length ? f.ritagli_corretti : fotoPubblicabili([f]).map((x) => x.drive_file_id_corretta as string)))
+      .slice(0, quante),
   };
 }
 

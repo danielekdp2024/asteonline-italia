@@ -116,13 +116,13 @@ async function main() {
   // foto nuova si prepara (quelle già online restano).
   const colonne = new Set(
     (await conn.q<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta')",
+      "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta', 'ritagli_corretti')",
     )).map((c) => c.column_name),
   );
-  const conStato = colonne.has("stato") && colonne.has("drive_file_id_corretta");
+  const conStato = colonne.has("stato") && colonne.has("drive_file_id_corretta") && colonne.has("ritagli_corretti");
   if (!conStato) console.warn("⚠️  immagini senza stato del controllo (migrazione 0035 non applicata): nessuna foto nuova va online");
   const campiFoto = conStato
-    ? "'stato', i.stato, 'drive_file_id_corretta', i.drive_file_id_corretta"
+    ? "'stato', i.stato, 'drive_file_id_corretta', i.drive_file_id_corretta, 'ritagli_corretti', i.ritagli_corretti"
     : "'stato', 'da_controllare', 'drive_file_id_corretta', null";
   const righe = await conn.q<Riga>(
     `select a.id_annuncio, a.categoria, a.tipologie_pvp, a.comune, a.sigla_provincia, a.provincia, a.regione,

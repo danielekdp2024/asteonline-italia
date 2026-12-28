@@ -1,0 +1,75 @@
+# Esportazione in più del mattino (Daniele, 28/12/2026, punto 7): le foto approvate dalla correzione automatica del
+# Mac mini (05:15) escono la mattina stessa, senza aspettare il giro della notte dopo. Prima rifà le gallerie già
+# online le cui foto sono state tutte controllate (ripasso, punto 8), poi esporta e carica come il giro notturno.
+# A correzione SPENTA (pvp_config.correzione_foto, migrazione 0035) non fa nulla.
+name: Sito del mattino (foto corrette)
+on:
+  schedule:
+    - cron: "0 7 * * *"   # 08:00 ora di Roma d'inverno (09:00 con l'ora legale)
+  workflow_dispatch:
+concurrency:
+  group: raccolta-pvp
+  cancel-in-progress: false
+jobs:
+  sito:
+    environment: produzione
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+        run: bash scripts/controllo-ambiente.sh produzione database ftp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Interruttore della correzione
+        id: interruttore
+        run: echo "stato=$(npx tsx src/foto/correzione-interruttore.ts)" >> "$GITHUB_OUTPUT"
+      - name: Correzione spenta
+        if: steps.interruttore.outputs.stato != 'accesa'
+        run: echo "Correzione foto spenta, nessuna esportazione in più"
+      - name: Gallerie da rifare (ripasso delle foto online)
+        if: steps.interruttore.outputs.stato == 'accesa'
+        run: |
+          npx tsx src/sito/gallerie-da-rifare.ts --scrivi gallerie.txt --quante ${{ vars.GALLERIE_PER_GIRO || 300 }}
+          if grep -qE '^[0-9]' gallerie.txt; then
+            npx tsx src/sito/togli-foto-esterne.ts --elenco gallerie.txt --togli
+            npx tsx src/sito/gallerie-da-rifare.ts --segna gallerie.txt
+          fi
+      - name: Esporta e carica
+        if: steps.interruttore.outputs.stato == 'accesa'
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
+          FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
+          SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
+        run: npm run sito:esporta -- --pubblica ${{ vars.SITO_SENZA_FOTO == 'true' && '--senza-foto' || '' }}
+      - name: Avviso via email
+        if: always() && (hashFiles('avviso-sito.md') != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titolo=$(head -n 1 avviso-sito.md)
+          aperte=$(gh issue list --state open --search "\"$titolo\" in:title" --json title --jq "[.[] | select(.title == \"$titolo\")] | length")
+          if [ "$aperte" = "0" ]; then
+            { printf '@%s\n\n' "${{ github.repository_owner }}"; tail -n +2 avviso-sito.md; } > corpo.md
+            gh issue create --title "$titolo" --body-file corpo.md
+          else
+            echo "Segnalazione già aperta: $titolo"
+          fi

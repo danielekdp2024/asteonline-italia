@@ -1,0 +1,92 @@
+/**
+ * Correzione automatica delle foto (regole foto di Daniele, 28/12/2026): parti senza database né Drive, provate nei test.
+ * Il giro vero è in correzione-giro.ts (Mac mini, 05:15); la correzione delle immagini è negli script Python e Haiku di
+ * scripts/controllo-foto/correzione/ (prova_v4.sh).
+ */
+import { ASTA_IN_VENDITA } from "../db/repo.js";
+import type { StatoFoto } from "../sito/foto.js";
+
+/** Quante foto per asta si controllano: le 8 della galleria più 4 di riserva, per chi prende il posto di una esclusa. */
+export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
+
+/** L'interruttore in pvp_config («correzione_foto»): acceso solo con il valore esatto «accesa». Assente = spento. */
+export function interruttoreAcceso(valore: unknown): boolean {
+  return valore === "accesa";
+}
+
+/**
+ * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima gli appartamenti con la
+ * vendita più vicina, poi il resto, terreni per ultimi. Solo aste in vendita e solo le prime 12 foto PVP di ogni asta.
+ * Le foto di una stessa asta restano vicine, così la galleria si completa nello stesso giro.
+ */
+export const CODA_SQL = `
+  select i.id, i.id_annuncio, i.ordine, i.drive_file_id, coalesce(a.sigla_provincia, 'XX') provincia, a.categoria,
+         to_char(a.data_ora_vendita, 'YYYY-MM-DD') vendita
+    from immagini i join aste a on a.id_annuncio = i.id_annuncio
+   where i.stato = 'da_controllare' and i.fonte = 'pvp' and i.drive_file_id is not null
+     and ${ASTA_IN_VENDITA} and a.dettaglio_completo
+     and a.categoria not in ('beni_mobili', 'crediti_societa')
+     and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+     and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = 'pvp'
+           and j.drive_file_id is not null and j.ordine < i.ordine) < ${FOTO_DA_CONTROLLARE_PER_ASTA}
+   order by case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end,
+            a.data_ora_vendita, i.id_annuncio, i.ordine
+   limit $1`;
+
+/** Una riga di esiti.jsonl (correzione_v4.py esiti), per la parte che serve qui. */
+export interface Esito {
+  id: string;
+  stato: "approvata" | "da_guardare" | "esclusa" | "uguale";
+  stato_riusato?: string;
+  uguale_a?: string;
+  dopo?: string | null; // percorso relativo alla cartella del lotto
+  fatto?: string[];
+  problemi?: string[];
+  tentativi?: number;
+  figli?: { id: string; stato: string; dopo?: string | null; problemi?: string[] }[];
+}
+
+/** Che cosa scrivere nel database per una foto, e quali file caricare su Drive. */
+export interface Decisione {
+  stato: StatoFoto;
+  /** file da caricare come copia corretta (relativo alla cartella del lotto); "originale" = la foto era già pulita */
+  copia: string | "originale" | null;
+  /** pagina con più foto: un file per ritaglio approvato, in ordine */
+  ritagli: string[];
+}
+
+/** Nome dei file nella cartella del lotto (stessa regola di correzione_v4.py: «/» → «_», «#» → «_r»). */
+export const nomeFile = (id: string) => id.replace(/\//g, "_").replace(/#/g, "_r");
+
+/**
+ * Dall'esito della correzione allo stato nel database. Va online solo «approvata»: con la copia corretta, o con
+ * l'originale se il controllo non ha trovato nulla da correggere. Una pagina di perizia entra con i soli ritagli
+ * approvati; se nessuno lo è, resta «da_guardare». Le foto uguali prendono la decisione della prima.
+ */
+export function decisione(e: Esito, perId: Map<string, Esito>): Decisione {
+  if (e.stato === "uguale") {
+    const o = e.uguale_a ? perId.get(e.uguale_a) : undefined;
+    return o && o.stato !== "uguale" ? decisione(o, perId) : { stato: "da_guardare", copia: null, ritagli: [] };
+  }
+  if (e.stato === "esclusa") return { stato: "esclusa", copia: null, ritagli: [] };
+  if (e.figli?.length) {
+    const ok = e.figli.filter((f) => f.stato === "approvata").map((f) => f.dopo ?? `ritagli/${nomeFile(f.id)}.jpg`);
+    return ok.length ? { stato: "approvata", copia: null, ritagli: ok } : { stato: "da_guardare", copia: null, ritagli: [] };
+  }
+  if (e.stato === "approvata") return { stato: "approvata", copia: e.dopo ?? "originale", ritagli: [] };
+  return { stato: "da_guardare", copia: null, ritagli: [] };
+}
+
+/** Tetti di spesa: per giorno e in tutto per il primo ripasso (Daniele: circa 45 $ approvati, tetto 50 $). */
+export function tettoRimasto(o: { spesaOggi: number; spesaTotale: number; tettoGiorno: number; tettoTotale: number }): number {
+  return Math.max(0, Math.min(o.tettoGiorno - o.spesaOggi, o.tettoTotale - o.spesaTotale));
+}
+
+/**
+ * Il giro comincia alle 05:15 e non apre lotti nuovi dopo l'ora limite (ora di Roma, «HH:MM», predefinita 23:30):
+ * la notte resta libera per la raccolta. Tra mezzanotte e le 05:00 si è sempre «oltre».
+ */
+export function oltre(oraLimite: string, adesso = new Date()): boolean {
+  const hm = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(adesso);
+  return hm >= oraLimite || hm < "05:00";
+}

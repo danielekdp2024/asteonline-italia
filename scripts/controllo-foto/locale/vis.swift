@@ -71,9 +71,20 @@ for l in lines {
         let fc = VNDetectFaceRectanglesRequest()
         let hu = VNDetectHumanRectanglesRequest(); hu.upperBodyOnly = false
         try? h.perform([cl, tx, fc, hu])
-        let top = (cl.results ?? []).prefix(5).map { ["l": $0.identifier, "c": Double($0.confidence)] as [String: Any] }
-        let tc = (tx.results ?? []).compactMap { $0.topCandidates(1).first }.map { Double($0.confidence) * Double($0.string.count) }.reduce(0, +)
-        rot[name] = ["top": top, "txt": tc, "faces": (fc.results ?? []).count, "hum": (hu.results ?? []).map { Double($0.confidence) }.max() ?? 0]
+        var top: [[String: Any]] = []
+        for o in (cl.results ?? []).prefix(5) { top.append(["l": o.identifier, "c": Double(o.confidence)]) }
+        if name == "0" {
+            var tutte: [[String: Any]] = []
+            for o in cl.results ?? [] where o.confidence >= 0.05 { tutte.append(["l": o.identifier, "c": Double(o.confidence)]) }
+            r["labels"] = tutte
+        }
+        var tc: Double = 0
+        for o in tx.results ?? [] { if let c = o.topCandidates(1).first { tc += Double(c.confidence) * Double(c.string.count) } }
+        var hm: Double = 0
+        for o in hu.results ?? [] { hm = max(hm, Double(o.confidence)) }
+        let nf: Int = (fc.results ?? []).count
+        var e: [String: Any] = [:]; e["top"] = top; e["txt"] = tc; e["faces"] = nf; e["hum"] = hm
+        rot[name] = e
     }
     r["rot"] = rot
     r["sec"] = Date().timeIntervalSince(t0)

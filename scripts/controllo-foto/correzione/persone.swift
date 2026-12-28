@@ -23,8 +23,25 @@ func box(_ r: CGRect) -> [Double] { [Double(r.minX)*Double(W), Double(1-r.maxY)*
 let ff = facce.results ?? []
 qual.inputFaceObservations = ff
 try? h.perform([qual])
-out["volti"] = (qual.results ?? ff).map { ["box": box($0.boundingBox), "conf": $0.confidence, "qualita": $0.faceCaptureQuality ?? -1] }
-out["corpi"] = (corpi.results ?? []).map { ["box": box($0.boundingBox), "conf": $0.confidence] }
+var volti: [[Double]] = (qual.results ?? ff).map { box($0.boundingBox) + [Double($0.confidence), Double($0.faceCaptureQuality ?? -1)] }
+var bcorpi: [[Double]] = (corpi.results ?? []).map { box($0.boundingBox) + [Double($0.confidence)] }
+// Sulla foto intera Vision perde volti e corpi piccoli (TV, quadri, figure in fondo): si ripete su 4 riquadri
+// sovrapposti (60% del lato) e si aggiungono le scoperte nuove, riportate alla foto intera.
+func iou(_ p: [Double], _ q: [Double]) -> Double {
+  let x0 = max(p[0], q[0]), y0 = max(p[1], q[1]), x1 = min(p[0]+p[2], q[0]+q[2]), y1 = min(p[1]+p[3], q[1]+q[3])
+  let i = max(0, x1-x0) * max(0, y1-y0); return i / (p[2]*p[3] + q[2]*q[3] - i + 1e-9) }
+for (ox, oy) in [(0.0, 0.0), (0.4, 0.0), (0.0, 0.4), (0.4, 0.4)] {
+  let tx = ox*Double(W), ty = oy*Double(H), tw = 0.6*Double(W), th = 0.6*Double(H)
+  guard let tc = cg.cropping(to: CGRect(x: tx, y: ty, width: tw, height: th)) else { continue }
+  let ht = VNImageRequestHandler(cgImage: tc, options: [:])
+  let ft = VNDetectFaceRectanglesRequest(); let ct = VNDetectHumanRectanglesRequest(); ct.upperBodyOnly = false
+  try? ht.perform([ft, ct])
+  func bt(_ r: CGRect) -> [Double] { [tx + Double(r.minX)*Double(tc.width), ty + Double(1-r.maxY)*Double(tc.height), Double(r.width)*Double(tc.width), Double(r.height)*Double(tc.height)] }
+  for f in ft.results ?? [] { let b = bt(f.boundingBox); if !volti.contains(where: { iou($0, b) > 0.3 }) { volti.append(b + [Double(f.confidence), -1]) } }
+  for c in ct.results ?? [] { let b = bt(c.boundingBox); if !bcorpi.contains(where: { iou($0, b) > 0.3 }) { bcorpi.append(b + [Double(c.confidence)]) } }
+}
+out["volti"] = volti.map { ["box": Array($0[0..<4]), "conf": $0[4], "qualita": $0[5]] }
+out["corpi"] = bcorpi.map { ["box": Array($0[0..<4]), "conf": $0[4]] }
 var maschere: [[String: Any]] = []
 if let o = ist.results?.first {
   let ctx = CIContext()
@@ -41,8 +58,8 @@ out["persone"] = maschere
 // sagome piccole: l'istanza sulla foto intera a volte manca. Per ogni corpo trovato si ritaglia la zona (2x) e si segmenta.
 var ritagli: [[String: Any]] = []
 let ctx2 = CIContext()
-for (k, c) in (corpi.results ?? []).enumerated() {
-  let b = box(c.boundingBox); let cx = b[0] + b[2]/2, cy = b[1] + b[3]/2
+for (k, c) in bcorpi.enumerated() {
+  let b = c; let cx = b[0] + b[2]/2, cy = b[1] + b[3]/2
   let lw = min(Double(W), b[2]*2.2), lh = min(Double(H), b[3]*1.5)
   let x0 = max(0, min(Double(W)-lw, cx-lw/2)), y0 = max(0, min(Double(H)-lh, cy-lh/2))
   guard let cc = cg.cropping(to: CGRect(x: x0, y: y0, width: lw, height: lh)) else { continue }

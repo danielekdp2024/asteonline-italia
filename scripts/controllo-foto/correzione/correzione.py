@@ -69,15 +69,20 @@ def vision(a):
     """Volti, corpi e maschera delle persone (unione delle istanze e delle segmentazioni attorno ai corpi)."""
     H, W = a.shape[:2]
     with tempfile.TemporaryDirectory() as d:
-        f = f"{d}/in.png"
-        Image.fromarray(a).save(f)
-        try:
-            p = subprocess.run([PERSONE, f, d], capture_output=True, text=True, timeout=120)
-            r = json.loads(p.stdout)
-        except subprocess.TimeoutExpired:
-            raise VisionErrore("Apple Vision non risponde entro 120 s")
-        except ValueError:
-            raise VisionErrore(f"Apple Vision in crash (uscita {p.returncode})")
+        r = None
+        for est in ("png", "jpg"):           # se Vision va in crash sul PNG si riprova una volta in JPEG
+            f = f"{d}/in.{est}"
+            Image.fromarray(a).save(f, quality=95)
+            try:
+                p = subprocess.run([PERSONE, f, d], capture_output=True, text=True, timeout=120)
+                r = json.loads(p.stdout)
+                break
+            except subprocess.TimeoutExpired:
+                err = "Apple Vision non risponde entro 120 s"
+            except ValueError:
+                err = f"Apple Vision in crash (uscita {p.returncode})"
+        if r is None:
+            raise VisionErrore(err + " anche al secondo tentativo")
         ist = np.zeros((H, W), bool)
         for p in r.get("persone", []):
             m = np.array(Image.open(p["file"]).convert("L").resize((W, H)))
@@ -359,7 +364,11 @@ def applica(lista, cart):
                 if esito == "fermata":
                     pass
                 elif not motivi:
-                    motivi = ["nessuna persona trovata sulla foto" if not piccole else "solo sagome minuscole: non si tocca"]
+                    if piccole:
+                        motivi = ["solo sagome minuscole: non si tocca"]
+                    else:
+                        esito = "fermata"
+                        motivi = ["Haiku vede una persona ma Apple Vision non la trova: va guardata a mano"]
                 else:
                     esito = "corretta"
                     rest = volti_ancora(b, an, classi)
@@ -403,7 +412,7 @@ def applica(lista, cart):
                         if marchi(b):
                             esito = "fermata"
                             motivi.append("la scritta si legge ancora")
-            if esito != "intatta":
+            if b is not a:
                 Image.fromarray(b).save(f"{cart}/dopo/{nome}.jpg", quality=92)
             r = {**{k: x[k] for k in x if k != "path"}, "esito": esito, "motivi": motivi, "ripieghi": ripieghi,
                  "s": round(time.time() - t + an.get("s", 0), 1)}

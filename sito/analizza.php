@@ -13,6 +13,10 @@
  * (= consulenza per email e per telefono, solo se spuntati entrambi).
  *   GET   ?codice=…                                           → stato della richiesta {ok, stato, posizione, asta_trovata, email (mascherata), email_inviata, servizio_attivo}
  *
+ * Aste a cui non si può più partecipare (termine delle offerte passato; Daniele, 26/12/2026, migrazione 0034): con il
+ * numero dell'asta la richiesta non parte (409, asta_chiusa); da un annuncio lo scopre il servizio, e lo stato porta
+ * asta_chiusa (il solo numero PVP). La pagina mostra «Asta non più disponibile» con le aste simili.
+ *
  * Consegna SOLO via mail (decisione di Daniele, 6/12/2026): il codice che torna al browser serve solo a seguire lo stato.
  * La scheda si apre con un altro codice (codice_scheda, migration 0015), che sta solo nella mail.
  *
@@ -120,6 +124,12 @@ if ($metodo === 'GET') {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo',
       'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate']));
     if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
+    // Asta riconosciuta ma non più partecipabile: alla pagina va il solo numero dell'asta. Funzione a parte: se manca o
+    // non risponde resta il messaggio unico di «asta non disponibile».
+    if (($r['stato'] ?? '') === 'non_trovata') {
+      $c = rpc($imp, 'richiesta_asta_chiusa', ['p_codice' => $codice]);
+      if (is_array($c) && isset($c['asta']) && is_int($c['asta']) && $c['asta'] > 0) $r['asta_chiusa'] = $c['asta'];
+    }
   }
   risposta_funzione($r);
 }
@@ -164,6 +174,12 @@ if (@is_readable($fileLimite)) $invii = json_decode((string) @file_get_contents(
 $invii = array_values(array_filter($invii, fn($t) => is_int($t) && $t > $adesso - 3600));
 if (count($invii) >= MAX_ORA) errore(429, ERRORI['troppe_richieste'][1]);
 
+// Asta a cui non si può più partecipare: nessuna richiesta, nessuna Scheda Analisi prenotata. Se il controllo non
+// risponde si va avanti: il servizio rifà lo stesso controllo prima di preparare la Scheda Analisi.
+if ($asta !== '') {
+  $s = rpc($imp, 'asta_scaduta', ['p_id_pvp' => (int) $asta]);
+  if (is_array($s) && !empty($s['scaduta'])) rispondi(409, ['ok' => false, 'errore' => 'Asta non più disponibile.', 'asta_chiusa' => (int) $asta]);
+}
 $impronta = hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi'));
 $r = $asta !== ''
   ? rpc($imp, 'richiesta_crea_asta', ['p_id_pvp' => (int) $asta, 'p_email' => $email, 'p_consenso_contatto' => $contatto, 'p_ip_hash' => $impronta])

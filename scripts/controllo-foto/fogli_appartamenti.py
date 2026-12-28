@@ -45,7 +45,8 @@ buone = []
 for x in L:
     i = x['id']; h = H.get(i); e = h and h.get('esito'); s = locale(i); nota = (e or {}).get('nota', '') if e else ''
     if not e:
-        M['da guardare'].append((i, 'Haiku non ha risposto: da guardare a mano', False)); continue
+        vuoto = os.path.exists(x['path']) and os.path.getsize(x['path']) == 0
+        M['da guardare'].append((i, 'File VUOTO (0 byte) nel nostro archivio Drive: sul sito la foto non si vede' if vuoto else 'Haiku non ha risposto: da guardare a mano', False)); continue
     tocca = False
     t = e['tipo_immagine']
     if e['persone'] == 'riconoscibile_o_ben_visibile':
@@ -86,7 +87,9 @@ os.makedirs(f"{A}/mini", exist_ok=True)
 def mini(i):
     p = f"{A}/mini/{i.replace('/', '_')}.jpg"
     if not os.path.exists(p):
-        im = Image.open(X[i]['path']); im = im.convert('RGB'); im.thumbnail((360, 360)); im.save(p, quality=78)
+        try: im = Image.open(X[i]['path']); im = im.convert('RGB'); im.thumbnail((360, 360))
+        except Exception: im = Image.new('RGB', (360, 270), (200, 200, 200))
+        im.save(p, quality=78)
     return p
 def cella(i, testo, urg, *_):
     x = X[i]; cl = ' urg' if urg else ''

@@ -44,3 +44,15 @@ export async function preparaFoto(
   }
   return { nuove: fatte, totale: fatte };
 }
+
+/** Stati del controllo di una foto (regole foto di Daniele, 28/12/2026: online va solo la foto «approvata»). */
+export type StatoFoto = "da_controllare" | "corretta" | "da_guardare" | "approvata" | "esclusa";
+
+/**
+ * Le sole foto che si possono pubblicare: quelle con stato «approvata» e con il file della copia corretta.
+ * L'originale (drive_file_id) non va mai online: si pubblica la copia corretta (drive_file_id_corretta).
+ * Una foto senza stato vale «da_controllare» e resta fuori.
+ */
+export function fotoPubblicabili<T extends { stato?: StatoFoto | null; drive_file_id_corretta?: string | null }>(foto: T[]): T[] {
+  return foto.filter((f) => f.stato === "approvata" && !!f.drive_file_id_corretta);
+}

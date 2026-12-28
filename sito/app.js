@@ -139,8 +139,12 @@
       : (a && /^\d+$/.test(String(a.id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + a.id : 'https://pvp.giustizia.it');
   }
   // </punti>
+  // <card> (provate in test/sito-card-prezzi.test.ts)
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
-  // prezzi: il blocco dei prezzi della card; se manca è quello di sempre (offerta minima e, sotto, valore di stima)
+  // prezzi: il blocco dei prezzi della card (un testo HTML); se manca è quello di sempre (offerta minima e, sotto, valore
+  // di stima). Qualsiasi altra cosa NON è un blocco dei prezzi: la funzione passata per nome a map riceve anche la posizione
+  // nell'elenco, e dalla seconda card in poi al posto dell'offerta minima usciva «1», «2»… (28/12/2026). Per un elenco
+  // di card si usa carte(lista).
   function card(a, prezzi){
     var foto = a.foto ? '<img src="dati/foto/' + a.id + '/1-p.webp" alt="" loading="lazy" onerror="this.remove()">' : '';
     var meta = ['Vendita ' + data(a.data), a.trib ? 'Tribunale di ' + esc(a.trib) : '', a.rge ? 'RGE ' + esc(a.rge) : ''].filter(Boolean).join(' · ');
@@ -148,12 +152,15 @@
     return '<article class="asta card">' +
       '<div class="foto">' + CASA + foto + flag(a) + '</div>' +
       '<div class="corpo">' +
-        (prezzi || '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">' + (a.stima ? 'Valore di stima ' + euro(a.stima) : '') + '</span></div>') +
+        (typeof prezzi === 'string' && prezzi ? prezzi : '<div class="prezzi"><span class="etq">Offerta minima</span><strong>' + euro(a.off) + '</strong><span class="base">' + (a.stima ? 'Valore di stima ' + euro(a.stima) : '') + '</span></div>') +
         '<h3 class="titolo-asta">' + esc(a.tip) + ' · ' + esc(a.com || a.prov || '') + (extra ? ' <span class="extra">· ' + extra + '</span>' : '') + '</h3>' +
         '<div class="meta">' + meta + '</div>' +
         '<div class="azioni"><a class="btn btn--secondary" href="#asta/' + a.id + '">Vedi l\'asta</a><a class="link" href="#asta/' + a.id + '/consulenza">Richiedi consulenza</a></div>' +
       '</div></article>';
   }
+  // le card di un elenco di aste, ognuna con i suoi prezzi di sempre
+  function carte(lista){ return lista.map(function(a){ return card(a); }).join(''); }
+  // </card>
 
   // ───────────── numeri in apertura ─────────────
   carica().then(function(d){
@@ -480,7 +487,7 @@
     window.scrollTo(0, 0);
   }
   function disegnaRisultati(){
-    $('ris-carte').innerHTML = ultimi.slice(0, mostrate).map(card).join('');
+    $('ris-carte').innerHTML = carte(ultimi.slice(0, mostrate));
     $('ris-altre').hidden = ultimi.length <= mostrate;
   }
   $('ris-altre').addEventListener('click', function(){ mostrate += PAGINA; disegnaRisultati(); });
@@ -548,7 +555,7 @@
       (nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +
       '<p class="muted">' + (simili.length ? 'Qui sotto trovi aste simili ancora aperte.' : 'Cerca tra le aste ancora aperte.') + ' Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>' +
       '<div class="btn-row"><a class="btn btn--primary" href="' + esc($('sc-zona').getAttribute('href')) + '">' + (dove ? 'Vedi le aste a ' + esc(dove) : 'Cerca tra le aste') + '</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div></div>' +
-      (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + simili.map(card).join('') + '</div>' : '');
+      (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + carte(simili) + '</div>' : '');
     applica();
   }
   var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';

@@ -226,6 +226,6 @@ describe("pagine: lo stesso avviso della pagina dell'asta, con le aste simili", 
     expect(f).toContain("(nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +");
     // l'avviso resta quello della PR #132: testo, pulsanti e aste simili
     expect(f).toContain("esc(testoChiusa(a))");
-    expect(f).toContain("'<h2>Aste simili ancora aperte</h2><div class=\"carte\">' + simili.map(card).join('') + '</div>'");
+    expect(f).toContain("'<h2>Aste simili ancora aperte</h2><div class=\"carte\">' + carte(simili) + '</div>'");
   });
 });

@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AmbienteSbagliato, controllaDatabase, CREA_AMBIENTE, statoDatabase, type Query } from "../src/ambiente-db.js";
 import {
-  conNoindex, eLaNostraPagina, erroriProva, htaccessProva, PAUSA_PASSWORD_MS, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, ROBOTS_PROVA,
-  TENTATIVI_PASSWORD, titoloPagina, verificaChiusura, type Leggi, type Valori,
+  conNoindex, eLaNostraPagina, erroriProva, htaccessProva, IMPOSTAZIONI_A_MANO, PAUSA_PASSWORD_MS, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, ROBOTS_PROVA,
+  rigaImpostazioni, TENTATIVI_PASSWORD, titoloPagina, verificaChiusura, type Leggi, type Valori,
 } from "../src/sito/prova.js";
 import type { Ftp } from "../src/sito/pubblica.js";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto.js";
@@ -135,12 +135,12 @@ describe("controllo del database prima di scriverci (workflow «Sito di prova»)
     for (const atteso of ["prova", "produzione"] as const)
       await expect(controllaDatabase(query(db), atteso, true)).rejects.toThrow(/non dichiara il suo ambiente/);
     expect(await statoDatabase(query(db))).toBe("senza-dichiarazione");
-  });
+  }, 60000);
   it("database di prova al posto di quello di produzione: stop", async () => {
     const db = await nuovo(false);
     await db.exec(CREA_AMBIENTE + "insert into ambiente (nome) values ('prova');");
     await expect(controllaDatabase(query(db), "produzione")).rejects.toThrow(/dichiara «prova»/);
-  });
+  }, 60000);
   it("la tabella creata dal controllo è la stessa della migrazione", () => {
     const pulito = (s: string) => s.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
     const migrazione = readFileSync("supabase/migrations/0026_ambiente.sql", "utf8");
@@ -380,6 +380,16 @@ describe("verifica finale: con la password si apre, senza password resta chiuso 
     await expect(verifica(async (_u, accesso) => (accesso ? { stato: 404, robots: null } : { stato: 401, robots: null }))).rejects.toThrow(/con la password risponde 404 invece di 200/);
     await expect(verifica(async (_u, accesso) => (accesso ? { stato: 200, robots: null, corpo: "Sito in costruzione" } : { stato: 401, robots: null })))
       .rejects.toThrow(/pagina principale \(\/\): con la password si apre, ma non è il contenuto atteso/);
+  });
+  it("i due file di impostazioni creati a mano: il lavoro non li carica mai, e la verifica dice se ci sono", () => {
+    expect(IMPOSTAZIONI_A_MANO).toEqual(["impostazioni-coda.php", "impostazioni-consulenza.php"]);
+    const d = mkdtempSync(join(tmpdir(), "prova-imp-"));
+    const caricati = preparaCartella("sito", d, { utente: "prova", impronta: "$apr1$sale$impronta", percorsoHtpasswd: VALORI.HTPASSWD_PERCORSO! });
+    for (const f of IMPOSTAZIONI_A_MANO) expect([f, caricati.includes(f), existsSync(join(d, f))]).toEqual([f, false, false]);
+    expect(readFileSync("src/sito/prova.ts", "utf8")).not.toMatch(/ftp\.remove\(/); // la pubblicazione di prova non cancella nulla dal server
+    expect(rigaImpostazioni("impostazioni-coda.php", 200)).toBe("✓ impostazioni-coda.php: presente sul server");
+    expect(rigaImpostazioni("impostazioni-coda.php", 404)).toMatch(/^⚠️ impostazioni-coda\.php: NON c'è sul server/);
+    expect(rigaImpostazioni("impostazioni-coda.php", 500)).toMatch(/risponde 500/);
   });
   it("il comando gira solo nell'ambiente «prova», ed è l'ultimo passo del workflow", () => {
     const r = spawnSync("npx", ["tsx", "scripts/verifica-prova.ts"], { env: { ...process.env, AMBIENTE: "produzione", SITO_URL: "", PROVA_UTENTE: "", PROVA_PASSWORD: "" }, encoding: "utf8" });

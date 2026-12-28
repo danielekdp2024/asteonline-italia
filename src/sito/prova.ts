@@ -208,6 +208,20 @@ export async function pubblicaProva(o: {
   return pagine.length;
 }
 
+/** I due file di impostazioni che Daniele crea a mano sul server: il lavoro non li carica e non li cancella. */
+export const IMPOSTAZIONI_A_MANO = ["impostazioni-coda.php", "impostazioni-consulenza.php"];
+
+/**
+ * Riga di sola informazione sulla presenza di un file di impostazioni, da come risponde con la password: 200 = c'è
+ * (un file PHP di impostazioni non stampa nulla), 404 = manca. Non ferma il lavoro: senza quei file il sito si apre,
+ * sono i moduli a non funzionare.
+ */
+export function rigaImpostazioni(nome: string, stato: number): string {
+  if (stato === 200) return `✓ ${nome}: presente sul server`;
+  if (stato === 404) return `⚠️ ${nome}: NON c'è sul server (i moduli che lo usano non funzionano finché non viene creato)`;
+  return `⚠️ ${nome}: risponde ${stato} con la password, non so dire se c'è`;
+}
+
 /** Un indirizzo da verificare alla fine: che cosa è e, se serve, come riconoscere che è roba nostra. */
 export interface DaVerificare { percorso: string; nome: string; nostro?: (corpo: string) => boolean }
 

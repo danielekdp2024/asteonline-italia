@@ -20,7 +20,7 @@
 <link rel="icon" href="assets/logo-asteonline.svg?v=176233dc" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css?v=f47674ac">
-<link rel="stylesheet" href="styles.css?v=c73adac7">
+<link rel="stylesheet" href="styles.css?v=44396df6">
 <link rel="stylesheet" href="assets/kit/motion/motion.css?v=54fb2c67">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
@@ -30,16 +30,12 @@
 <style>
 /* punti di attenzione sulle card: grigio, senza dettaglio (21/12/2026) */
 .b.pa{background:var(--perla);color:var(--muted-card)}
-/* voci «Disponibile nella Scheda Analisi»: un pulsante che porta al riquadro, con il colore d'accento */
-.kpi.sa{appearance:none;background:none;border:0;border-left:3px solid var(--accent, var(--rosso));border-radius:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.kpi.sa strong{font-size:var(--t-small);line-height:1.35;color:var(--accent, var(--rosso));text-decoration:underline;text-underline-offset:3px}
-.kpi.sa:hover strong{text-decoration-thickness:2px}
-/* riquadro «Scheda Analisi di questa asta» */
-.scheda-analisi{border-color:var(--accent, var(--rosso));scroll-margin-top:calc(var(--nav, 72px) + 16px)}
-.scheda-analisi .punti{font-weight:500}
+/* riquadro «Che cosa aggiunge la Scheda Analisi» nella pagina dell'asta */
+.scheda-analisi{scroll-margin-top:calc(var(--nav, 72px) + 16px)}
 .scheda-analisi ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .scheda-analisi p{margin:0}
-@media (max-width:1023px){ .laterale .scheda-analisi{order:-1} }
+.scheda-analisi .btn{align-self:flex-start}
+@media (max-width:639px){ .scheda-analisi .btn{align-self:stretch} }
 /* home: Schede Analisi e prezzi */
 .prezzi{list-style:none;margin:var(--s-5) 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:var(--s-4)}
 .prezzi li{border:1px solid var(--line, var(--bordi));border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:6px;background:var(--soft, transparent)}
@@ -369,50 +365,37 @@
       <div id="sc-chiusa" hidden style="display:flex;flex-direction:column;gap:24px"><div id="sc-chiusa-testo" aria-live="polite" style="display:flex;flex-direction:column;gap:24px"></div><div id="sc-chiusa-modulo" style="max-width:560px"></div></div>
       <div class="galleria" id="sc-galleria" aria-label="Foto dell'immobile"></div>
       <div class="colonne" id="sc-colonne">
-        <div class="principale">
-          <section class="box" aria-labelledby="h-sintesi">
-            <h2 id="h-sintesi">Informazioni sull'asta</h2>
-            <div class="sintesi" id="sc-sintesi"></div>
-            <p class="m" id="sc-fonte"></p>
-          </section>
-          <section class="box" aria-labelledby="h-vendita">
-            <h2 id="h-vendita">Dati della vendita</h2>
-            <dl class="dati" id="sc-dati"></dl>
-            <p class="m" id="sc-nota-base"></p>
-          </section>
-          <section class="box" aria-labelledby="h-descr">
-            <h2 id="h-descr">Descrizione</h2>
-            <p style="line-height:1.7" id="sc-descr"></p>
-          </section>
-          <section class="box" aria-labelledby="h-doc">
-            <h2 id="h-doc">Documenti ufficiali</h2>
+        <!-- Pagina della singola asta (Daniele, 28/12/2026): stesso ordine su computer e telefono. Prima le informazioni
+             gratuite, poi che cosa aggiunge la Scheda Analisi (unico rimando dentro la pagina), poi la consulenza. -->
+        <section class="box gratis" id="sc-gratis" aria-labelledby="h-gratis">
+          <h2 id="h-gratis">Informazioni gratuite</h2>
+          <div class="evidenza" id="sc-evidenza"></div>
+          <dl class="dati" id="sc-dati"></dl>
+          <p class="m" id="sc-nota-base" hidden></p>
+          <div class="blocco" id="sc-descr-blocco" hidden>
+            <h3 id="h-descr">Descrizione</h3>
+            <p id="sc-descr"></p>
+          </div>
+          <div class="blocco">
+            <h3 id="h-doc">Documenti ufficiali</h3>
             <p><strong id="sc-leggi-perizia">Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.</strong></p>
             <p><a id="sc-pvp" href="https://pvp.giustizia.it" target="_blank" rel="noopener">Apri l'asta sul Portale delle Vendite Pubbliche</a></p>
             <p class="m">Avviso di vendita, perizia e ordinanza sono i documenti ufficiali dell'asta.</p>
             <p class="m" id="sc-avvertenza">Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul <a href="https://pvp.giustizia.it" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.</p>
-          </section>
-        </div>
-        <aside class="laterale" aria-label="Offerta e contatto">
-          <div class="box prezzo-box">
-            <div><span class="m">Offerta minima</span><br><strong id="sc-off">€ –</strong><br><span class="m" id="sc-stima" hidden></span></div>
-            <div class="data-box"><div><span class="m">Data vendita</span><br><b id="sc-data"></b></div><div class="giorni"><b id="sc-giorni"></b>giorni</div></div>
-            <a class="btn btn--primary" id="sc-vai-modulo" href="#consulenza">Richiedi consulenza</a>
           </div>
+        </section>
+        <aside class="laterale" aria-label="Analisi e consulenza">
           <section class="box scheda-analisi" id="sc-analisi" aria-labelledby="h-analisi">
-            <h2 id="h-analisi">Scheda Analisi di questa asta</h2>
-            <p>Dentro trovi:</p>
-            <ul>
-              <li>i punti di attenzione, l'occupazione e la conformità<span data-se="paginaPerizia" hidden>, con la pagina della perizia</span></li>
-              <li>i costi e le spese a tuo carico indicati in perizia</li>
-              <li data-se="costoTotale" hidden>quanto ti costa davvero: il costo totale stimato dell'operazione</li>
-              <li id="sc-li-zona" hidden>il confronto con i prezzi della zona</li>
-              <li id="sc-li-storia" hidden>la storia dei ribassi</li>
-              <li id="sc-li-plan" hidden>la planimetria</li>
-              <li>cosa controllare prima di fare un'offerta</li>
-            </ul>
+            <h2 id="h-analisi">Che cosa aggiunge la Scheda Analisi</h2>
+            <ul id="sc-voci"></ul>
             <a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi la Scheda Analisi</a>
             <a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>
-            <p class="m">Le prime 2 sono gratuite, poi da 9 €. La ricevi per email in PDF.</p>
+            <p class="m">Le prime 2 sono gratuite, poi da 9 €. Arriva per email in PDF.</p>
+          </section>
+          <section class="box consulenza-box" id="sc-consulenza" aria-labelledby="h-cons">
+            <h2 id="h-cons">Consulenza gratuita</h2>
+            <p class="m">Preferisci parlarne con una persona? La prima consulenza è sempre gratuita.</p>
+            <button class="btn btn--secondary" type="button" id="sc-vai-modulo" aria-controls="consulenza">Richiedi consulenza</button>
           </section>
           <form class="modulo" id="consulenza" data-day="blu" data-night="blu" novalidate aria-labelledby="h-modulo">
             <h2 id="h-modulo">Richiedi consulenza su questa asta</h2>
@@ -480,7 +463,7 @@
 
 
 <script src="funzioni-scheda.js?v=59ad864b"></script>
-<script src="app.js?v=0cad978b"></script>
+<script src="app.js?v=0bcedd3e"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

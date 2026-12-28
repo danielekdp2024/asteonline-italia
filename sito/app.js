@@ -22,7 +22,6 @@
     return 'Le informazioni sono elaborate con l\'ausilio dell\'intelligenza artificiale e possono contenere errori. Prima di presentare un\'offerta verifica sempre la documentazione ufficiale dell\'asta sul <a href="' + url + '" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.';
   }
   function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/\s+/g, ' ').replace(' e della ', ' e ').trim(); } // il PVP scrive «Monza e della Brianza»
-  function giorniA(s){ return Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / 86400000)); }
   var CAT = { residenziale: 'Residenziale', commerciale: 'Commerciale', terreni: 'Terreno', box: 'Box auto', industriale: 'Industriale', altro: 'Altro' };
 
   // <scadute> (funzioni pure, provate in test/aste-scadute.test.ts)
@@ -117,16 +116,17 @@
   function storiaInScheda(f, a){ return !!(f && f.storia && a && a.storia === true); }
   // il confronto con la zona nel PDF c'è solo per le abitazioni
   function zonaInScheda(a){ return !!(a && a.cat === 'residenziale'); }
+  // L'elenco del riquadro «Che cosa aggiunge la Scheda Analisi» (Daniele, 28/12/2026): è l'unico rimando alla Scheda
+  // Analisi dentro la pagina dell'asta. Le voci sono uguali per tutte le aste, salvo categoria e interruttori.
   function vociScheda(f, a){
-    var v = ['Punti di attenzione', 'Occupazione', 'Conformità', 'Costi e spese a tuo carico'];
-    if (zonaInScheda(a)) v.push('Confronto con la zona');
+    var v = ['Chi occupa l\'immobile', 'Abusi e difformità', 'Costi e spese a tuo carico indicati in perizia'];
+    if (f && f.costoTotale) v.push('Quanto ti costa davvero: il costo totale stimato dell\'operazione');
+    v.push('Punti di attenzione' + (f && f.paginaPerizia ? ', con la pagina della perizia' : ''));
+    if (zonaInScheda(a)) v.push('Confronto con i prezzi della zona');
     if (storiaInScheda(f, a)) v.push('Storia dei ribassi');
     if (planimetriaInScheda(f, a)) v.push('Planimetria');
+    v.push('Cosa controllare prima di offrire');
     return v;
-  }
-  function fraseScheda(f){
-    return f && f.costoTotale ? 'Quanto ti costa davvero questa casa e quali rischi ci sono lo trovi nella Scheda Analisi.'
-      : 'Rischi, costi e controlli da fare prima di offrire sono nella Scheda Analisi.';
   }
   // prezzo base (Daniele, 21/12/2026): se coincide con l'offerta minima non si dice che si può offrire meno
   function notaPrezzoBase(a){
@@ -161,6 +161,57 @@
   // le card di un elenco di aste, ognuna con i suoi prezzi di sempre
   function carte(lista){ return lista.map(function(a){ return card(a); }).join(''); }
   // </card>
+
+  // ───────────── pagina della singola asta ─────────────
+  // <pagina> (funzioni pure, provate in test/sito-pagina-asta.test.ts)
+  // Riquadro «Informazioni gratuite» (Daniele, 28/12/2026): tre dati in evidenza, poi gli altri. Un dato che manca non
+  // si mostra, e nessuno è scritto due volte: titolo, comune, categoria e modalità stanno nell'intestazione e non tornano qui.
+  // giorni di calendario da oggi (ora di Roma) alla data: «oggi», «domani», «tra N giorni»; '' se manca o è passata
+  function traGiorni(s, adesso){
+    if (!s || !adesso) return '';
+    var g = function(x){ return Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10)); };
+    var n = Math.round((g(s) - g(adesso)) / 86400000);
+    return isNaN(n) || n < 0 ? '' : n === 0 ? 'oggi' : n === 1 ? 'domani' : 'tra ' + n + ' giorni';
+  }
+  // sconto dell'offerta minima sul valore di stima, per difetto come nelle card dei ribassi; 0 = niente da dire
+  function scontoStima(a){ return a.stima > 0 && a.off > 0 && a.off < a.stima ? Math.floor((1 - a.off / a.stima) * 100 + 1e-9) : 0; }
+  // il PVP scrive «LOTTO UNICO», «Lotto 2», «3»: accanto all'etichetta «Lotto» resta solo «Unico», «2», «3»
+  function lottoTesto(l){
+    var t = String(l == null ? '' : l).trim(), s = t.replace(/^lotto\b[\s.:n°]*/i, '').trim() || t;
+    return /^[A-ZÀ-Ý\s]+$/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s;
+  }
+  // i tre dati in evidenza. k: quale dato; v: valore; n: riga piccola sotto; html: il valore è già HTML (solo il termine da verificare)
+  function inEvidenza(a, adesso){
+    var v = [], sotto = function(s){ return [ora(s) ? 'ore ' + ora(s) : '', traGiorni(s, adesso)].filter(Boolean).join(' · '); };
+    if (a.off > 0) v.push({ k: 'off', e: 'Offerta minima', v: euro(a.off), n: '' });
+    if (a.data) v.push({ k: 'data', e: 'Data di vendita', v: data(a.data), n: sotto(a.data) });
+    if (a.termine) v.push({ k: 'termine', e: 'Termine offerte', v: data(a.termine), n: sotto(a.termine) });
+    else if (a.termVer) v.push({ k: 'verifica', e: 'Termine offerte', v: termineDaVerificare(a.id), n: '', html: true });
+    return v;
+  }
+  // gli altri dati, nell'ordine deciso: [etichetta, valore, riga piccola]. In coda quelli che la pagina mostrava già.
+  function altriDati(a){
+    var s = scontoStima(a), maiuscola = function(t){ t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
+    return [
+      a.base > 0 ? ['Prezzo base', euro(a.base)] : null,
+      a.stima > 0 ? ['Valore di stima', euro(a.stima), s ? 'offerta minima −' + s + '%' : ''] : null,
+      a.rialzo > 0 ? ['Rilancio minimo', euro(a.rialzo)] : null,
+      a.mq ? ['Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo : '')] : null,
+      a.cam ? ['Camere', String(a.cam)] : a.vani ? ['Vani', String(a.vani).replace('.', ',')] : null,
+      a.bagni ? ['Bagni', String(a.bagni)] : null,
+      a.trib ? ['Tribunale', a.trib] : null,
+      a.rge ? ['Procedura', 'RGE ' + a.rge] : null,
+      a.lotto ? ['Lotto', lottoTesto(a.lotto)] : null,
+      a.piano ? ['Piano', a.piano + (a.pianiEd ? ' su ' + a.pianiEd : '') + (a.asc === true ? ' · ascensore' : a.asc === false ? ' · senza ascensore' : '')] : null,
+      a.risc ? ['Riscaldamento', maiuscola(a.risc)] : null,
+      a.kw && a.kw.length ? ['Dotazioni', a.kw.slice(0, 5).join(', ')] : null,
+      a.stato ? ['Stato dell\'immobile', maiuscola(a.stato)] : null,
+      a.anno ? ['Anno di costruzione', String(a.anno)] : null,
+      a.ape ? ['Classe energetica', a.ape] : null,
+      a.unita > 1 ? ['Unità nel lotto', String(a.unita)] : null
+    ].filter(Boolean);
+  }
+  // </pagina>
 
   // ───────────── numeri in apertura ─────────────
   carica().then(function(d){
@@ -525,7 +576,7 @@
     Promise.all([fetch('dati/aste/' + id + '.json', { cache: 'no-cache' }).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; }), carica()])
       .then(function(x){
         if (!x[0] || astaScaduta(x[0], adessoRoma())) { disegnaChiusa(id, x[0], x[1]); window.scrollTo(0, 0); return; }
-        disegnaScheda(x[0], x[1]); if (alModulo) { $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0);
+        disegnaScheda(x[0], x[1]); if (alModulo) { apriModulo(true); $('consulenza').scrollIntoView(); $('c-nome').focus({ preventScroll: true }); } else window.scrollTo(0, 0);
       })
       .catch(function(){ disegnaChiusa(id, null, { aste: [] }); window.scrollTo(0, 0); });
   }
@@ -539,6 +590,7 @@
     astaCorrente = null;
     schedaChiusa(true);
     $('sc-chiusa-modulo').appendChild($('consulenza')); // moduloIn('scheda') lo rimette al suo posto alla prossima scheda
+    $('consulenza').hidden = false; $('sc-sotto').hidden = false;
     document.title = 'Asta non più disponibile · AsteOnline Italia';
     var dove = a ? (a.com || a.prov || '') : '';
     $('sc-zona').href = a && a.com && a.pr ? hashCerca({ zona: a.com, pr: a.pr, ambito: 'comune' }) : dove ? hashCerca({ zona: dove }) : '#cerca';
@@ -554,13 +606,6 @@
       (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + carte(simili) + '</div>' : '');
     applica();
   }
-  var NELLA_SCHEDA = 'Disponibile nella Scheda Analisi';
-  // le voci con il lucchetto portano al riquadro della Scheda Analisi, senza cambiare indirizzo
-  $('sc-sintesi').addEventListener('click', function(e){
-    if (!e.target.closest || !e.target.closest('[data-vai-analisi]')) return;
-    $('sc-analisi').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-    $('sc-ricevi').focus({ preventScroll: true });
-  });
   function disegnaScheda(a, d){
     astaCorrente = a;
     document.title = a.tip + ' a ' + (a.com || '') + ' · AsteOnline Italia';
@@ -568,56 +613,30 @@
     $('sc-n').textContent = 'Asta n. ' + a.id;
     $('sc-etichette').innerHTML = (a.fl === 'nuova' ? '<span class="et rosso">Nuova</span>' : a.fl === 'scadenza' ? '<span class="et rosso">In scadenza</span>' : '') + '<span class="et">' + esc(CAT[a.cat] || 'Immobile') + '</span>' + (a.mod ? '<span class="et">' + esc(a.mod) + '</span>' : '');
     $('h-scheda').textContent = a.tip + ' a ' + (a.com || '') + (a.pr ? ' (' + a.pr + ')' : '');
-    $('sc-sotto').textContent = [a.ind, a.trib ? 'Tribunale di ' + a.trib : '', a.rge ? 'RGE ' + a.rge : '', a.lotto ? (/lotto/i.test(a.lotto) ? a.lotto.charAt(0) + a.lotto.slice(1).toLowerCase() : 'Lotto ' + a.lotto) : ''].filter(Boolean).join(' · ');
-    // galleria
+    // sotto il titolo solo l'indirizzo: tribunale, procedura e lotto stanno tra le informazioni gratuite
+    $('sc-sotto').textContent = a.ind || ''; $('sc-sotto').hidden = !a.ind;
+    // foto, se ci sono: senza foto niente riquadro vuoto (un dato che manca non si mostra)
     $('sc-galleria').innerHTML = galleria(a, CASA);
     $('sc-galleria').classList.toggle('galleria--vuota', !a.foto);
-    // sintesi
-    var k = [];
-    // punti di attenzione, occupazione, conformità, costi: non sono nei dati del sito, le voci portano al riquadro della
-    // Scheda Analisi. Storia dei ribassi e planimetria solo se questa asta le ha e la funzione è attiva nel PDF
-    vociScheda(window.SCHEDA_ANALISI, a).forEach(function(v){ k.push(['sa', v, NELLA_SCHEDA]); });
-    $('sc-li-zona').hidden = !zonaInScheda(a);
-    $('sc-li-storia').hidden = !storiaInScheda(window.SCHEDA_ANALISI, a);
-    $('sc-li-plan').hidden = !planimetriaInScheda(window.SCHEDA_ANALISI, a);
-    if (a.mq) k.push(['', 'Superficie', a.mq + ' m²' + (a.mqTipo ? ' ' + a.mqTipo + (a.mqTipo === 'commerciale' ? '' : '') : '')]);
-    if (a.cam) k.push(['', 'Camere', a.cam + (a.bagni ? ' · ' + a.bagni + (a.bagni === 1 ? ' bagno' : ' bagni') : '')]);
-    else if (a.vani) k.push(['', 'Vani', String(a.vani).replace('.', ',') + ' vani']);
-    if (a.piano) k.push(['', 'Piano', a.piano + (a.pianiEd ? ' su ' + a.pianiEd : '') + (a.asc === true ? ' · ascensore' : a.asc === false ? ' · senza ascensore' : '')]);
-    if (a.risc) k.push(['', 'Riscaldamento', a.risc.charAt(0).toUpperCase() + a.risc.slice(1)]);
-    if (a.kw && a.kw.length) k.push(['', 'Dotazioni', a.kw.slice(0, 5).join(', ')]);
-    if (a.stato) k.push(['', 'Stato dell\'immobile', a.stato.charAt(0).toUpperCase() + a.stato.slice(1)]);
-    if (a.anno) k.push(['', 'Anno di costruzione', String(a.anno)]);
-    if (a.ape) k.push(['', 'Classe energetica', a.ape]);
-    if (a.unita > 1) k.push(['', 'Unità nel lotto', String(a.unita)]);
-    $('sc-sintesi').innerHTML = k.map(function(x){
-      return x[0] === 'sa'
-        ? '<button class="kpi sa" type="button" data-vai-analisi><span>' + esc(x[1]) + '</span><strong><span aria-hidden="true">🔒 </span>' + esc(x[2]) + '</strong></button>'
-        : '<div class="kpi ' + x[0] + '"><span>' + esc(x[1]) + '</span><strong>' + esc(x[2]) + '</strong></div>';
+    $('sc-galleria').hidden = !a.foto;
+    // informazioni gratuite: in evidenza offerta minima, data di vendita e termine per le offerte
+    $('sc-evidenza').innerHTML = inEvidenza(a, adessoRoma()).map(function(x){
+      return '<div class="ev ev--' + x.k + '"><span>' + esc(x.e) + '</span><strong>' + (x.html ? x.v : esc(x.v)) + '</strong>' + (x.n ? '<small>' + esc(x.n) + '</small>' : '') + '</div>';
     }).join('');
-    // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
-    $('sc-fonte').textContent = fraseScheda(window.SCHEDA_ANALISI) + ' Se preferisci parlarne, la prima consulenza è gratuita.';
-    // riquadro «Scheda Analisi di questa asta»: il pulsante porta il numero dell'asta
-    $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
-    // dati della vendita
-    var righe = [['Offerta minima', euro(a.off)], ['Prezzo base', euro(a.base)], a.stima ? ['Valore di stima', euro(a.stima)] : null, a.rialzo ? ['Rilancio minimo', euro(a.rialzo)] : null,
-      ['Data e ora', data(a.data) + (ora(a.data) ? ' ore ' + ora(a.data) : '')], a.mod ? ['Modalità', a.mod] : null,
-      a.termine ? ['Termine offerte', data(a.termine) + (ora(a.termine) ? ' ore ' + ora(a.termine) : '')] : a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,
-      a.trib ? ['Tribunale', a.trib] : null, a.rge ? ['Procedura', 'RGE ' + a.rge + (a.lotto ? ' · ' + (/lotto/i.test(a.lotto) ? a.lotto.toLowerCase() : 'Lotto ' + a.lotto) : '')] : null].filter(Boolean);
-    $('sc-dati').innerHTML = righe.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + (r[2] ? r[1] : esc(r[1])) + '</dd></div>'; }).join(''); // r[2]: testo già pronto con il link (solo il termine da verificare)
-    $('sc-nota-base').textContent = notaPrezzoBase(a);
+    // poi gli altri dati; la spiegazione del prezzo base solo se il prezzo base c'è
+    $('sc-dati').innerHTML = altriDati(a).map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + (r[2] ? '<small>' + esc(r[2]) + '</small>' : '') + '</dd></div>'; }).join('');
+    $('sc-nota-base').textContent = a.base > 0 ? notaPrezzoBase(a) : ''; $('sc-nota-base').hidden = !(a.base > 0);
+    // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso; se manca, niente blocco
+    var descr = a.descrAi || a.descr || '';
+    $('sc-descr').textContent = descr; $('sc-descr-blocco').hidden = !descr;
     // su tutte le aste: l'invito a leggere la perizia e il link all'asta sul Portale delle Vendite Pubbliche
+    // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
     $('sc-leggi-perizia').textContent = LEGGI_PERIZIA;
     $('sc-pvp').href = linkPvp(a);
-    // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso
-    $('sc-descr').textContent = a.descrAi || a.descr || 'Descrizione non disponibile: la trovi nell\'avviso di vendita, tra i documenti ufficiali dell\'asta.';
     $('sc-avvertenza').innerHTML = avvertenza(a.id);
-    $('sc-off').textContent = euro(a.off);
-    var diff = a.stima && a.off && a.stima > a.off ? Math.floor((1 - a.off / a.stima) * 100) : 0;   // per difetto, come nelle card dei ribassi
-    $('sc-stima').hidden = !a.stima;
-    $('sc-stima').innerHTML = a.stima ? 'Valore di stima ' + euro(a.stima) + (diff ? '<br><b>Offerta minima −' + diff + '% sul valore di stima</b>' : '') : '';
-    $('sc-data').textContent = data(a.data) + (ora(a.data) ? ' · ' + ora(a.data) : '');
-    $('sc-giorni').textContent = giorniA(a.data);
+    // che cosa aggiunge la Scheda Analisi: un solo elenco (interruttori di funzioni-scheda.js) e un solo pulsante, con il numero dell'asta
+    $('sc-voci').innerHTML = vociScheda(window.SCHEDA_ANALISI, a).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('');
+    $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
     var agg = new Date(d.aggiornato);
     $('sc-agg').textContent = 'Dati aggiornati il ' + agg.toLocaleDateString('it-IT') + ' alle ' + agg.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
     applica();
@@ -659,11 +678,15 @@
   function moduloIn(dove){
     var f = $('consulenza'), home = dove === 'home';
     moduloDaCapo(); // su un'altra asta (o in fondo alla home) si può chiedere di nuovo: il modulo torna compilabile
-    if (home) { $('consulenza-home').appendChild(f); astaCorrente = null; }
-    else if (f.parentNode !== fcCasa) fcCasa.insertBefore(f, fcDopo);
+    if (home) { $('consulenza-home').appendChild(f); astaCorrente = null; f.hidden = false; }
+    else { if (f.parentNode !== fcCasa) fcCasa.insertBefore(f, fcDopo); apriModulo(false); }
     $('h-modulo').textContent = home ? 'Richiedi consulenza' : 'Richiedi consulenza su questa asta';
     $('btn-consulenza-home').hidden = home;
   }
+
+  // Nella pagina dell'asta il modulo si apre al clic (Daniele, 28/12/2026): chiuso si vede solo il riquadro «Consulenza
+  // gratuita» con il suo pulsante; aperto, il modulo prende il posto del riquadro.
+  function apriModulo(si){ $('consulenza').hidden = !si; $('sc-consulenza').hidden = !!si; }
 
   // ───────────── galleria delle foto (lightbox) ─────────────
   // Un'asta ha a.foto foto in dati/foto/{id}/{n}.webp. Si apre dal clic su una foto; frecce e tasti ← →, dito su telefono,
@@ -718,11 +741,12 @@
   });
   window.addEventListener('hashchange', lbChiudi);
 
-  // pulsante della scheda: porta al modulo senza cambiare l'indirizzo, così l'asta resta nel link (e al ricaricare)
+  // pulsante della scheda: apre il modulo senza cambiare l'indirizzo, così l'asta resta nel link (e al ricaricare)
   $('sc-vai-modulo').addEventListener('click', function(e){
     e.preventDefault();
+    apriModulo(true);
     var f = $('consulenza'), ridotto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    f.scrollIntoView({ behavior: ridotto ? 'auto' : 'smooth', block: 'start' });
+    f.scrollIntoView({ behavior: ridotto ? 'auto' : 'smooth', block: 'nearest' });
     $('c-nome').focus({ preventScroll: true });
   });
 
@@ -740,6 +764,7 @@
       var dove = $('consulenza');
       // dalla home si porta in vista il titolo della sezione (sotto la testata fissa, anche su telefono)
       if ($('vista-scheda').hidden) { mostra('home'); moduloIn('home'); dove = $('h-chiusura'); }
+      else apriModulo(true); // dentro la pagina di un'asta: il modulo si apre
       var vai = function(){
         dove.scrollIntoView(); $('c-nome').focus({ preventScroll: true });
         // il titolo resta sotto la testata fissa: si scende un po' meno (su telefono si vedeva solo il modulo)

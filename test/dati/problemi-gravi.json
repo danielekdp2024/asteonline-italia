@@ -25,5 +25,8 @@
   {"testo": "Difformità regolarizzabili con rimessa in pristino o sanatoria.", "attese": []},
   {"testo": "Tre balconi privi di titolo edilizio, non sanabili, da demolire.", "attese": ["non_sanabile", "demolizione"]},
   {"testo": "Parti abusive non sanabili da ridurre in pristino.", "attese": ["non_sanabile", "ripristino"]},
-  {"testo": "Appartamento in buono stato, conforme ai titoli edilizi.", "attese": []}
+  {"testo": "Appartamento in buono stato, conforme ai titoli edilizi.", "attese": []},
+  {"testo": "Pavimentazione e parapetto dell'area esclusiva difformi: se non sanabili con il rapporto drenante del condominio, la pavimentazione sul fronte va rimossa a carico dell'acquirente", "attese": []},
+  {"testo": "Le difformità interne sono regolarizzabili mediante permesso di costruire in sanatoria; qualora le opere esterne non risultino sanabili dovranno essere rimosse", "attese": []},
+  {"testo": "Nel caso in cui la veranda non risulti sanabile andrà rimossa. Il soppalco è stato realizzato senza titolo e non è sanabile", "attese": ["non_sanabile"]}
 ]

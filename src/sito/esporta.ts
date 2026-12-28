@@ -34,6 +34,7 @@ import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
+import { conAccentiNeiCampiLetti } from "../perizie/accenti.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
 import { fotoLocali, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
@@ -144,6 +145,8 @@ async function main() {
     "select fine from esecuzioni where stato = 'ok' and fine is not null order by fine desc limit 1",
   );
   const oggi = new Date();
+  // letture salvate senza accenti («difformita», «unita'»): si correggono qui, alla pubblicazione, senza toccare il database
+  for (const r of righe) conAccentiNeiCampiLetti(r);
 
   // Aste «online» caricate prima del 14/12: si contano sul server le foto che ci sono davvero, un po' a ogni giro
   // (prima le vendite più vicine). Chi non ha nemmeno la prima foto torna tra quelle da preparare.

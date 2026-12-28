@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { conAccenti, conAccentiOvunque, mancanoAccenti } from "../src/perizie/accenti.js";
+import { CAMPI_LETTI_PUBBLICATI, conAccenti, conAccentiNeiCampiLetti, conAccentiOvunque, mancanoAccenti } from "../src/perizie/accenti.js";
 import { leggiPerizia, SchedaPerizia, SchedaPeriziaEstesa } from "../src/perizie/estrazione.js";
 
 describe("accenti rimessi dove non ci sono dubbi", () => {
@@ -95,5 +95,42 @@ describe("nella lettura della perizia", () => {
   it("il file delle regole non contiene parole da correggere scritte per sbaglio con l'accento sbagliato", () => {
     const t = readFileSync("src/perizie/accenti.ts", "utf8");
     expect(t).not.toMatch(/perchè|poichè|nonchè|affinchè/);
+  });
+});
+
+describe("letture già salvate: accenti rimessi al momento della pubblicazione (Daniele, 28/12/2026)", () => {
+  const riga = () => ({
+    id_annuncio: "9000001", comune: "Meta", indirizzo: "Via della Liberta 3, localita Alberi", descrizione: "Unita immobiliare con difformita.",
+    descrizione_ai: "L'unita immobiliare e composta da tre vani. Sono presenti difformita catastali.", tipologia_ai: "appartamento",
+    pertinenze: ["cantina di proprieta", "posto auto"], stato_manutenzione: "necessita di lavori, umidita diffusa", riscaldamento: "autonomo, piu split",
+    piano: "terra", mq_tipo: null as string | null, mq: 80, abusi: true,
+  });
+
+  it("corregge solo i campi scritti dall'AI", () => {
+    const r = conAccentiNeiCampiLetti(riga());
+    expect(r.descrizione_ai).toBe("L'unità immobiliare è composta da tre vani. Sono presenti difformità catastali.");
+    expect(r.pertinenze).toEqual(["cantina di proprietà", "posto auto"]);
+    expect(r.stato_manutenzione).toBe("necessita di lavori, umidità diffusa"); // «necessita» qui è il verbo
+    expect(r.riscaldamento).toBe("autonomo, più split");
+    expect(r).toMatchObject({ tipologia_ai: "appartamento", piano: "terra", mq_tipo: null, mq: 80, abusi: true });
+  });
+
+  it("i dati dell'annuncio ufficiale restano come sono", () => {
+    const r = conAccentiNeiCampiLetti(riga());
+    expect(r).toMatchObject({ comune: "Meta", indirizzo: "Via della Liberta 3, localita Alberi", descrizione: "Unita immobiliare con difformita." });
+    for (const campo of ["comune", "indirizzo", "descrizione", "provincia", "tribunale"]) expect(CAMPI_LETTI_PUBBLICATI).not.toContain(campo);
+  });
+
+  it("una riga già corretta non cambia e la funzione si può ripetere", () => {
+    const una = conAccentiNeiCampiLetti(riga());
+    expect(conAccentiNeiCampiLetti({ ...una, pertinenze: [...una.pertinenze] })).toEqual(una);
+  });
+
+  it("l'esportazione del sito la applica a ogni riga prima di costruire i file pubblici, senza scrivere sul database", () => {
+    const esporta = readFileSync("src/sito/esporta.ts", "utf8");
+    const chiamata = esporta.indexOf("for (const r of righe) conAccentiNeiCampiLetti(r);");
+    expect(chiamata).toBeGreaterThan(0);
+    expect(chiamata).toBeLessThan(esporta.indexOf("for (const r of righe) {"));
+    expect(readFileSync("src/perizie/accenti.ts", "utf8")).not.toMatch(/\b(update|insert)\b[^\n]*caratteristiche/i);
   });
 });

@@ -117,6 +117,21 @@ export function conAccentiOvunque<T>(dati: T): T {
   return dati;
 }
 
+/** Campi scritti dall'AI leggendo la perizia che finiscono sul sito (nomi delle colonne nell'esportazione). */
+export const CAMPI_LETTI_PUBBLICATI = ["tipologia_ai", "mq_tipo", "piano", "pertinenze", "stato_manutenzione", "riscaldamento", "descrizione_ai"] as const;
+
+/**
+ * Letture già salvate senza accenti (977 su 10.012 al 28/12/2026): si correggono al momento della pubblicazione, senza
+ * scrivere sul database e senza rileggere nulla (Daniele, 28/12/2026). Solo i campi scritti dall'AI: i dati dell'annuncio
+ * ufficiale (comune, indirizzo, descrizione del PVP) restano come sono («Comune di Meta» non diventa «Metà»).
+ * Corregge la riga che riceve e la restituisce.
+ */
+export function conAccentiNeiCampiLetti<T extends object>(riga: T): T {
+  const r = riga as Record<string, unknown>;
+  for (const campo of CAMPI_LETTI_PUBBLICATI) if (r[campo] != null) r[campo] = conAccentiOvunque(r[campo]);
+  return riga;
+}
+
 /** true se `conAccenti` cambierebbe qualcosa (per i conteggi, senza cambiare nulla). */
 export function mancanoAccenti(testo: string): boolean {
   return conAccenti(testo) !== testo;

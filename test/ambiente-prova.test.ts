@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AmbienteSbagliato, controllaDatabase, CREA_AMBIENTE, statoDatabase, type Query } from "../src/ambiente-db.js";
-import { conNoindex, erroriProva, htaccessProva, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, ROBOTS_PROVA, type Leggi, type Valori } from "../src/sito/prova.js";
+import {
+  conNoindex, eLaNostraPagina, erroriProva, htaccessProva, PAUSA_PASSWORD_MS, preparaCartella, PROTEZIONE, ProvaBloccata, pubblicaProva, ROBOTS_PROVA,
+  TENTATIVI_PASSWORD, titoloPagina, verificaChiusura, type Leggi, type Valori,
+} from "../src/sito/prova.js";
 import type { Ftp } from "../src/sito/pubblica.js";
 import { SUPABASE_FINTO, comeUtente } from "./supabase-finto.js";
 
@@ -209,6 +212,27 @@ describe("pagine e protezione del sito di prova", () => {
     expect(h).toMatch(/<FilesMatch "\^\\\.ht">\n  Require all denied/);
     expect(h).toContain("Cache-Control");
   });
+  it(".htaccess: la pagina principale è index.html, non la pagina lasciata dal fornitore (index.php)", () => {
+    const h = htaccessProva("/web/htdocs/www.sito-di-prova.it/home/.htpasswd", "# cache");
+    expect(h).toMatch(/^DirectoryIndex index\.html$/m);
+    expect(h.match(/^DirectoryIndex/gm)).toHaveLength(1);
+    expect(h).not.toMatch(/DirectoryIndex.*php/);
+    expect(h.indexOf("DirectoryIndex")).toBeLessThan(h.indexOf("AuthType Basic"));
+    // la riga entra nel file che il workflow carica davvero
+    const d = mkdtempSync(join(tmpdir(), "prova-indice-"));
+    preparaCartella("sito", d, { utente: "prova", impronta: "$apr1$sale$impronta", percorsoHtpasswd: VALORI.HTPASSWD_PERCORSO! });
+    expect(readFileSync(join(d, ".htaccess"), "utf8")).toMatch(/^DirectoryIndex index\.html$/m);
+    expect(existsSync(join(d, "index.html"))).toBe(true);
+  });
+  it("riconosce la nostra pagina dal titolo", () => {
+    const nostra = readFileSync("sito/index.html", "utf8");
+    expect(titoloPagina(nostra)).toBeTruthy();
+    expect(eLaNostraPagina(conNoindex(nostra), nostra)).toBe(true);
+    expect(eLaNostraPagina("<html><head><title>Sito in costruzione</title></head></html>", nostra)).toBe(false);
+    expect(eLaNostraPagina("", nostra)).toBe(false);
+    expect(eLaNostraPagina(undefined, nostra)).toBe(false);
+    expect(eLaNostraPagina("<p>senza titolo</p>", "<p>senza titolo</p>")).toBe(false); // senza titolo non si riconosce nulla
+  });
   it("la cartella preparata da sito/: tutte le pagine con noindex, protezione in testa, niente esempi né dati", () => {
     const d = mkdtempSync(join(tmpdir(), "prova-"));
     const file = preparaCartella("sito", d, { utente: "prova", impronta: "$apr1$sale$impronta", percorsoHtpasswd: VALORI.HTPASSWD_PERCORSO! });
@@ -241,14 +265,26 @@ describe("pubblicazione del sito di prova: prima la protezione, poi le pagine", 
     return { ftp, caricati };
   }
   /** Sito finto: chiede la password solo dopo che .htaccess e .htpasswd sono stati caricati. */
-  const sito = (caricati: string[], o: { senzaProtezione?: number; robots?: string | null } = {}): Leggi => async (url, accesso) => {
-    const protetto = caricati.includes("/www.sito-di-prova.it/.htaccess") && caricati.includes("/www.sito-di-prova.it/.htpasswd");
-    if (o.senzaProtezione) return { stato: o.senzaProtezione, robots: null };
-    if (!protetto) return { stato: 200, robots: null };
-    if (url.endsWith("/.htpasswd")) return { stato: 403, robots: null };
-    return accesso ? { stato: 200, robots: o.robots === undefined ? "noindex, nofollow, noarchive" : o.robots } : { stato: 401, robots: null };
+  const NOSTRA = readFileSync(join(cartella, "index.html"), "utf8");
+  const DEL_FORNITORE = "<html><head><title>Sito in costruzione</title></head><body>pagina del fornitore</body></html>";
+  /**
+   * Sito finto: chiede la password solo dopo che .htaccess e .htpasswd sono stati caricati.
+   * inMemoria: per le prime N letture senza password risponde ancora 200 con la pagina vecchia (cache del fornitore).
+   * paginaConPassword: che cosa si apre con la password (di norma la nostra pagina).
+   */
+  const sito = (caricati: string[], o: { senzaProtezione?: number; robots?: string | null; inMemoria?: number; paginaConPassword?: string } = {}): Leggi => {
+    let vecchie = o.inMemoria ?? 0;
+    return async (url, accesso) => {
+      const protetto = caricati.includes("/www.sito-di-prova.it/.htaccess") && caricati.includes("/www.sito-di-prova.it/.htpasswd");
+      if (o.senzaProtezione) return { stato: o.senzaProtezione, robots: null };
+      if (!protetto) return { stato: 200, robots: null };
+      if (url.endsWith("/.htpasswd")) return { stato: 403, robots: null };
+      if (!accesso && vecchie > 0) { vecchie--; return { stato: 200, robots: null, corpo: DEL_FORNITORE }; }
+      return accesso ? { stato: 200, robots: o.robots === undefined ? "noindex, nofollow, noarchive" : o.robots, corpo: o.paginaConPassword ?? NOSTRA } : { stato: 401, robots: null };
+    };
   };
-  const pubblica = (valori: Valori, f: ReturnType<typeof ftpFinto>, leggi: Leggi) => pubblicaProva({ valori, cartella, file, ftp: f.ftp, leggi, log: () => {} });
+  const pubblica = (valori: Valori, f: ReturnType<typeof ftpFinto>, leggi: Leggi, attese: number[] = []) =>
+    pubblicaProva({ valori, cartella, file, ftp: f.ftp, leggi, log: () => {}, aspetta: async (ms) => { attese.push(ms); } });
 
   it("tutto a posto: protezione per prima, poi tutte le pagine, nella cartella del sito di prova", async () => {
     const f = ftpFinto();
@@ -279,6 +315,79 @@ describe("pubblicazione del sito di prova: prima la protezione, poi le pagine", 
     const f = ftpFinto();
     await expect(pubblica(VALORI, f, sito(f.caricati, { robots: null }))).rejects.toThrow(/X-Robots-Tag/);
   });
+  it("pagina vecchia in memoria dal fornitore: riprova a distanza, e quando arriva il 401 pubblica", async () => {
+    const f = ftpFinto(), attese: number[] = [];
+    expect(await pubblica(VALORI, f, sito(f.caricati, { inMemoria: 3 }), attese)).toBe(file.length - PROTEZIONE.length);
+    expect(attese).toEqual([PAUSA_PASSWORD_MS, PAUSA_PASSWORD_MS, PAUSA_PASSWORD_MS]);
+    expect(f.caricati).toContain("/www.sito-di-prova.it/index.html");
+  });
+  it("il 200 non passa mai: dopo tutti i tentativi si ferma, e le pagine NON vengono caricate", async () => {
+    const f = ftpFinto(), attese: number[] = [];
+    await expect(pubblica(VALORI, f, sito(f.caricati, { inMemoria: 99 }), attese)).rejects.toThrow(/risponde 200 invece di 401[\s\S]*HiSpeed Cache/);
+    expect(attese).toHaveLength(TENTATIVI_PASSWORD - 1);
+    expect(f.caricati).toEqual(PROTEZIONE.map((p) => `/www.sito-di-prova.it/${p}`));
+    // un errore del server (500, 404) non è una pagina in memoria: si ferma subito, senza aspettare
+    const g = ftpFinto(), nessuna: number[] = [];
+    await expect(pubblica(VALORI, g, sito(g.caricati, { senzaProtezione: 500 }), nessuna)).rejects.toThrow(/risponde 500/);
+    expect(nessuna).toEqual([]);
+  });
+  it("con la password si apre la pagina del fornitore invece della nostra: il lavoro fallisce e lo dice", async () => {
+    const f = ftpFinto();
+    await expect(pubblica(VALORI, f, sito(f.caricati, { paginaConPassword: DEL_FORNITORE }))).rejects.toThrow(/apre un'altra pagina \(«Sito in costruzione»\) invece della nostra/);
+    const g = ftpFinto();
+    await expect(pubblica(VALORI, g, sito(g.caricati, { paginaConPassword: "" }))).rejects.toThrow(/invece della nostra/);
+  });
+});
+
+describe("verifica finale: con la password si apre, senza password resta chiuso anche subito dopo", () => {
+  const INDIRIZZI = [
+    { percorso: "", nome: "pagina principale", nostro: (c: string) => c.includes("nostra") },
+    { percorso: "dati/indice.json", nome: "indice delle aste", nostro: (c: string) => c.includes("aste") },
+    { percorso: "assets/share.jpg", nome: "immagine" },
+  ];
+  const CORPI: Record<string, string> = { "": "la nostra pagina", "dati/indice.json": '{"aste":[1]}', "assets/share.jpg": "…" };
+  const percorso = (url: string) => url.replace("https://www.sito-di-prova.it/", "");
+  const verifica = (leggi: Leggi) => verificaChiusura({ valori: VALORI, indirizzi: INDIRIZZI, leggi, aspetta: async () => {} });
+
+  it("sito chiuso bene: tutte le righe a posto, e ogni indirizzo è chiesto prima con e poi senza password", async () => {
+    const ordine: string[] = [];
+    const righe = await verifica(async (url, accesso) => {
+      ordine.push(`${accesso ? "con" : "senza"} /${percorso(url)}`);
+      return accesso ? { stato: 200, robots: null, corpo: CORPI[percorso(url)] } : { stato: 401, robots: null };
+    });
+    expect(righe).toHaveLength(3);
+    expect(righe.every((r) => r.startsWith("✓") && r.endsWith("con la password 200, senza password 401"))).toBe(true);
+    expect(ordine.slice(0, 4)).toEqual(["con /", "senza /", "senza /", "senza /"]);
+    expect(JSON.stringify(righe)).not.toContain(VALORI.PROVA_PASSWORD);
+  });
+  it("il fornitore tiene in memoria ciò che ha dato a chi aveva la password: stop, con l'indirizzo aperto", async () => {
+    const aperti = new Set<string>();
+    const colabrodo: Leggi = async (url, accesso) => {
+      if (accesso) { aperti.add(url); return { stato: 200, robots: null, corpo: CORPI[percorso(url)] }; }
+      return aperti.has(url) && url.endsWith("indice.json") ? { stato: 200, robots: null, corpo: CORPI["dati/indice.json"] } : { stato: 401, robots: null };
+    };
+    await expect(verifica(colabrodo)).rejects.toThrow(/indice delle aste \(\/dati\/indice\.json\): SENZA password risponde 200 invece di 401/);
+    await expect(verifica(colabrodo)).rejects.toThrow(ProvaBloccata);
+  });
+  it("aperto solo alla seconda lettura senza password: lo vede lo stesso", async () => {
+    let letture = 0;
+    await expect(verifica(async (url, accesso) => {
+      if (accesso) return { stato: 200, robots: null, corpo: CORPI[percorso(url)] };
+      return ++letture === 2 ? { stato: 200, robots: null } : { stato: 401, robots: null };
+    })).rejects.toThrow(/pagina principale \(\/\): SENZA password risponde 200/);
+  });
+  it("con la password non si apre, o si apre un'altra cosa: stop", async () => {
+    await expect(verifica(async (_u, accesso) => (accesso ? { stato: 404, robots: null } : { stato: 401, robots: null }))).rejects.toThrow(/con la password risponde 404 invece di 200/);
+    await expect(verifica(async (_u, accesso) => (accesso ? { stato: 200, robots: null, corpo: "Sito in costruzione" } : { stato: 401, robots: null })))
+      .rejects.toThrow(/pagina principale \(\/\): con la password si apre, ma non è il contenuto atteso/);
+  });
+  it("il comando gira solo nell'ambiente «prova», ed è l'ultimo passo del workflow", () => {
+    const r = spawnSync("npx", ["tsx", "scripts/verifica-prova.ts"], { env: { ...process.env, AMBIENTE: "produzione", SITO_URL: "", PROVA_UTENTE: "", PROVA_PASSWORD: "" }, encoding: "utf8" });
+    expect([r.status, /Gira solo nell'ambiente «prova»/.test(r.stderr)]).toEqual([1, true]);
+    const y = readFileSync(".github/workflows/prova.yml", "utf8");
+    expect(y.indexOf("npm run prova:verifica")).toBeGreaterThan(y.indexOf("npm run sito:esporta"));
+    expect(y.trimEnd().endsWith("run: npm run prova:verifica")).toBe(true);
+  }, 60000);
 });
 
 describe("scripts/controllo-ambiente.sh per l'ambiente «prova»", () => {

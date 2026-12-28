@@ -8,7 +8,9 @@
  *     passa in silenzio quello con lo stesso nome a livello di repository: per questo si controlla anche la destinazione
  *     (lo spazio FTP non deve contenere la cartella del sito vero);
  *   · il sito di prova è chiuso da una password (.htaccess) e fuori dai motori di ricerca (intestazione e meta noindex);
- *   · la protezione si carica PER PRIMA e si verifica (il sito deve rispondere 401) prima di caricare le pagine.
+ *   · la protezione si carica PER PRIMA e si verifica (il sito deve rispondere 401) prima di caricare le pagine;
+ *   · alla fine, con la password deve aprirsi la NOSTRA pagina (non una pagina del fornitore) e senza password tutto
+ *     deve restare chiuso, anche dopo che una pagina è stata aperta con la password (verificaChiusura).
  */
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -50,10 +52,17 @@ export function conNoindex(html: string): string {
   return html.replace(/<head[^>]*>/i, (h) => h + meta);
 }
 
-/** Il file .htaccess del sito di prova: password su tutto, noindex su tutto, poi le regole di cache del sito vero. */
+/**
+ * Il file .htaccess del sito di prova: la nostra pagina principale, password su tutto, noindex su tutto, poi le regole
+ * di cache del sito vero.
+ * DirectoryIndex (28/12/2026): nella cartella dell'hosting restano i file del fornitore (index.php «Sito in
+ * costruzione», che non si cancellano): senza questa riga il server potrebbe aprire quello al posto di index.html.
+ */
 export function htaccessProva(percorsoHtpasswd: string, cache: string): string {
   return [
     "# Sito di PROVA. File scritto dal workflow «Sito di prova» a ogni pubblicazione: non modificarlo a mano.",
+    "# 0) La pagina principale è la nostra, non quella lasciata dal fornitore dell'hosting.",
+    "DirectoryIndex index.html",
     "# 1) Password su tutto il sito.",
     "AuthType Basic",
     'AuthName "Sito di prova"',
@@ -109,20 +118,51 @@ export function preparaCartella(sito: string, uscita: string, o: { utente: strin
   return [...PROTEZIONE, "robots.txt", ...senzaMappe];
 }
 
-export interface Risposta { stato: number; robots: string | null }
+export interface Risposta {
+  stato: number;
+  robots: string | null;
+  /** il testo della risposta (serve a riconoscere la nostra pagina); assente se non letto */
+  corpo?: string;
+}
 /** Legge un indirizzo del sito, con o senza la password. */
 export type Leggi = (url: string, accesso?: { utente: string; password: string }) => Promise<Risposta>;
 
 export class ProvaBloccata extends Error {}
 
 /**
+ * Quante volte si chiede al sito «chiedi la password?» prima di fermarsi, e quanto si aspetta tra una e l'altra.
+ * 28/12/2026: caricata la protezione, per alcuni minuti l'indirizzo principale ha continuato a rispondere 200 con la
+ * pagina di cortesia tenuta in memoria dal fornitore (cache di Aruba). In tutto si aspetta al massimo due minuti e mezzo.
+ */
+export const TENTATIVI_PASSWORD = 6;
+export const PAUSA_PASSWORD_MS = 30_000;
+const pausa = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Il titolo di una pagina, come segno per riconoscerla. Una pagina senza titolo non si può riconoscere. */
+export function titoloPagina(html: string): string | null {
+  const t = /<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1]?.replace(/\s+/g, " ").trim();
+  return t || null;
+}
+
+/** true se `corpo` è la pagina `nostra`: stesso titolo. */
+export function eLaNostraPagina(corpo: string | undefined, nostra: string): boolean {
+  const atteso = titoloPagina(nostra);
+  return !!atteso && titoloPagina(corpo ?? "") === atteso;
+}
+
+/**
  * Carica sul sito di prova la cartella preparata. Ordine: controllo dei valori, controllo che lo spazio FTP non sia
  * quello di produzione, protezione, verifica che il sito chieda la password, pagine, verifica finale.
  * Se una verifica fallisce si ferma lì: le pagine non vengono caricate su un sito aperto.
  */
-export async function pubblicaProva(o: { valori: Valori; cartella: string; file: string[]; ftp: Ftp; leggi: Leggi; log?: (riga: string) => void }): Promise<number> {
+export async function pubblicaProva(o: {
+  valori: Valori; cartella: string; file: string[]; ftp: Ftp; leggi: Leggi; log?: (riga: string) => void;
+  /** attesa tra un tentativo e l'altro (sostituibile nei test) */
+  aspetta?: (ms: number) => Promise<void>;
+}): Promise<number> {
   const { valori: v, ftp, leggi } = o;
   const log = o.log ?? console.log;
+  const aspetta = o.aspetta ?? pausa;
   const errori = erroriProva(v);
   if (errori.length) throw new ProvaBloccata("⛔ Sito di prova: non pubblico nulla.\n" + errori.map((x) => `   - ${x}`).join("\n") + "\n   Dove si impostano: GitHub → Settings → Environments → prova.");
   const radice = (await ftp.list("/")).map((x) => x.name);
@@ -138,11 +178,17 @@ export async function pubblicaProva(o: { valori: Valori; cartella: string; file:
   for (const f of PROTEZIONE) await carica(f);
   log(`🔒 Protezione caricata in ${base} (${PROTEZIONE.join(", ")}).`);
 
-  const chiuso = await leggi(sito + "/");
+  let chiuso = await leggi(sito + "/");
+  // 200 subito dopo aver caricato la protezione può essere una pagina vecchia tenuta in memoria dal fornitore: si riprova
+  for (let t = 1; chiuso.stato === 200 && t < TENTATIVI_PASSWORD; t++) {
+    log(`⏳ ${sito}/ risponde ancora 200 invece di 401: riprovo tra ${PAUSA_PASSWORD_MS / 1000} s (tentativo ${t} di ${TENTATIVI_PASSWORD}).`);
+    await aspetta(PAUSA_PASSWORD_MS);
+    chiuso = await leggi(sito + "/");
+  }
   if (chiuso.stato !== 401)
     throw new ProvaBloccata(`⛔ Sito di prova: ${sito}/ risponde ${chiuso.stato} invece di 401 (richiesta di password). Le pagine NON sono state caricate.` +
       (chiuso.stato >= 500 ? " Un errore 500 qui di solito vuol dire che HTPASSWD_PERCORSO non è il percorso giusto del file sul server." : "") +
-      (chiuso.stato === 200 ? " Il server non sta leggendo il file .htaccess, oppure FTP_CARTELLA non è la cartella di questo sito." : ""));
+      (chiuso.stato === 200 ? ` Provato ${TENTATIVI_PASSWORD} volte. Il server non sta leggendo il file .htaccess, oppure FTP_CARTELLA non è la cartella di questo sito, oppure il fornitore tiene in memoria una pagina vecchia (su Aruba: HiSpeed Cache).` : ""));
   const htpasswd = await leggi(sito + "/.htpasswd", { utente: v.PROVA_UTENTE!, password: v.PROVA_PASSWORD! });
   if (htpasswd.stato === 200) throw new ProvaBloccata(`⛔ Sito di prova: il file .htpasswd si scarica da ${sito}/.htpasswd. Le pagine NON sono state caricate.`);
 
@@ -153,8 +199,45 @@ export async function pubblicaProva(o: { valori: Valori; cartella: string; file:
   const aperto = await leggi(sito + "/", { utente: v.PROVA_UTENTE!, password: v.PROVA_PASSWORD! });
   if (aperto.stato !== 200) throw new ProvaBloccata(`⛔ Sito di prova: con utente e password ${sito}/ risponde ${aperto.stato} invece di 200. Controlla PROVA_UTENTE e PROVA_PASSWORD.`);
   if (!/noindex/i.test(aperto.robots ?? "")) throw new ProvaBloccata(`⛔ Sito di prova: ${sito}/ non manda l'intestazione X-Robots-Tag con noindex (il server non applica mod_headers). Le pagine hanno comunque il meta noindex e la password.`);
+  // con la password deve aprirsi la NOSTRA pagina: 200 da solo non basta (index.php del fornitore risponde 200 anche lui)
+  if (pagine.includes("index.html") && !eLaNostraPagina(aperto.corpo, readFileSync(join(o.cartella, "index.html"), "utf8")))
+    throw new ProvaBloccata(`⛔ Sito di prova: con utente e password ${sito}/ apre un'altra pagina («${titoloPagina(aperto.corpo ?? "") ?? "senza titolo"}») invece della nostra. Di solito è la pagina lasciata dal fornitore (index.php) oppure una pagina vecchia tenuta in memoria.`);
   const interna = pagine.find((f) => /\.html$/.test(f) && f !== "index.html");
   if (interna && (await leggi(`${sito}/${interna}`)).stato !== 401) throw new ProvaBloccata(`⛔ Sito di prova: ${sito}/${interna} si apre senza password.`);
-  log(`✓ Sito di prova pubblicato: ${sito} chiede la password e risponde noindex.`);
+  log(`✓ Sito di prova pubblicato: ${sito} chiede la password, apre la nostra pagina e risponde noindex.`);
   return pagine.length;
+}
+
+/** Un indirizzo da verificare alla fine: che cosa è e, se serve, come riconoscere che è roba nostra. */
+export interface DaVerificare { percorso: string; nome: string; nostro?: (corpo: string) => boolean }
+
+/**
+ * Verifica finale (Daniele, 28/12/2026): per ogni indirizzo, con la password si apre (ed è roba nostra), e SUBITO DOPO
+ * senza password resta chiuso. L'ordine conta: se il fornitore tenesse in memoria la risposta data a chi ha la password,
+ * la seconda lettura la mostrerebbe a tutti. Ogni indirizzo si chiede senza password più volte.
+ * Restituisce le righe dell'esito; se qualcosa è aperto lancia ProvaBloccata con l'elenco.
+ */
+export async function verificaChiusura(o: {
+  valori: Valori; indirizzi: DaVerificare[]; leggi: Leggi; aspetta?: (ms: number) => Promise<void>; ripetizioni?: number; pausaMs?: number;
+}): Promise<string[]> {
+  const { valori: v, leggi } = o;
+  const aspetta = o.aspetta ?? pausa;
+  const accesso = { utente: v.PROVA_UTENTE!, password: v.PROVA_PASSWORD! };
+  const righe: string[] = [], problemi: string[] = [];
+  for (const i of o.indirizzi) {
+    const url = `${v.SITO_URL}/${i.percorso}`;
+    const con = await leggi(url, accesso);
+    if (con.stato !== 200) problemi.push(`${i.nome} (/${i.percorso}): con la password risponde ${con.stato} invece di 200`);
+    else if (i.nostro && !i.nostro(con.corpo ?? "")) problemi.push(`${i.nome} (/${i.percorso}): con la password si apre, ma non è il contenuto atteso`);
+    let aperto: number | null = null;
+    for (let t = 0; t < (o.ripetizioni ?? 3) && aperto === null; t++) {
+      if (t) await aspetta(o.pausaMs ?? 5_000);
+      const senza = await leggi(url);
+      if (senza.stato !== 401) aperto = senza.stato;
+    }
+    if (aperto !== null) problemi.push(`${i.nome} (/${i.percorso}): SENZA password risponde ${aperto} invece di 401, dopo essere stato aperto con la password`);
+    righe.push(`${aperto === null && con.stato === 200 ? "✓" : "⛔"} ${i.nome}: con la password ${con.stato}, senza password ${aperto ?? 401}`);
+  }
+  if (problemi.length) throw new ProvaBloccata("⛔ Sito di prova: la verifica finale non è passata.\n" + problemi.map((x) => `   - ${x}`).join("\n"));
+  return righe;
 }

@@ -93,3 +93,14 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
         run: npm run sito:esporta -- --pubblica --solo-dati --senza-foto
+
+      # Verifica finale (28/12/2026): con la password si aprono la nostra pagina, una pagina interna, un'immagine,
+      # l'indice e una scheda; subito dopo, senza password, restano chiusi. Poi il contenuto: aste del Lazio e schede
+      # complete. Non scrive nulla.
+      - name: Verifica finale del sito di prova
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          SITO_URL: ${{ vars.SITO_URL }}
+          PROVA_UTENTE: ${{ vars.PROVA_UTENTE }}
+          PROVA_PASSWORD: ${{ secrets.PROVA_PASSWORD }}
+        run: npm run prova:verifica

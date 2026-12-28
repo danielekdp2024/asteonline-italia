@@ -211,7 +211,7 @@ describe("termine sbagliato alla fonte: non si mostra, la scheda rimanda al PVP"
     expect(f.termineDaVerificare('1"><script>')).toContain('href="https://pvp.giustizia.it"');
   });
   it("nella scheda compare al posto del termine, solo se il termine non c'è e la scheda è segnata", () => {
-    expect(app).toContain("a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,");
+    expect(app).toContain("else if (a.termVer) v.push({ k: 'verifica', e: 'Termine offerte', v: termineDaVerificare(a.id), n: '', html: true });");
     // l'asta con il termine da verificare resta aperta fino alla vendita
     expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2026-12-26T10:00")).toBe(false);
     expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2027-01-14T10:00")).toBe(true);

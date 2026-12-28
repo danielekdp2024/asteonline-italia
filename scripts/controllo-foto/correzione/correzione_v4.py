@@ -1,0 +1,960 @@
+"""Correzione automatica delle foto, versione 4 (regole di Daniele del 28/12/2026, sera, con la nuova regola sulle persone).
+
+Percorso di ogni foto:
+  arrivo («da controllare») → controllo Haiku (controllo_v3.mts) → correzione → ricontrollo Haiku + ricerca dei modelli
+  dei marchi → «approvata», oppure secondo tentativo più largo → ricontrollo → stessa foto pulita dagli allegati PVP
+  (perizia) → «da guardare». Le immagini Google, le mappe, le planimetrie e le foto vuote non vanno in galleria.
+Le foto uguali (stessa impronta) si correggono una volta e il risultato si riusa.
+
+Correzioni:
+  - pagina con più foto o testo: si ritagliano le foto; ogni ritaglio rifà il percorso da capo;
+  - marchi: modelli dell'archivio trovati per somiglianza a scale diverse, maschera dei soli tratti (marchi.py);
+    marchi senza modello (scritte sovrimpresse «altro»): tratti trovati nel riquadro indicato da Haiku;
+  - persone (regola del 28/12 sera): si copre SOLO il viso riconoscibile di una persona vera (sfocatura), il corpo
+    resta; viso già coperto, persona di spalle o viso non visibile: la foto non si tocca. Ogni viso indicato da Haiku
+    si verifica prima su un ritaglio ingrandito (zoom_v4.mts): si copre solo se il secondo controllo lo conferma, mai
+    per un dubbio. Niente LaMa sulle persone. TV, quadri e poster: non si toccano; foto di famiglia: si coprono i visi;
+  - ricontrollo dei marchi: la zona dove c'era la scritta si ritaglia PRIMA e DOPO, ingrandita, e Haiku dice se resta
+    una traccia (zoom_v4.mts); se resta, la foto non è approvata;
+  - targhe: ingrandimento del veicolo indicato da Haiku, ricerca della targa (rilevatore YuNet e OCR); se non si
+    localizza, si sfoca la fascia del paraurti;
+  - nomi: OCR del Mac per trovare la scritta indicata da Haiku, sfocatura; se non la trova, sfocatura del riquadro.
+
+Uso (le fasi Haiku girano in mezzo, vedi prova_v3.sh):
+  correzione_v4.py prepara  <cartella>        lista.json + controllo_prima.jsonl → passo0.jsonl, ritagli/, lista_ritagli.json
+  correzione_v4.py raddrizza <cartella>       ritagli girati secondo verso_ritagli.jsonl (verso_v3.mts) → raddrizzati.json
+  correzione_v4.py correggi <cartella> <n> [id,id]   tentativo n (1, 2 o 3) → dopo<n>/, passo<n>.jsonl, lista_dopo<n>.json
+  correzione_v4.py esiti    <cartella>        → esiti.jsonl (approvate, da guardare, escluse) e perizia.json
+  correzione_v4.py zoom     <cartella> <fase>  ritagli ingranditi da verificare → lista_zoom_<fase>.json
+  correzione_v4.py applica  <cartella> <fase>  risultati di zoom_<fase>.jsonl dentro il controllo della fase
+    fase: prima (controllo_prima + controllo_ritagli), 1, 2 (ricontrollo1/2 con i marchi PRIMA/DOPO), perizia
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import sys
+import time
+
+import cv2 as cv
+import numpy as np
+from PIL import Image
+
+QUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, QUI)
+import correzione as C  # noqa: E402  (Apple Vision, LaMa a 512, sfocature, OCR)
+import marchi as MA  # noqa: E402
+
+BASE = os.path.expanduser("~/Library/Application Support/AsteControlloFoto")
+LPD = f"{BASE}/modelli/yunet_lpd"
+_lpd = None
+
+
+def nome_f(i):
+    return i.replace("/", "_").replace("#", "_r")
+
+
+def leggi_jsonl(p):
+    return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+
+
+def box_px(b, H, W, k=1.0):
+    """Riquadro di Haiku (millesimi) in pixel, allargato di k attorno al centro."""
+    x0, y0, x1, y1 = [max(0.0, min(1000.0, float(v))) for v in (list(b) + [0, 0, 0, 0])[:4]]
+    if x1 < x0:
+        x0, x1 = x1, x0
+    if y1 < y0:
+        y0, y1 = y1, y0
+    cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * k, (y1 - y0) * k
+    X0, X1 = int(max(0, (cx - w / 2) / 1000 * W)), int(min(W, (cx + w / 2) / 1000 * W))
+    Y0, Y1 = int(max(0, (cy - h / 2) / 1000 * H)), int(min(H, (cy + h / 2) / 1000 * H))
+    return X0, Y0, max(X0 + 2, X1), max(Y0 + 2, Y1)
+
+
+def rett(shape, b):
+    m = np.zeros(shape, bool)
+    x0, y0, x1, y1 = b
+    m[y0:y1, x0:x1] = True
+    return m
+
+
+# ---------------------------------------------------------------- impronta (foto uguali)
+def impronta(a):
+    g = cv.resize(cv.cvtColor(a, cv.COLOR_RGB2GRAY), (17, 16), interpolation=cv.INTER_AREA).astype(np.int16)
+    d = (g[:, 1:] > g[:, :-1]).flatten()
+    return "".join("1" if v else "0" for v in d)
+
+
+def distanza(h1, h2):
+    return sum(c1 != c2 for c1, c2 in zip(h1, h2))
+
+
+# ---------------------------------------------------------------- pagine con più foto
+def _rettangolo_massimo(m):
+    """Il rettangolo pieno più grande dentro la maschera m (metodo dell'istogramma). (area, x0, y0, x1, y1)"""
+    h, w = m.shape
+    alt = np.zeros(w, int)
+    best = (0, 0, 0, 0, 0)
+    for y in range(h):
+        alt = np.where(m[y], alt + 1, 0)
+        pila = []
+        for x in range(w + 1):
+            cur = alt[x] if x < w else 0
+            inizio = x
+            while pila and pila[-1][1] >= cur:
+                i0, hh = pila.pop()
+                area = hh * (x - i0)
+                if area > best[0]:
+                    best = (area, i0, y - hh + 1, x, y + 1)
+                inizio = i0
+            pila.append((inizio, cur))
+    return best
+
+
+def _riempi(m):
+    p = np.pad(m.astype(np.uint8), 1)
+    f = p.copy()
+    cv.floodFill(f, np.zeros((p.shape[0] + 2, p.shape[1] + 2), np.uint8), (0, 0), 2)
+    return ((p > 0) | (f == 0))[1:-1, 1:-1]
+
+
+def ritaglia_pagina(a):
+    """Le foto dentro una pagina: zone non bianche, grandi e rettangolari (i buchi bianchi dentro una foto si
+    riempiono). Una zona che non è un rettangolo (foto sovrapposte o attaccate) si divide prendendo uno alla volta
+    i rettangoli pieni più grandi. [(x0,y0,x1,y1)]"""
+    H, W = a.shape[:2]
+    g = cv.cvtColor(a, cv.COLOR_RGB2GRAY)
+    s = a.max(2).astype(int) - a.min(2).astype(int)
+    pieno = ((g < 232) | (s > 35)).astype(np.uint8)
+    pieno = cv.morphologyEx(pieno, cv.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    pieno = cv.morphologyEx(pieno, cv.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, lab, st, _ = cv.connectedComponentsWithStats(pieno, 8)
+    out = []
+    k = 4
+    for i in range(1, n):
+        x, y, w, h, area = st[i]
+        if w * h < 0.035 * W * H or w < 0.15 * W or h < 0.08 * H:
+            continue
+        cm = _riempi(lab[y:y + h, x:x + w] == i)
+        if cm.mean() >= 0.88:
+            rett_ = [(x, y, x + w, y + h)]
+        else:
+            piccola = cv.resize(cm.astype(np.uint8), (max(1, w // k), max(1, h // k)), interpolation=cv.INTER_AREA) > 0
+            rett_ = []
+            for _ in range(6):
+                ar, x0, y0, x1, y1 = _rettangolo_massimo(piccola)
+                if ar * k * k < 0.035 * W * H or (x1 - x0) * k < 0.15 * W or (y1 - y0) * k < 0.08 * H:
+                    break
+                piccola[y0:y1, x0:x1] = False
+                rett_.append((x + x0 * k, y + y0 * k, x + x1 * k, y + y1 * k))
+        for x0, y0, x1, y1 in rett_:
+            rit = a[y0:y1, x0:x1]
+            if ((rit > 235).all(2)).mean() > 0.45:      # testo fitto, non una foto
+                continue
+            out.append((int(x0), int(y0), int(x1), int(y1)))
+    out.sort(key=lambda b: (b[1] // max(1, H // 20), b[0]))
+    return out
+
+
+# ---------------------------------------------------------------- tratti di scritte senza modello
+def tratti_scritta(a, b):
+    """Scritta sovrimpressa nel riquadro b: pixel lontani dallo sfondo locale (mediana) per luce E colore (spazio Lab).
+    Versione 4: con la sola luminosità una scritta rossa su fondo grigio restava quasi intera (4665449/01)."""
+    x0, y0, x1, y1 = b
+    r = np.ascontiguousarray(a[y0:y1, x0:x1])
+    out = np.zeros(a.shape[:2], bool)
+    if r.size == 0 or min(r.shape[:2]) < 4:
+        return out
+    k = min(255, int(max(5, (y1 - y0) / 2)) | 1)
+    bg = np.stack([cv.medianBlur(np.ascontiguousarray(r[..., i]), k) for i in range(3)], 2)
+    d = np.linalg.norm(cv.cvtColor(r, cv.COLOR_RGB2LAB).astype(np.float32) - cv.cvtColor(bg, cv.COLOR_RGB2LAB).astype(np.float32), axis=2)
+    m = (d > max(14, np.percentile(d, 80))).astype(np.uint8)
+    m = cv.morphologyEx(m, cv.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    n, lab, st, _ = cv.connectedComponentsWithStats(m, 8)
+    keep = np.zeros_like(m)
+    for i in range(1, n):
+        if st[i, cv.CC_STAT_AREA] >= 12:
+            keep[lab == i] = 1
+    out[y0:y1, x0:x1] = cv.dilate(keep, np.ones((5, 5), np.uint8)) > 0
+    return out
+
+
+def spegni_colore(b, m):
+    """Dentro la maschera riporta il colore (a, b di Lab) a quello dello sfondo vicino: via i puntini colorati di LaMa."""
+    if not m.any():
+        return b
+    lab = cv.cvtColor(b, cv.COLOR_RGB2LAB)
+    for i in (1, 2):
+        lab[..., i] = np.where(m, cv.medianBlur(np.ascontiguousarray(lab[..., i]), 21), lab[..., i])
+    return cv.cvtColor(lab, cv.COLOR_LAB2RGB)
+
+
+# ---------------------------------------------------------------- persone
+def persone_vision(a):
+    volti, corpi, ist, seg = C.vision(a)
+    return volti, C.componenti(ist, seg, corpi)
+
+
+def sagoma_nel_riquadro(a, b):
+    """Apple Vision su un ingrandimento del riquadro di Haiku: maschera della persona nella foto intera, o None."""
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = b
+    pw, ph = int((x1 - x0) * 0.35) + 8, int((y1 - y0) * 0.35) + 8
+    X0, Y0, X1, Y1 = max(0, x0 - pw), max(0, y0 - ph), min(W, x1 + pw), min(H, y1 + ph)
+    crop = a[Y0:Y1, X0:X1]
+    k = 1.0
+    if max(crop.shape[:2]) < 900:
+        k = 900 / max(crop.shape[:2])
+        crop = cv.resize(crop, None, fx=k, fy=k, interpolation=cv.INTER_CUBIC)
+    try:
+        _, corpi, ist, seg = C.vision(crop)
+    except C.VisionErrore:
+        return None
+    m = ist | seg
+    if m.mean() < 0.01:
+        return None
+    m = cv.resize(m.astype(np.uint8), (X1 - X0, Y1 - Y0), interpolation=cv.INTER_NEAREST) > 0
+    out = np.zeros((H, W), bool)
+    out[Y0:Y1, X0:X1] = m
+    # solo la parte che tocca il riquadro di Haiku
+    n, lab, st, _ = cv.connectedComponentsWithStats(out.astype(np.uint8), 8)
+    tiene = np.zeros_like(out)
+    R = rett((H, W), b)
+    for i in range(1, n):
+        c = lab == i
+        if (c & R).sum() > 0.3 * c.sum():
+            tiene |= c
+    return tiene if tiene.any() else None
+
+
+VERI = ("persona_vera", "foto_di_famiglia")
+
+
+def viso_da_coprire(p):
+    """Regola del 28/12 sera: si copre solo un viso riconoscibile di una persona vera (o di una foto di famiglia),
+    confermato dal secondo controllo sul ritaglio ingrandito. Senza conferma non si tocca nulla."""
+    return p.get("tipo") in VERI and p.get("viso_riconoscibile") and p.get("zoom") is True
+
+
+def togli_persone(a, e, larga, fatto):
+    H, W = a.shape[:2]
+    pp = e.get("persone", [])
+    coprire = [p for p in pp if viso_da_coprire(p)]
+    lasciate = [p for p in pp if not viso_da_coprire(p)]
+    if lasciate:
+        tipi = sorted({("in TV o schermo" if p.get("tipo") == "in_tv_o_schermo" else "quadro, poster o statua" if p.get("tipo") == "quadro_poster_o_statua"
+                        else "viso non riconoscibile" if not p.get("viso_riconoscibile") else "non confermata dal ritaglio ingrandito") for p in lasciate})
+        fatto.append("persone non toccate: " + ", ".join(tipi))
+    if not coprire:
+        return a
+    volti = []
+    try:
+        volti, _ = persone_vision(a)
+    except C.VisionErrore as err:
+        fatto.append(f"Apple Vision: {err}")
+    b = a
+    for p in coprire:
+        bx = box_px(p["viso"], H, W, 1.6)
+        z = None
+        for v in volti:
+            vx, vy, vw, vh = v["box"]
+            if bx[0] <= vx + vw / 2 <= bx[2] and bx[1] <= vy + vh / 2 <= bx[3]:
+                zz = C.ellisse((H, W), v["box"], 1.8 if larga else 1.5)
+                z = zz if z is None else (z | zz)
+        if z is None:
+            bb = box_px(p["viso"], H, W)
+            z = C.ellisse((H, W), (bb[0], bb[1], max(2, bb[2] - bb[0]), max(2, bb[3] - bb[1])), 1.7 if larga else 1.4)
+        b = C.sfoca(b, z, 0.04 if larga else 0.03, 0.35)
+        fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+    return b
+
+
+# ---------------------------------------------------------------- targhe
+def _rilevatore():
+    global _lpd
+    if _lpd is None:
+        sys.path.insert(0, LPD)
+        from lpd_yunet import LPD_YuNet
+        _lpd = LPD_YuNet(f"{LPD}/lpd_yunet_2023mar.onnx", confThreshold=0.7)
+    return _lpd
+
+
+def trova_targa(a, b):
+    """Targa nel riquadro (veicolo o targa di Haiku, ingrandito): poligono nella foto intera, o None."""
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = b
+    crop = a[y0:y1, x0:x1]
+    if crop.size == 0:
+        return None
+    k = max(1.0, 640 / max(crop.shape[:2]))
+    big = cv.resize(crop, None, fx=k, fy=k, interpolation=cv.INTER_CUBIC) if k > 1 else crop
+    cand = []
+    for t, p in C.righe_ocr(big, True):
+        s = re.sub(r"[\s\-·.]", "", t.upper())
+        if C.TARGA_IT.search(s) or (C.TARGA.match(s) and len(t) <= 12):
+            cand.append([(x / k + x0, y / k + y0) for x, y in p])
+    if not cand:
+        d = _rilevatore()
+        h, w = big.shape[:2]
+        d.setInputSize([w, h])
+        for r in d.infer(cv.cvtColor(big, cv.COLOR_RGB2BGR)):
+            if r[-1] < 0.75:
+                continue
+            q = np.array(r[:8]).reshape(4, 2)
+            qw, qh = q[:, 0].max() - q[:, 0].min(), q[:, 1].max() - q[:, 1].min()
+            if qw < 8 or qw > 0.9 * w or not (1.5 < qw / max(qh, 1) < 7):
+                continue
+            cand.append([(x / k + x0, y / k + y0) for x, y in q])
+    return cand or None
+
+
+def togli_targhe(a, e, larga, fatto):
+    H, W = a.shape[:2]
+    b = a
+    for t in e.get("targhe", []):
+        if not t["targa_leggibile"]:
+            continue
+        bt = box_px(t["dove_targa"], H, W, 2.2)
+        polys = trova_targa(a, bt)
+        if polys and not larga:
+            m = C.poli_mask((H, W), polys, max(4, int(0.005 * max(H, W))))
+            b = C.sfoca(b, m, 0.012)
+            fatto.append("targa trovata e sfocata")
+            continue
+        # fascia del paraurti: tutta la larghezza della targa indicata, più alta, dentro il veicolo
+        x0, y0, x1, y1 = box_px(t["dove_targa"], H, W, 1.0)
+        vx0, vy0, vx1, vy1 = box_px(t["dove_veicolo"], H, W, 1.0)
+        w, h = x1 - x0, y1 - y0
+        fx0 = max(vx0, x0 - int(w * (0.8 if larga else 0.5)))
+        fx1 = min(vx1, x1 + int(w * (0.8 if larga else 0.5))) if vx1 > vx0 + 4 else x1 + int(w * 0.5)
+        fy0, fy1 = max(0, y0 - int(h * (1.5 if larga else 1.0))), min(H, y1 + int(h * (1.5 if larga else 1.0)))
+        if fx1 <= fx0 + 4:
+            fx0, fx1 = max(0, x0 - w // 2), min(W, x1 + w // 2)
+        b = C.sfoca(b, rett((H, W), (fx0, fy0, fx1, fy1)), 0.012 if not larga else 0.02)
+        fatto.append("targa non localizzata: sfocata la fascia del paraurti" if not polys else "targa: sfocata la fascia del paraurti (secondo tentativo)")
+    return b
+
+
+# ---------------------------------------------------------------- nomi
+def togli_nomi(a, e, larga, fatto):
+    H, W = a.shape[:2]
+    voci = e.get("nomi", [])
+    if not voci:
+        return a
+    b = a
+    righe = None
+    for v in voci:
+        parole = [p for p in re.findall(r"[A-Za-zÀ-ÿ']{3,}|\d{5,}", v["testo"]) if p.lower() not in {"nome", "possibili", "sulle", "avvocato", "targa", "studio", "firma"}]
+        polys = []
+        if parole:
+            # OCR su un ingrandimento della zona attorno al riquadro di Haiku (il riquadro è solo indicativo)
+            x0, y0, x1, y1 = box_px(v["dove"], H, W, 4.0 if larga else 3.0)
+            if x1 - x0 < 0.25 * W:
+                c = (x0 + x1) // 2; x0, x1 = max(0, c - int(0.125 * W)), min(W, c + int(0.125 * W))
+            if y1 - y0 < 0.2 * H:
+                c = (y0 + y1) // 2; y0, y1 = max(0, c - int(0.1 * H)), min(H, c + int(0.1 * H))
+            crop = a[y0:y1, x0:x1]
+            k = max(1.0, 1600 / max(crop.shape[:2]))
+            big = cv.resize(crop, None, fx=k, fy=k, interpolation=cv.INTER_CUBIC) if k > 1 else crop
+            for t, p in C.righe_ocr(big, False):
+                if any(w.lower() in t.lower() for w in parole):
+                    polys.append([(px / k + x0, py / k + y0) for px, py in p])
+            if not polys:
+                if righe is None:
+                    righe = C.righe_ocr(a, True)
+                for t, p in righe:
+                    if any(w.lower() in t.lower() for w in parole):
+                        polys.append(p)
+        if polys:
+            m = C.poli_mask((H, W), polys, max(3, int(0.004 * max(H, W))))
+            b = C.sfoca(b, m, 0.012)
+            fatto.append("nome sfocato")
+        else:
+            b = C.sfoca(b, rett((H, W), box_px(v["dove"], H, W, 1.4 if larga else 1.15)), 0.015)
+            fatto.append("nome sfocato (riquadro)")
+    return b
+
+
+# ---------------------------------------------------------------- marchi
+def togli_marchi(a, e, larga, fatto, zone=None):
+    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito)."""
+    H, W = a.shape[:2]
+    zone = [] if zone is None else zone
+    copie = MA.trova(a)
+    b = a
+    if copie:
+        b, f = MA.pulisci(a, copie, larga)
+        fatto += f
+        for c in copie:
+            zone.append([c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]])
+    # marchi indicati da Haiku dove nessun modello ha trovato nulla: tratti nel riquadro (luce e colore), due passate
+    coperti = np.zeros((H, W), bool)
+    for c in copie:
+        coperti[c["y"]:c["y"] + c["h"], c["x"]:c["x"] + c["w"]] = True
+    riq = []
+    for k in e.get("marchi", []):
+        if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
+            continue
+        bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
+        R = rett((H, W), bx)
+        # al primo tentativo una scritta dentro un marchio già trovato col modello si lascia al modello; ai tentativi
+        # dopo si ripulisce anche lì (4653733/02: restava una «e» della filigrana IVG)
+        if R.sum() == 0 or (not larga and (R & coperti).sum() > 0.4 * R.sum()):
+            continue
+        if R.mean() > 0.35:            # riquadro troppo grande per una scritta: lo decide il ricontrollo
+            continue
+        riq.append(bx)
+    if riq:
+        tutto = np.zeros((H, W), bool)
+        for _ in range(2):
+            m = np.zeros((H, W), bool)
+            for bx in riq:
+                m |= tratti_scritta(b, bx)
+            if m.mean() < 1e-5:
+                break
+            md = C.dilata(m, 3 if larga else 2)
+            b = MA.lama(b, md)
+            tutto |= md
+        b = spegni_colore(b, tutto)
+        zone += [list(map(int, bx)) for bx in riq]
+        fatto.append(f"scritta sovrimpressa senza modello: LaMa sui tratti nel riquadro di Haiku ({len(riq)})")
+    return b, copie
+
+
+def correggi(a, e, larga=False):
+    fatto, zone = [], []
+    b, copie = togli_marchi(a, e, larga, fatto, zone)
+    b = togli_persone(b, e, larga, fatto)
+    b = togli_targhe(b, e, larga, fatto)
+    b = togli_nomi(b, e, larga, fatto)
+    return b, fatto, copie, zone
+
+
+# ---------------------------------------------------------------- giudizio
+ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria": "planimetria: solo Scheda Analisi",
+           "mappa_o_catastale": "mappa o estratto catastale: non va in galleria", "vuota_o_illeggibile": "foto vuota o illeggibile"}
+
+
+def problemi(e, residui=None):
+    """Che cosa impedisce di approvare la foto (lista vuota = pulita)."""
+    if e is None:
+        return ["ricontrollo Haiku non riuscito"]
+    out = []
+    if e["tipo"] in ESCLUSI:
+        out.append(ESCLUSI[e["tipo"]])
+    elif e["tipo"] in ("pagina_con_piu_foto", "pagina_o_testo"):
+        out.append("è ancora una pagina con testo o più foto")
+    mm = [m for m in e.get("marchi", []) if m.get("zoom") is not False]
+    if mm:
+        out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
+    # persone: conta solo un viso riconoscibile confermato sul ritaglio ingrandito; verifica non riuscita = da guardare
+    pp = [p for p in e.get("persone", []) if p.get("tipo") in VERI and p.get("viso_riconoscibile")]
+    conf = [p for p in pp if p.get("zoom") is True]
+    if conf:
+        out.append(f"viso ancora riconoscibile ({len(conf)})")
+    if any(p.get("zoom") is None for p in pp):
+        out.append("verifica del viso sul ritaglio non riuscita")
+    if any(t["targa_leggibile"] for t in e.get("targhe", [])):
+        out.append("targa ancora leggibile")
+    if e.get("nomi"):
+        out.append("nome ancora leggibile")
+    zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
+    if zm:
+        out.append("traccia del marchio nella zona ingrandita: " + "; ".join((z.get("cosa_resta") or "verifica non riuscita") for z in zm)[:160])
+    if residui:
+        out.append("il modello del marchio si ritrova ancora: " + ", ".join(sorted({MA._nome(c["modello"]) for c in residui})))
+    return out
+
+
+def da_correggere(e):
+    return bool(problemi(e)) and e["tipo"] == "foto" or bool(e.get("marchi") or e.get("persone") or e.get("targhe") or e.get("nomi"))
+
+
+# ---------------------------------------------------------------- fasi
+def prepara(cart):
+    """Impronte, foto uguali, pagine da ritagliare, immagini da escludere."""
+    lista = json.load(open(f"{cart}/lista.json"))
+    E = {d["id"]: d for d in leggi_jsonl(f"{cart}/controllo_prima.jsonl")}
+    os.makedirs(f"{cart}/prima", exist_ok=True)
+    os.makedirs(f"{cart}/ritagli", exist_ok=True)
+    impronte = {}
+    out, ritagli = [], []
+    # rotazione indicata da Haiku nel controllo degli appartamenti (campo «rotazione_necessaria»)
+    ROT = {}
+    hz = f"{BASE}/appartamenti/haiku_appartamenti.jsonl"
+    for d in leggi_jsonl(hz):
+        if d.get("esito"):
+            ROT[d["id"]] = d["esito"].get("rotazione_necessaria", "0")
+    for x in lista:
+        a = C.carica(x["path"])
+        Image.fromarray(a).save(f"{cart}/prima/{nome_f(x['id'])}.jpg", quality=92)
+        h = impronta(a)
+        uguale = next((i for i, hh in impronte.items() if distanza(h, hh) <= 6), None)
+        impronte.setdefault(x["id"], h)
+        e = (E.get(x["id"]) or {}).get("esito")
+        r = {"id": x["id"], "impronta": h, "uguale_a": uguale, "tipo": e["tipo"] if e else None}
+        if e and e["tipo"] in ("pagina_con_piu_foto", "pagina_o_testo") and not uguale:
+            rot = ROT.get(x["id"], "0")
+            if rot != "0":                  # pagina girata: si raddrizza prima di ritagliare
+                a = np.ascontiguousarray(np.rot90(a, {"90_orario": -1, "180": 2, "90_antiorario": 1}[rot]))
+                r["raddrizzata"] = rot
+            bb = ritaglia_pagina(a)
+            r["ritagli"] = []
+            for k, (x0, y0, x1, y1) in enumerate(bb, 1):
+                rid = f"{x['id']}#{k}"
+                p = f"{cart}/ritagli/{nome_f(rid)}.jpg"
+                Image.fromarray(a[y0:y1, x0:x1]).save(p, quality=95)
+                ritagli.append({"id": rid, "path": p, "padre": x["id"]})
+                r["ritagli"].append({"id": rid, "box": [x0, y0, x1, y1]})
+        out.append(r)
+    with open(f"{cart}/passo0.jsonl", "w") as fo:
+        for r in out:
+            fo.write(json.dumps(r) + "\n")
+    json.dump(ritagli, open(f"{cart}/lista_ritagli.json", "w"), indent=0)
+    print(len(out), "foto,", sum(1 for r in out if r["uguale_a"]), "uguali a una precedente,", len(ritagli), "ritagli")
+
+
+def _voci(cart):
+    """Foto da correggere: le foto intere (non pagine, non escluse, non doppioni) più i ritagli delle pagine."""
+    P0 = leggi_jsonl(f"{cart}/passo0.jsonl")
+    E = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/controllo_prima.jsonl") + leggi_jsonl(f"{cart}/controllo_ritagli.jsonl")}
+    voci = []
+    for r in P0:
+        if r["uguale_a"] or r["tipo"] in ESCLUSI:
+            continue
+        if r.get("ritagli") is not None:
+            for k in r["ritagli"]:
+                voci.append((k["id"], f"{cart}/ritagli/{nome_f(k['id'])}.jpg", E.get(k["id"])))
+            continue
+        voci.append((r["id"], f"{cart}/prima/{nome_f(r['id'])}.jpg", E.get(r["id"])))
+    return voci
+
+
+def correggi_fase(cart, n, solo=None):
+    """solo: id separati da virgola da rifare; le altre righe del passo restano come sono."""
+    n = int(n)
+    os.makedirs(f"{cart}/dopo{n}", exist_ok=True)
+    voci = _voci(cart)
+    vecchie = []
+    if solo:
+        solo = set(solo.split(","))
+        voci = [v for v in voci if v[0] in solo]
+        vecchie = [d for d in leggi_jsonl(f"{cart}/passo{n}.jsonl") if d["id"] not in solo]
+        vl = [d for d in (json.load(open(f"{cart}/lista_dopo{n}.json")) if os.path.exists(f"{cart}/lista_dopo{n}.json") else []) if d["id"] not in solo]
+    prec = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo{n - 1}.jsonl")} if n > 1 else {}
+    ric = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo{n - 1}.jsonl")} if n > 1 else {}
+    # tutti i ricontrolli precedenti (al terzo tentativo anche quello del primo DOPO)
+    ric_tutti = [{d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo{k}.jsonl")} for k in range(1, n)]
+    lista_dopo = vl if solo else []
+    with open(f"{cart}/passo{n}.jsonl", "w") as fo:
+        for d in vecchie:
+            fo.write(json.dumps(d, ensure_ascii=False) + "\n")
+        for i, path, e in voci:
+            t = time.time()
+            if e is None:
+                fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": ["controllo Haiku non riuscito"]}) + "\n")
+                continue
+            if n == 1:
+                a = C.carica(path)
+                base_e = e
+            else:
+                p = prec.get(i)
+                # anche le «intatte»: al primo giro Haiku non aveva visto nulla, ma nel ricontrollo sì
+                if not p or p.get("stato") not in ("corretta", "intatta"):
+                    continue
+                er = ric.get(i)
+                res = p.get("residui", [])
+                if not problemi(er, res):
+                    continue                                   # già approvata al primo giro
+                # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
+                # che aveva visto nel PRIMA, e maschere più larghe
+                a = C.carica(path)
+                base_e = dict(e)
+                for rr in ric_tutti:
+                    x = rr.get(i)
+                    if x:
+                        for k in ("marchi", "persone", "targhe", "nomi"):
+                            base_e[k] = (base_e.get(k) or []) + (x.get(k) or [])
+            try:
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1))
+            except C.VisionErrore as err:
+                fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
+                continue
+            res = MA.trova(b) if copie or base_e.get("marchi") else []
+            dp = f"{cart}/dopo{n}/{nome_f(i)}.jpg"
+            Image.fromarray(b).save(dp, quality=92)
+            lista_dopo.append({"id": i, "path": dp})
+            # «persone non toccate» non è una correzione: la foto resta intatta
+            corr = [f for f in fatto if not f.startswith("persone non toccate")]
+            r = {"id": i, "stato": "corretta" if corr else "intatta", "fatto": fatto, "s": round(time.time() - t, 1), "zone_marchi": zone,
+                 "copie_marchi": [{k: c[k] for k in ("modello", "punteggio")} for c in copie],
+                 "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res]}
+            fo.write(json.dumps(r, ensure_ascii=False) + "\n")
+            fo.flush()
+            print(i, r["stato"], "; ".join(fatto)[:160], r["s"], "residui", len(res), flush=True)
+    json.dump(lista_dopo, open(f"{cart}/lista_dopo{n}.json", "w"), indent=0)
+
+
+# ---------------------------------------------------------------- stessa foto pulita dagli allegati PVP
+def allegati_dir(asta):
+    g = glob.glob(os.path.expanduser(f"~/Library/CloudStorage/GoogleDrive-*/Il mio Drive/AsteOnline Italia/allegati/*/{asta}"))
+    return g[0] if g else None
+
+
+def immagini_allegati(d, cache):
+    """Immagini dentro i PDF degli allegati (perizia, foto) e le foto sciolte, rimpicciolite per il confronto."""
+    if d in cache:
+        return cache[d]
+    out = []
+    import pypdfium2 as pdfium
+    for f in sorted(glob.glob(f"{d}/*")):
+        low = f.lower()
+        try:
+            if low.endswith(".pdf"):
+                pdf = pdfium.PdfDocument(f)
+                for pi in range(min(len(pdf), 80)):
+                    pg = pdf[pi]
+                    for ob in pg.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
+                        try:
+                            im = ob.get_bitmap(render=False).to_pil().convert("RGB")
+                        except Exception:
+                            continue
+                        if min(im.size) < 200:
+                            continue
+                        out.append((f"{os.path.basename(f)} p.{pi + 1}", im))
+        except Exception:
+            continue
+    cache[d] = out
+    return out
+
+
+def stessa_foto(a, candidati):
+    """Il candidato che mostra la stessa scena (punti ORB con omografia coerente): (nome, immagine, inlier) o None."""
+    orb = cv.ORB_create(1500)
+    g1 = cv.cvtColor(cv.resize(a, None, fx=800 / max(a.shape[:2]), fy=800 / max(a.shape[:2])), cv.COLOR_RGB2GRAY)
+    k1, d1 = orb.detectAndCompute(g1, None)
+    if d1 is None:
+        return None
+    bf = cv.BFMatcher(cv.NORM_HAMMING, crossCheck=True)
+    best = None
+    for nome, im in candidati:
+        b = np.array(im)
+        g2 = cv.cvtColor(cv.resize(b, None, fx=800 / max(b.shape[:2]), fy=800 / max(b.shape[:2])), cv.COLOR_RGB2GRAY)
+        k2, d2 = orb.detectAndCompute(g2, None)
+        if d2 is None or len(k2) < 30:
+            continue
+        mt = bf.match(d1, d2)
+        if len(mt) < 25:
+            continue
+        p1 = np.float32([k1[m.queryIdx].pt for m in mt])
+        p2 = np.float32([k2[m.trainIdx].pt for m in mt])
+        Hm, inl = cv.findHomography(p1, p2, cv.RANSAC, 6.0)
+        if Hm is None:
+            continue
+        ni = int(inl.sum())
+        if ni >= 60 and (best is None or ni > best[2]):
+            # nel PDF la foto può essere girata: si riporta al verso dell'originale (multipli di 90°)
+            ang = np.degrees(np.arctan2(Hm[1, 0], Hm[0, 0]))
+            k = int(round(ang / 90.0)) % 4
+            if k:
+                b = np.ascontiguousarray(np.rot90(b, k))
+            best = (nome, b, ni)
+    return best
+
+
+def perizia(cart):
+    """Per le foto ancora da guardare: cerca la stessa foto pulita negli allegati PVP. Scrive perizia.json e
+    lista_perizia.json (le candidate da ricontrollare con Haiku)."""
+    lista = {x["id"]: x for x in json.load(open(f"{cart}/lista.json"))}
+    P1 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo1.jsonl")}
+    P2 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo2.jsonl")}
+    R1 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo1.jsonl")}
+    R2 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo2.jsonl")}
+    P3 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo3.jsonl")}
+    R3 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo3.jsonl")}
+    os.makedirs(f"{cart}/perizia", exist_ok=True)
+    cache, out, lp = {}, {}, []
+    for i, p in P1.items():
+        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"))
+        p2 = P2.get(i)
+        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"))
+        p3 = P3.get(i)
+        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"))
+        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"))):
+            continue
+        padre = i.split("#")[0]
+        asta = padre.split("/")[0]
+        d = allegati_dir(asta)
+        if not d:
+            out[i] = {"trovata": False, "motivo": "allegati PVP non in archivio"}
+            continue
+        a = C.carica(f"{cart}/prima/{nome_f(padre)}.jpg") if "#" not in i else C.carica(f"{cart}/ritagli/{nome_f(i)}.jpg")
+        t = time.time()
+        m = stessa_foto(a, immagini_allegati(d, cache))
+        if not m:
+            out[i] = {"trovata": False, "motivo": "la stessa foto non c'è negli allegati", "s": round(time.time() - t, 1)}
+            continue
+        nome, b, ni = m
+        f = f"{cart}/perizia/{nome_f(i)}.jpg"
+        Image.fromarray(b).save(f, quality=92)
+        out[i] = {"trovata": True, "da": nome, "punti": ni, "s": round(time.time() - t, 1)}
+        lp.append({"id": i, "path": f})
+        print(i, "trovata in", nome, ni, flush=True)
+    json.dump(out, open(f"{cart}/perizia.json", "w"), indent=1, ensure_ascii=False)
+    json.dump(lp, open(f"{cart}/lista_perizia.json", "w"), indent=0)
+
+
+def esiti(cart):
+    lista = json.load(open(f"{cart}/lista.json"))
+    P0 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo0.jsonl")}
+    P1 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo1.jsonl")}
+    P2 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo2.jsonl")}
+    R1 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo1.jsonl")}
+    R2 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo2.jsonl")}
+    P3 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo3.jsonl")}
+    R3 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo3.jsonl")}
+    RP = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo_perizia.jsonl")}
+    PZ = json.load(open(f"{cart}/perizia.json")) if os.path.exists(f"{cart}/perizia.json") else {}
+    E0 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/controllo_prima.jsonl")}
+
+    def una(i):
+        p1, p2 = P1.get(i), P2.get(i)
+        if p1 is None:
+            return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
+        if p1.get("stato") == "da_guardare":
+            return {"stato": "da_guardare", "fatto": [], "problemi": p1.get("problemi", []), "dopo": None}
+        pr1 = problemi(R1.get(i), p1.get("residui"))
+        if p1.get("stato") == "intatta" and not pr1:
+            return {"stato": "approvata", "fatto": ["nulla da correggere"], "problemi": [], "dopo": None, "tentativi": 0}
+        # intatta ma il ricontrollo vede ancora qualcosa: vale il secondo (e terzo) tentativo, come per le corrette
+        if not pr1:
+            return {"stato": "approvata", "fatto": p1["fatto"], "problemi": [], "dopo": f"dopo1/{nome_f(i)}.jpg", "tentativi": 1, "s": p1.get("s")}
+        if p2:
+            pr2 = problemi(R2.get(i), p2.get("residui"))
+            if not pr2:
+                return {"stato": "approvata", "fatto": p2["fatto"], "problemi": [], "dopo": f"dopo2/{nome_f(i)}.jpg", "tentativi": 2,
+                        "s": round(p1.get("s", 0) + p2.get("s", 0), 1)}
+            p3 = P3.get(i)
+            if p3:
+                pr3 = problemi(R3.get(i), p3.get("residui"))
+                if not pr3:
+                    return {"stato": "approvata", "fatto": p3["fatto"], "problemi": [], "dopo": f"dopo3/{nome_f(i)}.jpg", "tentativi": 3,
+                            "s": round(p1.get("s", 0) + p2.get("s", 0) + p3.get("s", 0), 1)}
+                pr2, p2 = pr3, p3
+        else:
+            pr2 = pr1
+        z = PZ.get(i)
+        if z and z.get("trovata"):
+            prz = problemi(RP.get(i))
+            if not prz:
+                return {"stato": "approvata", "fatto": [f"usata la stessa foto pulita dagli allegati PVP ({z['da']})"], "problemi": [],
+                        "dopo": f"perizia/{nome_f(i)}.jpg", "tentativi": 3}
+        fatto = (p2 or p1)["fatto"]
+        extra = [] if not z else [("allegati PVP: " + (z.get("motivo") or f"foto trovata in {z.get('da')} ma non pulita"))]
+        nt = 3 if (p2 and i in P3) else 2 if p2 else 1
+        return {"stato": "da_guardare", "fatto": fatto, "problemi": pr2 + extra,
+                "dopo": f"dopo{nt}/{nome_f(i)}.jpg", "tentativi": nt,
+                "s": round(p1.get("s", 0) + (p2 or {}).get("s", 0), 1)}
+
+    with open(f"{cart}/esiti.jsonl", "w") as fo:
+        for x in lista:
+            i = x["id"]
+            r0 = P0[i]
+            base = {**{k: x[k] for k in x if k not in ("path",)}}
+            if r0["uguale_a"]:
+                r = {"stato": "uguale", "uguale_a": r0["uguale_a"], "fatto": [f"stessa foto di {r0['uguale_a']}: si riusa la sua correzione"]}
+            elif r0["tipo"] in ESCLUSI:
+                r = {"stato": "esclusa", "fatto": [], "problemi": [ESCLUSI[r0["tipo"]]]}
+            elif r0.get("ritagli") is not None:
+                if not r0["ritagli"]:
+                    r = {"stato": "da_guardare", "fatto": [], "problemi": ["pagina con più foto: ritaglio automatico non riuscito"]}
+                else:
+                    figli = [{"id": k["id"], **una(k["id"])} for k in r0["ritagli"]]
+                    st = "approvata" if all(f["stato"] == "approvata" for f in figli) else "da_guardare"
+                    r = {"stato": st, "fatto": [f"pagina ritagliata in {len(figli)} foto"], "figli": figli,
+                         "problemi": [f"{f['id']}: " + "; ".join(f["problemi"]) for f in figli if f["problemi"]]}
+            else:
+                r = una(i)
+            r["prima_haiku"] = E0.get(i)
+            fo.write(json.dumps({**base, **r}, ensure_ascii=False) + "\n")
+    # le foto uguali prendono l'esito della prima
+    righe = leggi_jsonl(f"{cart}/esiti.jsonl")
+    per = {r["id"]: r for r in righe}
+    with open(f"{cart}/esiti.jsonl", "w") as fo:
+        for r in righe:
+            if r["stato"] == "uguale":
+                o = per[r["uguale_a"]]
+                r["stato_riusato"] = o["stato"]
+                r["dopo"] = o.get("dopo")
+            fo.write(json.dumps(r, ensure_ascii=False) + "\n")
+    import collections
+    print(collections.Counter((r.get("stato_riusato") or r["stato"]) for r in righe))
+
+
+def raddrizza(cart):
+    """Gira i ritagli secondo verso_ritagli.jsonl (scritto da verso_v3.mts) e toglie il loro controllo Haiku, che va
+    rifatto sul ritaglio dritto. Restituisce gli id girati."""
+    giri = {d["id"]: d["giro"] for d in leggi_jsonl(f"{cart}/verso_ritagli.jsonl") if d.get("giro")}
+    fatti = json.load(open(f"{cart}/raddrizzati.json")) if os.path.exists(f"{cart}/raddrizzati.json") else {}
+    lista = {r["id"]: r for r in json.load(open(f"{cart}/lista_ritagli.json"))}
+    nuovi = []
+    for i, g in giri.items():
+        if i in fatti or i not in lista:
+            continue
+        a = C.carica(lista[i]["path"])
+        a = np.ascontiguousarray(np.rot90(a, -(g // 90)))  # giro in senso orario
+        for pth in (lista[i]["path"], f"{cart}/prima/" + os.path.basename(lista[i]["path"])):
+            if os.path.exists(pth):
+                Image.fromarray(a).save(pth, quality=95)
+        fatti[i] = g
+        nuovi.append(i)
+    json.dump(fatti, open(f"{cart}/raddrizzati.json", "w"), indent=1)
+    # i controlli fatti sul ritaglio storto non valgono più
+    for nome in ("controllo_ritagli", "ricontrollo1", "ricontrollo2", "ricontrollo_perizia"):
+        f = f"{cart}/{nome}.jsonl"
+        if os.path.exists(f):
+            righe = [d for d in leggi_jsonl(f) if d["id"] not in nuovi]
+            with open(f, "w") as fo:
+                for d in righe:
+                    fo.write(json.dumps(d, ensure_ascii=False) + "\n")
+    print(len(nuovi), "ritagli raddrizzati:", ",".join(nuovi))
+    return nuovi
+
+
+# ---------------------------------------------------------------- secondo controllo su ritagli ingranditi
+def _ritaglio(a, bx, k, minimo):
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = bx
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = max((x1 - x0) * k, minimo * W), max((y1 - y0) * k, minimo * H)
+    X0, Y0, X1, Y1 = int(max(0, cx - w / 2)), int(max(0, cy - h / 2)), int(min(W, cx + w / 2)), int(min(H, cy + h / 2))
+    return X0, Y0, X1, Y1
+
+
+def _salva_ingrandito(a, R, p):
+    X0, Y0, X1, Y1 = R
+    c = a[Y0:Y1, X0:X1]
+    s = max(1.0, 640 / max(1, max(c.shape[:2])))
+    if s > 1:
+        c = cv.resize(c, None, fx=s, fy=s, interpolation=cv.INTER_CUBIC)
+    Image.fromarray(c).save(p, quality=92)
+
+
+def _fase(cart, fase):
+    """(file di controllo, cartella delle immagini controllate) per una fase."""
+    if fase == "prima":
+        return [f"{cart}/controllo_prima.jsonl", f"{cart}/controllo_ritagli.jsonl"], None
+    if fase == "perizia":
+        return [f"{cart}/ricontrollo_perizia.jsonl"], "perizia"
+    return [f"{cart}/ricontrollo{fase}.jsonl"], f"dopo{fase}"
+
+
+def _immagine(cart, i, cartella):
+    if cartella:
+        return f"{cart}/{cartella}/{nome_f(i)}.jpg"
+    return f"{cart}/ritagli/{nome_f(i)}.jpg" if "#" in i else f"{cart}/prima/{nome_f(i)}.jpg"
+
+
+def zoom(cart, fase):
+    """Prepara i ritagli ingranditi: un viso per ogni persona vera con viso riconoscibile; per le fasi 1 e 2 anche le
+    zone dei marchi, PRIMA e DOPO. Scrive lista_zoom_<fase>.json."""
+    files, cartella = _fase(cart, fase)
+    d = f"{cart}/zoom_{fase}"
+    os.makedirs(d, exist_ok=True)
+    lista = []
+    P = {r["id"]: r for r in leggi_jsonl(f"{cart}/passo{fase}.jsonl")} if fase in ("1", "2", "3") else {}
+    for f in files:
+        for r in leggi_jsonl(f):
+            e = r.get("esito")
+            if not e:
+                continue
+            i = r["id"]
+            img = _immagine(cart, i, cartella)
+            if not os.path.exists(img):
+                continue
+            a = None
+            for k, p in enumerate(e.get("persone", [])):
+                if p.get("tipo") in VERI and p.get("viso_riconoscibile"):
+                    a = C.carica(img) if a is None else a
+                    H, W = a.shape[:2]
+                    q = f"{d}/{nome_f(i)}_p{k}.jpg"
+                    _salva_ingrandito(a, _ritaglio(a, box_px(p["viso"], H, W), 3.0, 0.12), q)
+                    lista.append({"chiave": f"{i}|p{k}", "tipo": "viso", "img": q})
+            for k, m in enumerate(e.get("marchi", [])):
+                if m.get("portale") == "altro":
+                    a = C.carica(img) if a is None else a
+                    H, W = a.shape[:2]
+                    q = f"{d}/{nome_f(i)}_s{k}.jpg"
+                    _salva_ingrandito(a, _ritaglio(a, box_px(m["dove"], H, W), 1.8, 0.12), q)
+                    lista.append({"chiave": f"{i}|s{k}", "tipo": "scritta", "img": q})
+            pr = P.get(i)
+            if pr and pr.get("stato") == "corretta" and pr.get("zone_marchi"):
+                a = C.carica(img) if a is None else a
+                o = C.carica(_immagine(cart, i, None))
+                if o.shape[:2] != a.shape[:2]:
+                    continue
+                H, W = a.shape[:2]
+                zz = sorted(pr["zone_marchi"], key=lambda z: -(z[2] - z[0]) * (z[3] - z[1]))[:4]
+                for k, z in enumerate(zz):
+                    R = _ritaglio(a, z, 1.3, 0.06)
+                    q1, q2 = f"{d}/{nome_f(i)}_m{k}_prima.jpg", f"{d}/{nome_f(i)}_m{k}_dopo.jpg"
+                    _salva_ingrandito(o, R, q1)
+                    _salva_ingrandito(a, R, q2)
+                    lista.append({"chiave": f"{i}|m{k}", "tipo": "marchio", "img": q1, "img2": q2})
+    json.dump(lista, open(f"{cart}/lista_zoom_{fase}.json", "w"), indent=0)
+    print(len(lista), "ritagli da verificare:", sum(1 for x in lista if x["tipo"] == "viso"), "visi,",
+          sum(1 for x in lista if x["tipo"] == "marchio"), "zone di marchi")
+
+
+def applica(cart, fase):
+    """Scrive l'esito del secondo controllo dentro il controllo della fase: persona["zoom"] = True/False (None se la
+    verifica non è riuscita) ed esito["zoom_marchi"]."""
+    Z = {r["chiave"]: r.get("esito") for r in leggi_jsonl(f"{cart}/zoom_{fase}.jsonl")}
+    files, _ = _fase(cart, fase)
+    n = 0
+    for f in files:
+        righe = leggi_jsonl(f)
+        for r in righe:
+            e = r.get("esito")
+            if not e:
+                continue
+            i = r["id"]
+            for k, p in enumerate(e.get("persone", [])):
+                if p.get("tipo") in VERI and p.get("viso_riconoscibile"):
+                    z = Z.get(f"{i}|p{k}")
+                    p["zoom"] = None if z is None else bool(z["viso_riconoscibile"])
+                    p["zoom_nota"] = (z or {}).get("cosa_vedi")
+                    n += 1
+            for k, m in enumerate(e.get("marchi", [])):
+                if m.get("portale") == "altro":
+                    z = Z.get(f"{i}|s{k}")
+                    m["zoom"] = None if z is None else bool(z["sovrimpressa"])
+                    m["zoom_nota"] = (z or {}).get("cosa_e")
+            zm = [{"resta": (Z[c] or {}).get("resta"), "cosa_resta": (Z[c] or {}).get("cosa_resta")}
+                  for c in sorted(Z) if c.startswith(f"{i}|m")]
+            if zm:
+                e["zoom_marchi"] = zm
+        with open(f, "w") as fo:
+            for r in righe:
+                fo.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(n, "visi aggiornati in", ", ".join(os.path.basename(f) for f in files))
+
+
+if __name__ == "__main__":
+    f, cart = sys.argv[1], sys.argv[2]
+    if f == "prepara":
+        prepara(cart)
+    elif f == "correggi":
+        correggi_fase(cart, sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
+    elif f == "raddrizza":
+        raddrizza(cart)
+    elif f == "perizia":
+        perizia(cart)
+    elif f == "esiti":
+        esiti(cart)
+    elif f == "zoom":
+        zoom(cart, sys.argv[3])
+    elif f == "applica":
+        applica(cart, sys.argv[3])

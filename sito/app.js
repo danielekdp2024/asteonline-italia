@@ -15,11 +15,10 @@
   function euro(n){ return n == null ? '–' : '€ ' + Math.round(n).toLocaleString('it-IT', { useGrouping: 'always' }); } // «€ 2.167», non «€ 2167»
   function data(s){ return s ? s.slice(8,10) + '/' + s.slice(5,7) + '/' + s.slice(0,4) : ''; }
   function ora(s){ return s && s.length > 10 ? s.slice(11,16) : ''; }
-  // Avviso unico, uguale su sito, PDF e mail (Daniele, 19/12/2026 22:32): il link porta alla pagina dell'asta sul PVP,
-  // altrimenti al portale. Nessun'altra citazione di provenienza dei dati.
-  function avvertenza(id){
-    var url = /^\d+$/.test(String(id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + id : 'https://pvp.giustizia.it';
-    return 'Le informazioni sono elaborate con l\'ausilio dell\'intelligenza artificiale e possono contenere errori. Prima di presentare un\'offerta verifica sempre la documentazione ufficiale dell\'asta sul <a href="' + url + '" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>.';
+  // Avviso unico (Daniele, 19/12/2026 22:32). Sul sito è solo testo, senza link: il link alla pagina dell'asta sul Portale
+  // sta soltanto nella Scheda Analisi (Daniele, 28/12/2026). Nessun'altra citazione di provenienza dei dati.
+  function avvertenza(){
+    return 'Le informazioni sono elaborate con l\'ausilio dell\'intelligenza artificiale e possono contenere errori. Prima di presentare un\'offerta verifica sempre la documentazione ufficiale dell\'asta sul Portale delle Vendite Pubbliche.';
   }
   function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/\s+/g, ' ').replace(' e della ', ' e ').trim(); } // il PVP scrive «Monza e della Brianza»
   var CAT = { residenziale: 'Residenziale', commerciale: 'Commerciale', terreni: 'Terreno', box: 'Box auto', industriale: 'Industriale', altro: 'Altro' };
@@ -78,10 +77,9 @@
     return 'La vendita era fissata per il ' + g + (o ? ' alle ' + o : '') + ': a questa asta non si può più partecipare.';
   }
   // termine sbagliato alla fonte (precedente alla pubblicazione dell'annuncio; nella scheda «termVer»): non si mostra,
-  // al suo posto il rimando alla pagina dell'asta sul PVP (Daniele, 26/12/2026)
-  function termineDaVerificare(id){
-    var url = /^\d+$/.test(String(id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + id : 'https://pvp.giustizia.it';
-    return 'Termine da verificare sul <a href="' + url + '" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>';
+  // al suo posto il rimando al Portale (Daniele, 26/12/2026), solo come testo: nessun link sul sito (Daniele, 28/12/2026)
+  function termineDaVerificare(){
+    return 'Termine da verificare sul Portale delle Vendite Pubbliche';
   }
   // </scadute>
 
@@ -126,6 +124,7 @@
     if (storiaInScheda(f, a)) v.push('Storia dei ribassi');
     if (planimetriaInScheda(f, a)) v.push('Planimetria');
     v.push('Cosa controllare prima di offrire');
+    v.push('Link diretto all\'asta sul Portale delle Vendite Pubbliche');
     return v;
   }
   // prezzo base (Daniele, 21/12/2026): se coincide con l'offerta minima non si dice che si può offrire meno
@@ -134,10 +133,6 @@
     return a && a.base && a.off && Math.abs(a.base - a.off) >= 1 ? t + ' Puoi offrire anche meno, fino all\'offerta minima.' : t;
   }
   var LEGGI_PERIZIA = 'Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.';
-  function linkPvp(a){
-    return a && typeof a.pvp === 'string' && a.pvp.indexOf('https://pvp.giustizia.it/') === 0 ? a.pvp
-      : (a && /^\d+$/.test(String(a.id || '')) ? 'https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=' + a.id : 'https://pvp.giustizia.it');
-  }
   // </punti>
   // <card> (provate in test/sito-card-prezzi.test.ts)
   function flag(a){ return a.fl === 'nuova' ? '<span class="flag">Nuova</span>' : a.fl === 'scadenza' ? '<span class="flag ribasso">In scadenza</span>' : ''; }
@@ -629,11 +624,10 @@
     // una sola descrizione (Daniele, 10/12): quella ricavata dalla perizia se c'è, altrimenti quella dell'avviso; se manca, niente blocco
     var descr = a.descrAi || a.descr || '';
     $('sc-descr').textContent = descr; $('sc-descr-blocco').hidden = !descr;
-    // su tutte le aste: l'invito a leggere la perizia e il link all'asta sul Portale delle Vendite Pubbliche
+    // su tutte le aste: l'invito a leggere la perizia. Nessun link al Portale: sta solo nella Scheda Analisi (Daniele, 28/12/2026)
     // nessuna citazione di provenienza (Daniele, 19/12/2026): l'avviso unico sta in «Documenti ufficiali»
     $('sc-leggi-perizia').textContent = LEGGI_PERIZIA;
-    $('sc-pvp').href = linkPvp(a);
-    $('sc-avvertenza').innerHTML = avvertenza(a.id);
+    $('sc-avvertenza').textContent = avvertenza();
     // che cosa aggiunge la Scheda Analisi: un solo elenco (interruttori di funzioni-scheda.js) e un solo pulsante, con il numero dell'asta
     $('sc-voci').innerHTML = vociScheda(window.SCHEDA_ANALISI, a).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('');
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);

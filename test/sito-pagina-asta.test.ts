@@ -52,7 +52,7 @@ describe("informazioni gratuite: i tre dati in evidenza", () => {
     const v = f.inEvidenza({ ...POVERA, termVer: true }, ADESSO)[2];
     expect(v.k).toBe("verifica");
     expect(v.html).toBe(true);
-    expect(v.v).toContain('Termine da verificare sul <a href="https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000002"');
+    expect(v.v).toBe("Termine da verificare sul Portale delle Vendite Pubbliche");
     expect(f.inEvidenza({ ...RICCA, termVer: true }, ADESSO)[2].k).toBe("termine");
   });
   it("«oggi», «domani», «tra N giorni»: giorni di calendario; data passata o assente, niente", () => {
@@ -106,7 +106,7 @@ describe("informazioni gratuite: gli altri dati", () => {
     // sotto il titolo solo l'indirizzo: tribunale, procedura e lotto sono tra gli altri dati
     expect(disegna).toContain("$('sc-sotto').textContent = a.ind || ''; $('sc-sotto').hidden = !a.ind;");
     // ogni dato ha un solo posto nella pagina
-    for (const id of ["sc-evidenza", "sc-dati", "sc-descr", "sc-pvp", "sc-leggi-perizia", "sc-avvertenza", "sc-voci", "sc-ricevi"])
+    for (const id of ["sc-evidenza", "sc-dati", "sc-descr", "sc-leggi-perizia", "sc-avvertenza", "sc-voci", "sc-ricevi"])
       expect(vista.split(`id="${id}"`), id).toHaveLength(2);
     for (const vecchio of ["sc-off", "sc-stima", "sc-data\"", "sc-giorni", "sc-sintesi", "sc-fonte", "prezzo-box", "data-box"]) {
       expect(home, vecchio).not.toContain(vecchio);
@@ -126,10 +126,13 @@ describe("la pagina: ordine dei riquadri, uguale su computer e telefono", () => 
     const regole = stile.split("\n").filter((r) => /\.(gratis|laterale|scheda-analisi|consulenza-box|colonne)\b/.test(r)).join("\n") + home.slice(home.indexOf("<style>"), home.indexOf("</style>"));
     expect(regole).not.toMatch(/(?<![a-z-])order\s*:|display\s*:\s*contents|row-reverse|column-reverse/);
   });
-  it("dentro «Informazioni gratuite»: in evidenza, altri dati, descrizione, documenti ufficiali con link al PVP e avviso sulla perizia", () => {
+  it("dentro «Informazioni gratuite»: in evidenza, altri dati, descrizione, documenti ufficiali senza link al PVP e avviso sulla perizia", () => {
     const gratis = vista.slice(vista.indexOf('id="sc-gratis"'), vista.indexOf('<aside class="laterale"'));
     expect(gratis).toContain('<h2 id="h-gratis">Informazioni gratuite</h2>');
-    const ordine = ['id="sc-evidenza"', 'id="sc-dati"', 'id="sc-nota-base"', 'id="sc-descr"', 'id="h-doc"', 'id="sc-leggi-perizia"', 'id="sc-pvp"', 'id="sc-avvertenza"'].map((x) => gratis.indexOf(x));
+    const ordine = ['id="sc-evidenza"', 'id="sc-dati"', 'id="sc-nota-base"', 'id="sc-descr"', 'id="h-doc"', 'id="sc-leggi-perizia"', 'id="sc-avvertenza"'].map((x) => gratis.indexOf(x));
+    // il link all'asta sul Portale non c'è: restano i dati della procedura, con cui i documenti si trovano
+    expect(gratis).not.toMatch(/sc-pvp|href="https?:\/\/[^"]*giustizia/);
+    expect(gratis).toContain("Sono pubblicati sul Portale delle Vendite Pubbliche: si trovano con il tribunale e il numero della procedura indicati qui sopra.");
     expect(ordine.every((x) => x > 0)).toBe(true);
     expect([...ordine].sort((a, b) => a - b)).toEqual(ordine);
     // la descrizione che manca non lascia un titolo vuoto

@@ -43,7 +43,9 @@ const SISTEMA_MARCHIO = `Ricevi due ritagli della stessa zona di una foto di un 
 logo o una filigrana sovrimpressa da un portale. Il secondo (DOPO) è la stessa zona dopo la pulizia automatica.
 Domanda: nel DOPO resta qualcosa della scritta o del logo del PRIMA? Anche lettere sbiadite, contorni, aloni, sagome
 grigie o tracce di colore nello stesso punto. Le macchie e i dettagli naturali della scena, presenti anche nel PRIMA
-fuori dalla scritta, non contano. Rispondi resta: true se nel DOPO si nota ancora la scritta o una sua traccia.`;
+fuori dalla scritta, non contano. Conta invece una pulizia rovinata: al posto della scritta una macchia scura o chiara,
+una zona impastata o sbavata che nel PRIMA non c'era e che si nota (4664382/01: macchia scura sulla facciata).
+Rispondi resta: true se nel DOPO si nota ancora la scritta, una sua traccia o una macchia lasciata dalla pulizia.`;
 
 type Voce = { chiave: string; tipo: "viso" | "marchio" | "scritta"; img: string; img2?: string };
 const lista = JSON.parse(readFileSync(listaF, "utf8")) as Voce[];

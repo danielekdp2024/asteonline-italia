@@ -488,7 +488,10 @@ def prepara(cart):
         if d.get("esito"):
             ROT[d["id"]] = d["esito"].get("rotazione_necessaria", "0")
     for x in lista:
-        a = C.carica(x["path"])
+        try:
+            a = C.carica(x["path"])
+        except Exception:                   # file vuoto o illeggibile: segnaposto grigio, Haiku l'ha già dato per «vuota»
+            a = np.full((64, 64, 3), 128, np.uint8)
         Image.fromarray(a).save(f"{cart}/prima/{nome_f(x['id'])}.jpg", quality=92)
         h = impronta(a)
         uguale = next((i for i, hh in impronte.items() if distanza(h, hh) <= 6), None)

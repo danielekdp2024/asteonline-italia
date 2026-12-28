@@ -27,7 +27,7 @@
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
  */
 import "dotenv/config";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
@@ -35,11 +35,13 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
-import { fotoLocali, preparaFoto } from "./foto.js";
+import { fotoLocali, leggiFotoEscluse, preparaFoto, senzaEscluse } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
+/** Foto da non pubblicare mai (Daniele, 28/12/2026): immagini Google e viste dall'alto, una per una. */
+const FOTO_ESCLUSE = leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8"));
 
 
 interface Riga {
@@ -183,7 +185,8 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
-    const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
+    // foto escluse una per una (immagini Google e viste dall'alto, 28/12): le altre foto dell'asta restano
+    const foto = senzaEscluse(r.foto ?? [], FOTO_ESCLUSE).slice(0, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     const online = fotoOnline.has(id) && !r.foto_esterne;

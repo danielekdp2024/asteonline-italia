@@ -245,6 +245,15 @@ export class Repo {
     );
   }
 
+  /** Allegato da cui estrarre foto (PDF di foto, perizia, PNG animato): lo lavora l'estrazione, non va in galleria così. */
+  async registraFonteFoto(idAnnuncio: number, idAllegato: number, genere: "pdf-foto" | "pdf-altro" | "perizia" | "apng") {
+    await this.q(
+      `insert into fonti_foto (id_allegato, id_annuncio, genere) values ($1, $2, $3)
+       on conflict (id_allegato) do update set genere = excluded.genere, aggiornato_il = now()`,
+      [idAllegato, idAnnuncio, genere],
+    );
+  }
+
   async chiudiSeCompleta(idAnnuncio: number) {
     await this.q("select chiudi_asta_se_completa($1)", [idAnnuncio]);
   }

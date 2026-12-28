@@ -83,7 +83,15 @@ async function una(r: Voce) {
   if (fermo) return;
   if (spesa.dollari > TETTO - 0.003) { fermo = `vicino al tetto di ${TETTO} $`; return; }
   const t0 = Date.now();
-  const img = await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+  let img: Buffer;
+  try {
+    img = await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+  } catch (err) {
+    // file vuoto o in un formato che non si legge (su Drive c'era una foto di 0 byte): esclusa, il giro continua
+    appendFileSync(uscita, JSON.stringify({ id: r.id, stop: "illeggibile", esito: { tipo: "vuota_o_illeggibile", marchi: [], persone: [], targhe: [], nomi: [],
+      dubbio: false, nota: "file vuoto o illeggibile" }, errore: String(err).slice(0, 120), ms: Date.now() - t0 }) + "\n");
+    return;
+  }
   try {
     const m = await client.messages.parse({
       model: MODELLO,

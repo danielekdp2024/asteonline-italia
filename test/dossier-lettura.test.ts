@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import {
+  contenutoDossier,
+  leggiDossier,
+  LetturaDossier,
+  LetturaPartecipazione,
+  MODALITA,
+  SISTEMA_DOSSIER,
+  SISTEMA_PARTECIPAZIONE,
+  type RichiestaDossier,
+} from "../src/perizie/dossier.js";
+
+const richiesta = (tipo: RichiestaDossier["tipo"]): RichiestaDossier => ({
+  tipo,
+  annuncio: { id: "1", lotto: "UNICO", comune: "Lecco", indirizzo: "Via Roma 1", prezzoBase: 79500 },
+  documenti: [
+    { ruolo: "perizia", nome: "perizia.pdf", testo: "[[pagina 1]]\nPerizia" },
+    { ruolo: "avviso", nome: "avviso.pdf", testo: "[[pagina 1]]\nAvviso" },
+  ],
+});
+
+/** Conta i campi facoltativi e le alternative di uno schema JSON: sono quelli su cui l'API mette un limite. */
+function conta(nodo: unknown, c = { facoltativi: 0, alternative: 0 }): { facoltativi: number; alternative: number } {
+  if (Array.isArray(nodo)) nodo.forEach((x) => conta(x, c));
+  else if (nodo && typeof nodo === "object") {
+    const o = nodo as Record<string, unknown>;
+    if (o.properties && typeof o.properties === "object") {
+      const obbligatori = new Set((o.required as string[] | undefined) ?? []);
+      c.facoltativi += Object.keys(o.properties).filter((k) => !obbligatori.has(k)).length;
+    }
+    if (Array.isArray(o.anyOf)) c.alternative += 1;
+    if (Array.isArray(o.type)) c.alternative += 1;
+    Object.values(o).forEach((x) => conta(x, c));
+  }
+  return c;
+}
+
+describe("letture AI dedicate al Dossier", () => {
+  it("la partecipazione legge solo l'avviso, il dossier perizia e avviso", () => {
+    const p = contenutoDossier(richiesta("partecipazione")).map((b) => (b.type === "text" ? b.text : ""));
+    expect(p).toHaveLength(2);
+    expect(p[0]).toContain("Avviso di vendita: avviso.pdf");
+    expect(p.join("\n")).not.toContain("Perizia: perizia.pdf");
+    const d = contenutoDossier(richiesta("dossier")).map((b) => (b.type === "text" ? b.text : ""));
+    expect(d).toHaveLength(3);
+    expect(d[0]).toContain("[[pagina 1]]");
+  });
+
+  it("senza avviso la partecipazione non chiama l'AI", async () => {
+    const r = richiesta("partecipazione");
+    r.documenti = r.documenti.filter((d) => d.ruolo !== "avviso");
+    const finto = { messages: { parse: () => Promise.reject(new Error("non va chiamata")) } };
+    expect(await leggiDossier(finto as never, r)).toMatchObject({ ok: false, errore: "nessun documento da leggere" });
+  });
+
+  it("gli schemi non hanno campi facoltativi né alternative (limite dello schema)", () => {
+    for (const schema of [LetturaPartecipazione, LetturaDossier]) {
+      const json = zodOutputFormat(schema).schema;
+      expect(conta(json)).toEqual({ facoltativi: 0, alternative: 0 });
+    }
+  });
+
+  it("le modalità previste: presenza, sincrona, asincrona, mista e «non indicata» (mai indovinare)", () => {
+    expect([...MODALITA]).toEqual(["in presenza", "telematica sincrona", "telematica asincrona", "sincrona mista", "non indicata"]);
+    expect(SISTEMA_PARTECIPAZIONE).toContain("«non indicata»");
+  });
+
+  it("niente nomi, recapiti o IBAN; le pagine non si inventano", () => {
+    for (const s of [SISTEMA_PARTECIPAZIONE, SISTEMA_DOSSIER]) {
+      expect(s).toContain("Mai nomi e cognomi di persone");
+      expect(s).toContain("Mai un IBAN");
+      expect(s).toContain("Non inventare mai un numero di pagina");
+    }
+    expect(SISTEMA_DOSSIER).toContain("NON fare un punto sull'occupazione");
+    expect(SISTEMA_DOSSIER).toContain("Non promettere mai quando l'immobile sarà libero");
+  });
+
+  it("la lettura della Scheda resta com'è: continua a ignorare le regole di partecipazione", () => {
+    const sorgente = readFileSync(new URL("../src/perizie/estrazione.ts", import.meta.url), "utf8");
+    expect(sorgente).toMatch(/non servono modalità di partecipazione, cauzione, saldo/);
+  });
+
+  it("una lettura completa passa lo schema", async () => {
+    const lettura = {
+      modalita: "in presenza", modalita_pagina: 6, dove: "Associazione Notarile, via Roma 28", gestore: "", termine_offerte: "2 febbraio 2027, ore 12:00",
+      come_si_presenta: "Busta chiusa.", busta_esterno: "nessuna scritta", offerta_indicazioni: "tempo di pagamento", documenti: ["Offerta in bollo da 16 €"], cauzione_misura: "10% del prezzo offerto",
+      cauzione_come: "Assegno circolare non trasferibile", cauzione_intestazione: "Procedura esecutiva RGE n. 24/2026", cauzione_pagina: 7,
+      chi_puo_offrire: "Chiunque tranne il debitore", data_gara: "3 febbraio 2027, ore 9:00", gara_come: "In sala", rilancio_minimo: "1.000 €",
+      rilancio_tempo: "entro due minuti", saldo_termine: "entro 120 giorni", sotto_base: "", sotto_base_pagina: 0, visita: "", pagine_regole: "6-12",
+      recapiti_custode_pagina: 1, modello_offerta: "",
+    };
+    expect(LetturaPartecipazione.parse(lettura).modalita).toBe("in presenza");
+    const finto = {
+      messages: {
+        parse: (richiestaApi: { system: string }) => {
+          expect(richiestaApi.system).toBe(SISTEMA_PARTECIPAZIONE);
+          return Promise.resolve({ stop_reason: "end_turn", parsed_output: lettura, usage: { input_tokens: 10, output_tokens: 5 } });
+        },
+      },
+    };
+    const r = await leggiDossier(finto as never, richiesta("partecipazione"));
+    expect(r).toMatchObject({ ok: true, tipo: "partecipazione", tokenIngresso: 10, tokenUscita: 5 });
+  });
+});

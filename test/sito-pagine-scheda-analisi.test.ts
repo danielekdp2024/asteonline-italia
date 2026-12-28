@@ -10,12 +10,13 @@ import { planimetriePronte } from "../src/sito/pubblico.js";
 const app = readFileSync("sito/app.js", "utf8");
 const home = readFileSync("sito/index.html", "utf8");
 const pagamento = readFileSync("sito/pagamento.html", "utf8");
+const LINK_PVP = "Link diretto all'asta sul Portale delle Vendite Pubbliche";
 const analisi = readFileSync("sito/analisi.html", "utf8");
 const pezzo = (testo: string, nome: string) => testo.slice(testo.indexOf(`// <${nome}>`), testo.indexOf(`// </${nome}>`));
-const { vociScheda, planimetriaInScheda, storiaInScheda, notaPrezzoBase, linkPvp, LEGGI_PERIZIA } = new Function(
-  `${pezzo(app, "punti")}; return { vociScheda, planimetriaInScheda, storiaInScheda, notaPrezzoBase, linkPvp, LEGGI_PERIZIA };`)() as {
+const { vociScheda, planimetriaInScheda, storiaInScheda, notaPrezzoBase, LEGGI_PERIZIA } = new Function(
+  `${pezzo(app, "punti")}; return { vociScheda, planimetriaInScheda, storiaInScheda, notaPrezzoBase, LEGGI_PERIZIA };`)() as {
   vociScheda: (f: unknown, a: unknown) => string[]; storiaInScheda: (f: unknown, a: unknown) => boolean;
-  notaPrezzoBase: (a: unknown) => string; linkPvp: (a: unknown) => string; LEGGI_PERIZIA: string;
+  notaPrezzoBase: (a: unknown) => string; LEGGI_PERIZIA: string;
   planimetriaInScheda: (f: unknown, a: unknown) => boolean };
 
 // Interruttori di sito/funzioni-scheda.js: il testo che il visitatore vede con un dato insieme di voci accese.
@@ -44,31 +45,32 @@ describe("punti di attenzione: i testi", () => {
   it("voci del riquadro «Che cosa aggiunge la Scheda Analisi»: uguali per tutte le aste, salvo categoria e interruttori", () => {
     const casa = { cat: "residenziale" };
     const FISSE = ["Chi occupa l'immobile", "Abusi e difformità", "Costi e spese a tuo carico indicati in perizia", "Punti di attenzione"];
-    expect(vociScheda(SPENTE, casa)).toEqual([...FISSE, "Confronto con i prezzi della zona", "Cosa controllare prima di offrire"]);
+    expect(vociScheda(SPENTE, casa)).toEqual([...FISSE, "Confronto con i prezzi della zona", "Cosa controllare prima di offrire", LINK_PVP]);
     // le voci sono le stesse per ogni abitazione: non dipendono da niente che venga dalla perizia
     expect(vociScheda(SPENTE, { ...casa, npa: 3, grave: true, descrAi: null })).toEqual(vociScheda(SPENTE, casa));
     // il confronto con la zona nel PDF c'è solo per le abitazioni
-    expect(vociScheda(SPENTE, { cat: "commerciale" })).toEqual([...FISSE, "Cosa controllare prima di offrire"]);
+    expect(vociScheda(SPENTE, { cat: "commerciale" })).toEqual([...FISSE, "Cosa controllare prima di offrire", LINK_PVP]);
     // interruttori: si promette solo ciò che il PDF contiene
     expect(vociScheda(ACCESE, { ...casa, storia: true, plan: true })).toEqual(["Chi occupa l'immobile", "Abusi e difformità", "Costi e spese a tuo carico indicati in perizia",
       "Quanto ti costa davvero: il costo totale stimato dell'operazione", "Punti di attenzione, con la pagina della perizia", "Confronto con i prezzi della zona",
-      "Storia dei ribassi", "Planimetria", "Cosa controllare prima di offrire"]);
-    expect(vociScheda(ACCESE, casa)).toHaveLength(7);                                   // funzione attiva ma l'asta non ha storia né planimetria
-    expect(vociScheda(SPENTE, { ...casa, storia: true, plan: true })).toHaveLength(6);  // l'asta le ha ma la funzione è spenta
+      "Storia dei ribassi", "Planimetria", "Cosa controllare prima di offrire", LINK_PVP]);
+    expect(vociScheda(ACCESE, casa)).toHaveLength(8);                                   // funzione attiva ma l'asta non ha storia né planimetria
+    expect(vociScheda(SPENTE, { ...casa, storia: true, plan: true })).toHaveLength(7);  // l'asta le ha ma la funzione è spenta
     expect(vociScheda(SPENTE, casa).join(" ")).not.toMatch(/costo totale|pagina della perizia|Planimetria|Storia/);
     expect(storiaInScheda({ storia: true }, { storia: "sì" })).toBe(false);             // solo true
     // niente più lucchetti nella pagina dell'asta (Daniele, 28/12/2026); la figura del passo 2 in home è un'altra cosa
     expect(app).not.toMatch(/Disponibile nella Scheda Analisi|🔒|NELLA_SCHEDA|data-vai-analisi|kpi sa/);
     expect(home.slice(home.indexOf('<main id="vista-scheda"'))).not.toMatch(/Disponibile nella Scheda Analisi|🔒|data-vai-analisi/);
   });
-  it("su tutte le aste: l'invito a leggere la perizia e il link all'asta sul PVP", () => {
+  it("su tutte le aste: l'invito a leggere la perizia; il link all'asta sul PVP non c'è più, sta solo nella Scheda Analisi", () => {
     expect(LEGGI_PERIZIA).toBe("Prima di offrire leggi la perizia: può segnalare abusi, occupazione o spese a tuo carico.");
     expect(home).toContain('<strong id="sc-leggi-perizia">' + LEGGI_PERIZIA + "</strong>");
-    expect(home).toContain('<a id="sc-pvp" href="https://pvp.giustizia.it" target="_blank" rel="noopener">Apri l\'asta sul Portale delle Vendite Pubbliche</a>');
-    expect(app).toContain("$('sc-pvp').href = linkPvp(a);");
-    expect(linkPvp({ id: 9000001, pvp: "https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001" })).toBe("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001");
-    expect(linkPvp({ id: 9000001, pvp: "https://altro.example/x" })).toBe("https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=9000001");
-    expect(linkPvp({ id: "x" })).toBe("https://pvp.giustizia.it");
+    for (const no of ["sc-pvp", "linkPvp", "Apri l'asta sul Portale", "giustizia.it", "detail_annuncio", "idAnnuncio"]) {
+      expect(home, no).not.toContain(no);
+      expect(app, no).not.toContain(no);
+    }
+    // il link è una voce di ciò che la Scheda Analisi aggiunge
+    expect(vociScheda(SPENTE, {}).at(-1)).toBe("Link diretto all'asta sul Portale delle Vendite Pubbliche");
   });
   it("prezzo base: via dalle card, resta nei dati della vendita con la sua spiegazione", () => {
     const carta = app.slice(app.indexOf("function card(a, prezzi){"), app.indexOf("// </card>"));
@@ -135,15 +137,17 @@ describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
   });
   it("descrizione, sottotitolo, passo 2, esempio di ricerca, FAQ", () => {
     for (const t of [
-      `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e link agli atti sono gratuiti.">`,
+      `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e dati della procedura sono gratuiti.">`,
       // sotto il titolo: due righe, l'inizio in grassetto; «Scheda Analisi» porta alla sezione dei prezzi (Daniele, 28/12/2026)
-      `<p><strong>Gratis, in tutta Italia:</strong> compila i campi e trova prezzo, data di vendita, descrizione e link agli atti di ogni asta.</p>`,
+      `<p><strong>Gratis, in tutta Italia:</strong> compila i campi e trova prezzo, data di vendita, descrizione e dati della procedura di ogni asta.</p>`,
       `<p><strong>Solo se vuoi approfondire:</strong> la <a href="#prezzi">Scheda Analisi</a>, con rischi e costi dell'asta che ti interessa. Le prime 2 sono gratuite, poi si acquista.</p>`,
       "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>",
-      "<span><i>Occupazione</i><b>Disponibile nella Scheda Analisi</b></span><span><i>Conformità</i><b>Disponibile nella Scheda Analisi</b></span>",
+      // figura del passo 2 senza lucchetti (Daniele, 28/12/2026): mostra dati gratuiti
+      "<span><i>Data di vendita</i><b>12/01/2027</b></span><span><i>Termine offerte</i><b>11/01/2027</b></span>",
+      `aria-label="La pagina di un'asta con offerta minima, data di vendita e termine delle offerte"`,
       `<button class="esempio" type="button">Casa con giardino in Tuscia</button>`,
       "Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia.",
-      "Le informazioni sull'asta (dati della vendita, descrizione, foto, link agli atti) sono sempre gratuite. Occupazione, conformità, rischi",
+      "Le informazioni sull'asta (dati della vendita, descrizione, foto, dati della procedura) sono sempre gratuite. Occupazione, conformità, rischi",
       "Le prime due Schede Analisi sono sempre gratuite.",
     ]) expect(home, t).toContain(t);
     for (const vecchio of ["Casa libera", "prima quelle con foto e libere", ">Libero<", "Nessuna difformità in perizia", "schede analisi", "Stato di occupazione e difformità sono quelli indicati"])

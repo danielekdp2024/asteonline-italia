@@ -210,11 +210,11 @@ export function datiPubblici(r: Riga, c: Contesto) {
     plan: r.planimetria_pronta === true ? true : undefined,
     // storia dei ribassi: solo «c'è» (true), per la voce con il lucchetto. Gli avvisi di vendita sono pubblici.
     storia: r.storia_ribassi === true ? true : undefined,
-    pvp: r.link_pvp,
     geo: r.lat != null && r.lon != null ? [r.lat, r.lon] : null,
     agg: r.ultimo_controllo ? r.ultimo_controllo.toISOString() : null,
   };
-  return { breve, scheda };
+  // il link all'asta sul Portale sta solo nella Scheda Analisi (Daniele, 28/12/2026): via da ogni testo dei due file
+  return { breve: senzaLinkPvpOvunque(breve), scheda: senzaLinkPvpOvunque(scheda) };
 }
 
 /** Campi che non devono esistere in nessun file pubblico, a nessun livello. */
@@ -222,11 +222,29 @@ export const CAMPI_VIETATI = ["occ", "ab", "stato_occupazione", "abusi", "occupa
   "costo_regolarizzazione", "spese_condominiali_insolute", "punti", "planimetria", "planimetrie",
   // Daniele, 21/12/2026: i punti di attenzione sono solo a pagamento, numero compreso; nessun segnale di problema grave
   "npa", "punti_attenzione", "grave", "gravi", "problema", "problemi", "problema_grave", "problemi_gravi", "testi_perizia",
-  "abusi_nota", "sintesi"];
+  "abusi_nota", "sintesi",
+  // Daniele, 28/12/2026: il link all'asta sul Portale delle Vendite Pubbliche sta solo nella Scheda Analisi a pagamento
+  "pvp", "link_pvp", "linkPvp"];
+/** Indirizzi del Portale delle Vendite Pubbliche: non devono comparire in nessun file pubblico, nemmeno dentro un testo. */
+export const RX_LINK_PVP = /(?:https?:\/\/)?(?:[\w-]+\.)*pvp\.giustizia\.it(?:[/?#](?:[^\s"'<>)]*[^\s"'<>).,;:])?)?/gi;
+/** Il testo senza gli indirizzi del Portale (capita che la descrizione ufficiale ne riporti uno). */
+export function senzaLinkPvp<T extends string | null | undefined>(testo: T): T {
+  // un testo senza indirizzi resta com'è, carattere per carattere
+  if (typeof testo !== "string" || !new RegExp(RX_LINK_PVP.source, "i").test(testo)) return testo;
+  return testo.replace(RX_LINK_PVP, "").replace(/[ \t]{2,}/g, " ").replace(/ ([.,;:])/g, "$1").trim() as T;
+}
+/** Lo stesso file, con ogni testo ripulito dagli indirizzi del Portale. */
+export function senzaLinkPvpOvunque<T>(o: T): T {
+  if (typeof o === "string") return senzaLinkPvp(o) as T;
+  if (Array.isArray(o)) return o.map(senzaLinkPvpOvunque) as T;
+  if (o && typeof o === "object" && !(o instanceof Date))
+    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, senzaLinkPvpOvunque(v)])) as T;
+  return o;
+}
 /** L'unico campo di testo che può nominare occupazione e conformità: la descrizione ufficiale del PVP. */
 const TESTO_UFFICIALE = new Set(["descr"]);
-/** Campi dell'annuncio ufficiale (luoghi, tribunale, lotto, link): non vengono dalla perizia, non si controllano. */
-const DELL_ANNUNCIO = new Set(["com", "pr", "prov", "reg", "trib", "ind", "rge", "lotto", "pvp", "tipoVendita", "mod", "cat", "kw"]);
+/** Campi dell'annuncio ufficiale (luoghi, tribunale, lotto): non vengono dalla perizia, non si controllano. */
+const DELL_ANNUNCIO = new Set(["com", "pr", "prov", "reg", "trib", "ind", "rge", "lotto", "tipoVendita", "mod", "cat", "kw"]);
 
 /**
  * Controllo sul file pubblico già costruito (indice o scheda): torna l'elenco di ciò che non dovrebbe esserci.
@@ -247,6 +265,8 @@ export function verificaPubblico(file: Record<string, unknown>, r?: Pick<Riga, "
     if (typeof o === "string" && RISERVATO.test(o)) problemi.push(`«${percorso}» parla di occupazione o conformità`);
   };
   visita(file, "");
+  // nessun indirizzo del Portale delle Vendite Pubbliche, in nessun campo (Daniele, 28/12/2026)
+  if (new RegExp(RX_LINK_PVP.source, "i").test(JSON.stringify(file))) problemi.push("link al Portale delle Vendite Pubbliche");
   if ("plan" in file && file.plan !== undefined && file.plan !== true) problemi.push("plan può essere solo true o assente");
   if ("storia" in file && file.storia !== undefined && file.storia !== true) problemi.push("storia può essere solo true o assente");
   if ("rib" in file && file.rib !== undefined && file.rib !== true) problemi.push("rib può essere solo true o assente");

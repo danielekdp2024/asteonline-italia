@@ -203,12 +203,10 @@ describe("termine sbagliato alla fonte: non si mostra, la scheda rimanda al PVP"
     // la scheda pubblica la costruisce pubblico.ts
     expect(readFileSync("src/sito/pubblico.ts", "utf8")).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
   });
-  it("la frase è quella decisa, con il link alla pagina dell'asta sul PVP", () => {
-    expect(f.termineDaVerificare(4674225)).toBe(
-      'Termine da verificare sul <a href="https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=4674225" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>',
-    );
-    // numero non valido: il link porta al portale, mai a un indirizzo costruito con testo qualunque
-    expect(f.termineDaVerificare('1"><script>')).toContain('href="https://pvp.giustizia.it"');
+  it("la frase è quella decisa, senza link: il link al Portale sta solo nella Scheda Analisi (Daniele, 28/12/2026)", () => {
+    expect(f.termineDaVerificare(4674225)).toBe("Termine da verificare sul Portale delle Vendite Pubbliche");
+    // qualunque cosa arrivi, nella frase non entra nulla
+    expect(f.termineDaVerificare('1"><script>')).toBe("Termine da verificare sul Portale delle Vendite Pubbliche");
   });
   it("nella scheda compare al posto del termine, solo se il termine non c'è e la scheda è segnata", () => {
     expect(app).toContain("else if (a.termVer) v.push({ k: 'verifica', e: 'Termine offerte', v: termineDaVerificare(a.id), n: '', html: true });");

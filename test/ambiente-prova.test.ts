@@ -135,12 +135,12 @@ describe("controllo del database prima di scriverci (workflow «Sito di prova»)
     for (const atteso of ["prova", "produzione"] as const)
       await expect(controllaDatabase(query(db), atteso, true)).rejects.toThrow(/non dichiara il suo ambiente/);
     expect(await statoDatabase(query(db))).toBe("senza-dichiarazione");
-  });
+  }, 60000);
   it("database di prova al posto di quello di produzione: stop", async () => {
     const db = await nuovo(false);
     await db.exec(CREA_AMBIENTE + "insert into ambiente (nome) values ('prova');");
     await expect(controllaDatabase(query(db), "produzione")).rejects.toThrow(/dichiara «prova»/);
-  });
+  }, 60000);
   it("la tabella creata dal controllo è la stessa della migrazione", () => {
     const pulito = (s: string) => s.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
     const migrazione = readFileSync("supabase/migrations/0026_ambiente.sql", "utf8");

@@ -8,6 +8,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { conAccentiOvunque } from "./accenti.js";
 import { z } from "zod/v4";
 
 export const MODELLO_PERIZIE = process.env.MODELLO_PERIZIE || "claude-haiku-5-5";
@@ -183,7 +184,11 @@ e compila la scheda del lotto indicato. Regole:
   indirizzo, descrizione) per scegliere il lotto giusto. Se non ci riesci, lotto_trovato = false.
 - Se il lotto ha più unità (es. appartamento + box), mettile tutte in "unita", l'abitazione per prima.
 - Se una perizia è indicata come "accorciata", mancano delle pagine: se il dato non c'è, metti null.
-- Numeri come numeri (es. 85.5, 3200), senza simboli. Il testo può avere errori di riconoscimento.`;
+- Numeri come numeri (es. 85.5, 3200), senza simboli. Il testo può avere errori di riconoscimento.
+- Scrivi in italiano corretto, con le lettere accentate: "difformità", "unità", "agibilità", "conformità", "proprietà",
+  "più", "già", "perché", "può", "è regolarizzabile". Mai senza accento ("difformita", "e regolarizzabile") e mai con
+  l'apostrofo al posto dell'accento ("unita'", "e'"). I nomi dei campi sono senza accenti solo per ragioni tecniche: nei
+  valori gli accenti vanno sempre messi, anche se nella perizia mancano.`;
 
 export interface DatiAnnuncio {
   id: number;
@@ -264,7 +269,8 @@ export async function leggiPerizia(
     messages: [{ role: "user", content: contenuto(annuncio, perizie, o) }],
     output_config: { format: zodOutputFormat(o.schema === "estesa" ? SchedaPeriziaEstesaApi : SchedaPerizia) },
   });
-  const letta = r.stop_reason === "end_turn" ? (r.parsed_output ?? null) : null;
+  // gli accenti che il modello a volte tralascia («difformita», «unita'»): rimessi dove non ci sono dubbi (accenti.ts)
+  const letta = r.stop_reason === "end_turn" && r.parsed_output ? conAccentiOvunque(r.parsed_output) : null;
   return {
     scheda: letta && !("stato_occupazione_nota" in letta) ? { stato_occupazione_nota: null, ...letta } : letta,
     stop: r.stop_reason,

@@ -221,8 +221,16 @@ che nella perizia non ci sono: opere non regolarizzabili da rimuovere, bonifiche
 Valgono come documento più recente. Dell'avviso non servono modalità di partecipazione, cauzione, saldo e spese di
 trasferimento. I valori restano quelli della PERIZIA: valore_stima_euro è il valore finale del perito dopo gli
 abbattimenti (anche se è vicino al prezzo base dell'avviso), valore_mercato_euro quello prima. In avvertenze_acquirente non
-riportare le clausole uguali in ogni avviso (vendita a corpo e non a misura, assenza di garanzia per vizi, termine di 120
-giorni per la domanda di sanatoria, cancellazione delle formalità): solo ciò che riguarda QUESTO immobile.
+riportare le clausole uguali in ogni avviso (vendita a corpo e non a misura, nello stato di fatto e di diritto, assenza
+di garanzia per vizi, termine di 120 giorni per la domanda di sanatoria, fabbricato anteriore o posteriore al 1967 o al
+R.D. 1265/1934, cancellazione delle formalità, spese di trasferimento): solo ciò che riguarda QUESTO immobile.
+Parti comuni: se le opere abusive o da rimuovere stanno nelle parti comuni dell'edificio (cortile comune, area
+condominiale) e non nell'immobile in vendita, scrivilo in avvertenze_acquirente dicendo nella stessa frase dove sono
+("nell'area condominiale", "nelle parti comuni") e chi le deve rimuovere, se il documento lo dice. conformita_urbanistica
+e conformita_catastale riguardano SOLO l'immobile in vendita: le opere sulle parti comuni non le cambiano.
+Ogni avvertenza è una frase completa, che si capisce da sola; separa le avvertenze con ";" e non usare il punto e
+virgola dentro una stessa avvertenza. Non ripetere in avvertenze_acquirente lo stato di occupazione già scritto nei campi
+dell'occupazione.
 Se la perizia non indica l'occupazione e l'avviso sì, usa l'avviso; se l'avviso dice solo "occupato" senza dire da chi, o
 che è stato emesso l'ordine di liberazione, scrivilo in avvertenze_acquirente. Vanno in avvertenze_acquirente anche: la
 vendita soggetta (o che può essere soggetta) a IVA; unità o locali non censiti in catasto; morosità o pendenze verso il

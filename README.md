@@ -103,6 +103,7 @@ gh workflow run raccolta.yml
 |---|---|
 | `npm run raccolta` | Raccolta completa (produzione: Supabase + Drive) |
 | `npm run db:ambiente -- prova` | Si ferma se il database di `DATABASE_URL` non è dell'ambiente indicato (`prova` o `produzione`) |
+| `npm run prova:riempi` | Riempie il database di PROVA con le aste del Lazio dai file pubblici del sito (solo nell'ambiente «prova») |
 | `npm run raccolta -- --locale --limite 10` | Prova su 10 aste con database e documenti in locale (`.cache/`) |
 | `npm run raccolta -- --solo-ricontrollo` | Solo l'aggiornamento delle aste già note |
 | `npm run raccolta -- --solo-perizie --perizie 20` | Solo lettura delle perizie con l'AI, per 20 aste (nessuna richiesta al PVP) |
@@ -223,6 +224,12 @@ nomi della produzione, nell'ambiente **prova** di GitHub (Settings → Environme
   viene rifiutato dal PHP, e una chiamata arrivata al database sbagliato viene rifiutata dal database.
 - **Database.** A ogni pubblicazione il workflow applica al database di prova le migrazioni mancanti. Un database
   vuoto viene dichiarato «prova»; uno che dichiara «produzione» non viene toccato.
+- **Aste di prova.** A ogni pubblicazione il workflow riempie il database di prova con le aste del Lazio prese dai
+  file **pubblici** del sito vero (`dati/indice.json` e 50 schede `dati/aste/<numero>.json`), poi esporta i dati sul
+  sito di prova, senza foto. Nessun dato arriva dal database vero: il lavoro non lo conosce. Occupazione e difformità
+  non entrano; richieste, crediti, pagamenti e iscritti non vengono toccati. Scrive solo se il database si dichiara
+  «prova» (`npm run prova:riempi`, `src/sito/riempi-prova.ts`).
+- **Impostazioni PHP di prova.** I due modelli con i segnaposto e le istruzioni sono in `docs/sito-di-prova/`.
 
 ## Aggiungere una provincia
 

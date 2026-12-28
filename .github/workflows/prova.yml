@@ -13,11 +13,6 @@ on:
   push:
     branches: [prova]
   workflow_dispatch:
-    inputs:
-      dati:
-        description: "Esporta anche le aste dal database di prova (serve che il database di prova contenga delle aste)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -80,9 +75,17 @@ jobs:
           HTPASSWD_PERCORSO: ${{ vars.HTPASSWD_PERCORSO }}
         run: npm run prova:pubblica
 
-      # Facoltativo, solo a mano: le aste del database di prova (senza foto: non usa Drive).
+      # Le aste di prova (28/12/2026): il Lazio dai file PUBBLICI del sito vero, indice e 50 schede. Nessun dato dal
+      # database vero: questo lavoro non lo conosce. Scrive solo se il database si dichiara «prova»; occupazione e
+      # difformità non entrano; richieste, crediti, pagamenti e iscritti non si toccano (src/sito/riempi-prova.ts).
+      - name: Database di prova, aste dai file pubblici
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run prova:riempi
+
+      # I dati delle aste sul sito di prova, dal database di prova (senza foto: non usa Drive).
       - name: Dati delle aste dal database di prova
-        if: github.event_name == 'workflow_dispatch' && inputs.dati
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FTP_HOST: ${{ secrets.FTP_HOST }}

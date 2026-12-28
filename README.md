@@ -230,6 +230,14 @@ nomi della produzione, nell'ambiente **prova** di GitHub (Settings → Environme
   non entrano; richieste, crediti, pagamenti e iscritti non vengono toccati. Scrive solo se il database si dichiara
   «prova» (`npm run prova:riempi`, `src/sito/riempi-prova.ts`).
 - **Impostazioni PHP di prova.** I due modelli con i segnaposto e le istruzioni sono in `docs/sito-di-prova/`.
+- **Pagina del fornitore e memoria del fornitore (28/12/2026).** Nella cartella dell'hosting restano i file di Aruba
+  (`index.php` «Sito in costruzione»): non si cancellano, e `.htaccess` dice al server di aprire `index.html`
+  (`DirectoryIndex`). Dopo aver caricato la protezione il lavoro chiede al sito fino a 6 volte, a 30 secondi di
+  distanza, prima di fermarsi per il 401 mancante: la cache di Aruba (HiSpeed Cache, da tenere spenta) può mostrare
+  per qualche minuto la pagina vecchia.
+- **Verifica finale** (`npm run prova:verifica`, ultimo passo): con la password si aprono la nostra pagina, una pagina
+  interna, un'immagine, l'indice e una scheda; subito dopo, senza password, devono rispondere 401. Poi conta le aste
+  del Lazio nell'indice e le schede complete. L'esito è nel riepilogo del lavoro su GitHub.
 
 ## Aggiungere una provincia
 

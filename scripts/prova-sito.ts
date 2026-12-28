@@ -15,7 +15,7 @@ const leggi: Leggi = async (url, accesso) => {
     headers: accesso ? { Authorization: "Basic " + Buffer.from(`${accesso.utente}:${accesso.password}`).toString("base64") } : {},
     signal: AbortSignal.timeout(30_000),
   });
-  return { stato: r.status, robots: r.headers.get("x-robots-tag") };
+  return { stato: r.status, robots: r.headers.get("x-robots-tag"), corpo: await r.text().catch(() => "") };
 };
 
 /** La password come la vuole Apache (apr1). Passa da openssl sull'ingresso standard: mai tra gli argomenti. */

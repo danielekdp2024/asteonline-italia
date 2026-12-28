@@ -20,6 +20,7 @@
     "db:ambiente": "tsx scripts/ambiente-database.ts",
     "prova:pubblica": "tsx scripts/prova-sito.ts",
     "prova:riempi": "tsx scripts/riempi-prova.ts",
+    "prova:verifica": "tsx scripts/verifica-prova.ts",
     "db:pulizia": "tsx scripts/pulizia-richieste.ts",
     "sito:esporta": "tsx src/sito/esporta.ts",
     "gestione:locale": "tsx scripts/gestione-locale.ts",

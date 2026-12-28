@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "drive:prova": "tsx scripts/prova-drive.ts",
     "db:migra": "tsx scripts/migra.ts",
+    "db:ritorno-0031-0032": "tsx scripts/ritorno-0031-0032.ts",
     "db:ambiente": "tsx scripts/ambiente-database.ts",
     "prova:pubblica": "tsx scripts/prova-sito.ts",
     "prova:riempi": "tsx scripts/riempi-prova.ts",

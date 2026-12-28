@@ -15,3 +15,5 @@ sito/dati/
 # impostazioni del modulo consulenza (solo su Aruba, mai nel repo)
 sito/impostazioni-consulenza.php
 sito/impostazioni-coda.php
+# il segnale «questo è il sito di prova»: lo scrive il workflow «Sito di prova» sul suo hosting, mai nel repo
+sito/ambiente-sito.php

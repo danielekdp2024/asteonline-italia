@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 // solo il testo del sorgente: importare esporta.ts lancerebbe l'esportazione (main() all'avvio, vuole il database)
 
-const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
+// dal 21/12 i dati pubblici di un'asta li costruisce pubblico.ts: le due parti si leggono insieme
+const sorgente = readFileSync("src/sito/esporta.ts", "utf8") + readFileSync("src/sito/pubblico.ts", "utf8");
 
 describe("sito: solo foto del PVP, perizie da tutti i portali", () => {
   it("la galleria legge solo immagini con fonte 'pvp'", () => {

@@ -79,7 +79,11 @@ describe("esportazione: per un'asta scaduta resta solo l'avviso", () => {
     const blocco = sorgente.slice(salto, sorgente.indexOf("}", sorgente.indexOf("continue;", salto)));
     expect(blocco).toContain("schedaScaduta(");
     expect(blocco).toContain("continue;");
-    for (const dopo of ["preparaFoto(", "indice.push(breve)", "tutte.push(id)", "const scheda = {"]) expect(sorgente.indexOf(dopo)).toBeGreaterThan(salto);
+    // la scheda pubblica nasce in pubblico.ts (datiPubblici): anche quella viene dopo il salto
+    for (const dopo of ["preparaFoto(", "indice.push(breve)", "tutte.push(id)", "datiPubblici(r, { nFoto, oggi })"]) expect(sorgente.indexOf(dopo)).toBeGreaterThan(salto);
+    // l'avviso è un file pubblico: la tipologia è quella ripulita e passa dallo stesso controllo delle schede
+    expect(blocco).toContain("tip: tipologiaPubblica(r)");
+    expect(blocco).toContain("verificaPubblico(avviso");
   });
   it("l'avviso non si cancella come scheda uscita e conta nel controllo del calo; le foto online si tolgono", () => {
     expect(sorgente).toContain("new Set([...tutte, ...scadute].map((id) => `${id}.json`))");
@@ -196,17 +200,16 @@ describe("termine sbagliato alla fonte: non si mostra, la scheda rimanda al PVP"
   it("l'esportazione segna la scheda (termVer) e non pubblica il termine", () => {
     const sorgente = readFileSync("src/sito/esporta.ts", "utf8");
     expect(sorgente).toContain("${TERMINE_DA_VERIFICARE} termine_da_verificare,");
-    expect(sorgente).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
+    // la scheda pubblica la costruisce pubblico.ts
+    expect(readFileSync("src/sito/pubblico.ts", "utf8")).toContain("...(r.termine_da_verificare ? { termVer: true } : {}),");
   });
-  it("la frase è quella decisa, con il link alla pagina dell'asta sul PVP", () => {
-    expect(f.termineDaVerificare(4674225)).toBe(
-      'Termine da verificare sul <a href="https://pvp.giustizia.it/pvp/it/detail_annuncio.page?idAnnuncio=4674225" target="_blank" rel="noopener">Portale delle Vendite Pubbliche</a>',
-    );
-    // numero non valido: il link porta al portale, mai a un indirizzo costruito con testo qualunque
-    expect(f.termineDaVerificare('1"><script>')).toContain('href="https://pvp.giustizia.it"');
+  it("la frase è quella decisa, senza link: il link al Portale sta solo nella Scheda Analisi (Daniele, 28/12/2026)", () => {
+    expect(f.termineDaVerificare(4674225)).toBe("Termine da verificare sul Portale delle Vendite Pubbliche");
+    // qualunque cosa arrivi, nella frase non entra nulla
+    expect(f.termineDaVerificare('1"><script>')).toBe("Termine da verificare sul Portale delle Vendite Pubbliche");
   });
   it("nella scheda compare al posto del termine, solo se il termine non c'è e la scheda è segnata", () => {
-    expect(app).toContain("a.termVer ? ['Termine offerte', termineDaVerificare(a.id), true] : null,");
+    expect(app).toContain("else if (a.termVer) v.push({ k: 'verifica', e: 'Termine offerte', v: termineDaVerificare(a.id), n: '', html: true });");
     // l'asta con il termine da verificare resta aperta fino alla vendita
     expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2026-12-26T10:00")).toBe(false);
     expect(f.astaScaduta({ termVer: true, termine: null, data: "2027-01-14T10:00" }, "2027-01-14T10:00")).toBe(true);

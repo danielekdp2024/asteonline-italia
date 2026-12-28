@@ -59,6 +59,21 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: npm run db:migra && npm run db:ambiente -- prova
+      # Ritorno indietro dalle migrazioni 0031 e 0032 (Daniele, 28/12/2026: «prima prepara e prova sul database di prova il
+      # comando per tornare indietro»). Solo qui, sul database che si dichiara «prova»: prima a vuoto (esegue, controlla,
+      # annulla), poi davvero; alla fine le due migrazioni vengono riapplicate e si controlla che siano di nuovo attive.
+      - name: Database di prova, ritorno indietro dalle migrazioni 0031 e 0032 e riapplicazione
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          npm run db:ambiente -- prova
+          npm run db:ritorno-0031-0032
+          npm run db:ritorno-0031-0032 -- --applica
+          npm run db:ritorno-0031-0032 | tee /dev/stderr | grep -q "migrazioni segnate nessuna delle due; funzioni nella versione nuova: nessuna"
+          npm run db:migra
+          npm run db:ritorno-0031-0032 | tee /dev/stderr | grep -q "funzioni nella versione nuova: richiesta_crea, richiesta_crea_asta, richiesta_stato"
+          npm run db:ambiente -- prova
 
       # Protezione (password e noindex) caricata e verificata per prima; poi le pagine.
       - name: Pubblica il sito di prova

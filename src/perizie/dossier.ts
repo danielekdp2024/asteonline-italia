@@ -19,10 +19,16 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod/v4";
 import { MODELLO_PERIZIE } from "./estrazione.js";
 
-export const VERSIONE_LETTURA_DOSSIER = 1;
+export const VERSIONE_LETTURA_DOSSIER = 2;
 
 /** Le modalità di vendita che il Dossier sa spiegare. «non indicata»: mai indovinare. */
 export const MODALITA = ["in presenza", "telematica sincrona", "telematica asincrona", "sincrona mista", "non indicata"] as const;
+
+/** Il tipo di procedura: decide come si chiama (non sempre «RGE») e chi la conduce (non sempre il «delegato»). */
+export const PROCEDURE = ["esecuzione immobiliare", "liquidazione controllata", "liquidazione giudiziale", "fallimento", "concordato preventivo",
+  "divisione giudiziale", "altra", "non indicata"] as const;
+export const FIGURE = ["delegato", "liquidatore", "curatore", "commissario", "non indicata"] as const;
+export const DOCUMENTI = ["perizia", "avviso"] as const;
 
 // Ogni campo è obbligatorio: il dato assente è la stringa vuota (o 0 per le pagine). Così lo schema non ha campi
 // facoltativi né alternative, che sono quelli contati dal limite dello schema.
@@ -52,6 +58,19 @@ export const LetturaPartecipazione = z.object({
   pagine_regole: z.string(),
   recapiti_custode_pagina: z.number().int(),
   modello_offerta: z.string(),
+  procedura_tipo: z.enum(PROCEDURE),
+  procedura_numero: z.string(),
+  figura_vendita: z.enum(FIGURE),
+  figura_pagina: z.number().int(),
+  figura_frase: z.string(),
+  termine_offerte_pagina: z.number().int(),
+  termine_offerte_frase: z.string(),
+  data_gara_pagina: z.number().int(),
+  data_gara_frase: z.string(),
+  compenso_euro: z.number(),
+  compenso_cosa: z.string(),
+  compenso_pagina: z.number().int(),
+  compenso_frase: z.string(),
 });
 export type LetturaPartecipazione = z.infer<typeof LetturaPartecipazione>;
 
@@ -66,11 +85,12 @@ export const LetturaDossier = z.object({
       tema: z.enum(TEMI),
       perizia_pagina: z.number().int(),
       avviso_pagina: z.number().int(),
+      frase_documento: z.enum(DOCUMENTI),
+      frase: z.string(),
+      gravita: z.number().int(),
+      costo_o_rischio: z.boolean(),
     }),
   ),
-  occupazione_fatto: z.string(),
-  occupazione_perizia_pagina: z.number().int(),
-  occupazione_avviso_pagina: z.number().int(),
   parti_comuni_accenno: z.string(),
   stato_accenno: z.string(),
   rischi_titolo: z.string(),
@@ -87,10 +107,99 @@ export const LetturaDossier = z.object({
   per_abitarci: z.array(z.string()),
   per_investimento: z.array(z.string()),
   da_aggiungere: z.array(z.object({ voce: z.string(), nota: z.string() })),
-  domande: z.array(z.object({ testo: z.string(), perizia_pagina: z.number().int(), avviso_pagina: z.number().int() })),
-  controlli: z.array(z.object({ testo: z.string(), perizia_pagina: z.number().int() })),
+  domande: z.array(z.object({ testo: z.string(), perizia_pagina: z.number().int(), avviso_pagina: z.number().int(), punto: z.number().int() })),
+  controlli: z.array(z.object({ testo: z.string(), perizia_pagina: z.number().int(), punto: z.number().int() })),
 });
 export type LetturaDossier = z.infer<typeof LetturaDossier>;
+
+export const TIPI_COSTO = ["regolarizzazione edilizia", "pratica catastale", "opere di ripristino o demolizione", "impianti", "certificazioni",
+  "spese condominiali", "altro"] as const;
+export const IRREGOLARITA = ["conforme", "difformita", "abusi", "non indicato"] as const;
+export const REGOLARIZZABILE = ["si", "no", "in parte", "non indicato"] as const;
+export const STATI_OCCUPAZIONE = ["libero", "abitato dal debitore", "abitato senza titolo", "locazione opponibile", "locazione non opponibile",
+  "altro titolo", "non indicato"] as const;
+
+/** I FATTI: ogni importo, data, dato catastale, abuso, occupazione e vincolo con il documento, la pagina e la frase esatta
+ *  da cui viene. Il servizio cerca la frase nel testo della pagina: ciò che non si trova non entra nel dossier. */
+export const LetturaFatti = z.object({
+  costi: z.array(z.object({
+    voce: z.string(),
+    importo_euro: z.number(),
+    tipo: z.enum(TIPI_COSTO),
+    documento: z.enum(DOCUMENTI),
+    pagina: z.number().int(),
+    frase: z.string(),
+    gia_sottratto_dalla_stima: z.boolean(),
+  })),
+  irregolarita: z.enum(IRREGOLARITA),
+  irregolarita_cosa: z.string(),
+  regolarizzabile: z.enum(REGOLARIZZABILE),
+  irregolarita_documento: z.enum(DOCUMENTI),
+  irregolarita_pagina: z.number().int(),
+  irregolarita_frase: z.string(),
+  parti_comuni_abusi: z.boolean(),
+  parti_comuni_cosa: z.string(),
+  parti_comuni_pagina: z.number().int(),
+  parti_comuni_frase: z.string(),
+  occupazione_perizia: z.enum(STATI_OCCUPAZIONE),
+  occupazione_perizia_pagina: z.number().int(),
+  occupazione_perizia_frase: z.string(),
+  occupazione_avviso: z.enum(STATI_OCCUPAZIONE),
+  occupazione_avviso_pagina: z.number().int(),
+  occupazione_avviso_frase: z.string(),
+  locazione_canone_euro: z.number(),
+  locazione_canone_periodo: z.enum(["anno", "mese", "non indicato"]),
+  locazione_durata: z.string(),
+  locazione_scadenza: z.string(),
+  locazione_disdetta_entro: z.string(),
+  locazione_rinnovo: z.string(),
+  locazione_documento: z.enum(DOCUMENTI),
+  locazione_pagina: z.number().int(),
+  locazione_frase: z.string(),
+  spese_arretrate_euro: z.number(),
+  spese_arretrate_documento: z.enum(DOCUMENTI),
+  spese_arretrate_pagina: z.number().int(),
+  spese_arretrate_frase: z.string(),
+  catasto: z.array(z.object({
+    foglio: z.string(),
+    particella: z.string(),
+    subalterno: z.string(),
+    categoria: z.string(),
+    rendita_euro: z.number(),
+    documento: z.enum(DOCUMENTI),
+    pagina: z.number().int(),
+    frase: z.string(),
+  })),
+  superficie_mq: z.number(),
+  superficie_pagina: z.number().int(),
+  superficie_frase: z.string(),
+  valore_stima_euro: z.number(),
+  valore_stima_netto: z.boolean(),
+  valore_stima_pagina: z.number().int(),
+  valore_stima_frase: z.string(),
+  vincoli: z.array(z.object({
+    descrizione: z.string(),
+    resta_dopo_la_vendita: z.boolean(),
+    documento: z.enum(DOCUMENTI),
+    pagina: z.number().int(),
+    frase: z.string(),
+  })),
+});
+export type LetturaFatti = z.infer<typeof LetturaFatti>;
+
+/** Il secondo tentativo sui fatti non trovati («ricontrolla», sul testo) e il ricontrollo dei numeri dei documenti
+ *  scansionati («immagine», sulle pagine del PDF): una risposta per ogni voce chiesta. */
+export const LetturaVerifiche = z.object({
+  esiti: z.array(z.object({
+    id: z.string(),
+    trovato: z.boolean(),
+    documento: z.enum(DOCUMENTI),
+    pagina: z.number().int(),
+    frase: z.string(),
+    valore_letto: z.string(),
+  })),
+});
+export type LetturaVerifiche = z.infer<typeof LetturaVerifiche>;
 
 const REGOLE_COMUNI = `
 Regole che valgono sempre:
@@ -129,22 +238,35 @@ Che cosa compilare:
 - visita: come si chiede la visita secondo l'avviso (modulo sul Portale delle Vendite Pubbliche, richiesta al custode…), senza nomi né recapiti.
 - pagine_regole: le pagine dell'avviso con le regole di partecipazione, per esempio «6-12».
 - recapiti_custode_pagina: la pagina dell'avviso in cui sono scritti i recapiti del custode (solo il numero di pagina, mai i recapiti).
-- modello_offerta: solo il luogo in cui si trova il modello dell'offerta, se l'avviso lo indica («sul sito www.esempio.it», «in cancelleria»).`;
+- modello_offerta: solo il luogo in cui si trova il modello dell'offerta, se l'avviso lo indica («sul sito www.esempio.it», «in cancelleria»).
+- procedura_tipo: il tipo di procedura scritto nell'avviso: «esecuzione immobiliare» (R.G.E.), «liquidazione controllata», «liquidazione giudiziale», «fallimento», «concordato preventivo», «divisione giudiziale», «altra». Se non è scritto: «non indicata».
+- procedura_numero: numero e anno della procedura come nell'avviso («24/2026»).
+- figura_vendita: chi conduce la vendita e a chi si chiedono informazioni secondo l'avviso: «delegato» (professionista o notaio delegato dal giudice dell'esecuzione), «liquidatore», «curatore», «commissario». Se non è chiaro: «non indicata».
+- figura_pagina e figura_frase: la pagina e la frase dell'avviso che lo dice. La frase è una copia ESATTA di un pezzo dell'avviso (da 6 a 25 parole), senza nomi di persona: scegli un pezzo che non ne contiene.
+- termine_offerte_pagina e termine_offerte_frase: la pagina e la copia ESATTA (da 6 a 25 parole) del pezzo dell'avviso con giorno e ora del termine per le offerte.
+- data_gara_pagina e data_gara_frase: lo stesso per giorno e ora dell'apertura delle offerte o della gara.
+- compenso_euro: SOLO se l'avviso indica in euro l'importo del compenso del delegato (o del liquidatore, o le spese a carico di chi compra per il trasferimento) scrivi quell'importo; altrimenti 0. Non calcolare percentuali, non stimare.
+- compenso_cosa: che cosa copre quell'importo, in poche parole («compenso del delegato a carico dell'aggiudicatario»). Vuoto se compenso_euro è 0.
+- compenso_pagina e compenso_frase: pagina e copia ESATTA (da 6 a 25 parole) del pezzo dell'avviso con l'importo. Vuoti se compenso_euro è 0.`;
 
 export const SISTEMA_DOSSIER = `Leggi la perizia e l'avviso di vendita di un immobile all'asta giudiziaria in Italia e li spieghi a una persona non esperta che sta pensando di fare un'offerta. Il tuo testo entra in un dossier di poche pagine: deve essere chiaro, concreto e breve.
 ${REGOLE_COMUNI}
 - Non riportare le clausole standard di ogni avviso (vendita nello stato di fatto e di diritto, a corpo e non a misura, assenza di garanzia per vizi, termini di legge per la sanatoria, spese di trasferimento, cancellazione delle formalità) né le regole per partecipare (modalità, cauzione, saldo): quelle stanno in un'altra pagina.
 - Non promettere mai quando l'immobile sarà libero.
+- Dopo i documenti trovi i FATTI VERIFICATI: importi, date, dati catastali, irregolarità, occupazione e vincoli già controllati sul testo. Gli importi e le date che scrivi devono essere SOLO quelli, identici. Non sommare, non arrotondare, non aggiungere cifre tue.
+- Usa le parole «abuso», «abusivo», «abusi» solo se nei FATTI VERIFICATI «irregolarita» è «abusi» (per cortile, tetto e altre parti comuni: solo se «parti_comuni_abusi» è true). Se è «difformita» scrivi «difformità». Impianti non a norma, certificazioni e attestato energetico mancanti NON sono abusi né difformità edilizie: sono lavori o documenti da fare.
+- Non contraddire i FATTI VERIFICATI: se dicono che l'irregolarità è regolarizzabile, non scrivere che non lo è.
 
 Che cosa compilare:
-- punti: da 3 a 6 punti, i più importanti per chi compra, in ordine di importanza. Ogni punto riguarda UNA cosa: una difformità edilizia o catastale, opere abusive nelle parti comuni, amianto o altri materiali da rimuovere, agibilità o titolo edilizio mancanti, stato degli impianti, spese condominiali o assenza del condominio, vincoli e servitù che restano, formalità non cancellabili, lavori urgenti. NON fare un punto sull'occupazione: va nei campi «occupazione_…».
+- punti: da 3 a 5 punti, i più importanti per chi compra, dal più grave al meno grave. Non fare un punto sull'occupazione né sul contratto di locazione: li scrive il servizio. Ogni punto riguarda UNA cosa: una difformità edilizia o catastale, opere abusive nelle parti comuni, amianto o altri materiali da rimuovere, agibilità o titolo edilizio mancanti, stato degli impianti, spese condominiali o assenza del condominio, vincoli e servitù che restano, formalità non cancellabili, lavori urgenti. NON fare un punto sull'occupazione: va nei campi «occupazione_…».
   · titolo: al massimo 7 parole, concreto («Tettoie abusive nel cortile comune», «Mancano titolo edilizio e agibilità»).
-  · spiegazione: due o tre frasi: che cosa ha trovato il perito, in parole semplici.
-  · comporta: una o due frasi che completano «Che cosa comporta:»: il costo indicato nei documenti, oppure che cosa dovrà fare chi compra. Se la cifra non c'è, dillo («senza cifra in perizia»). Non stimare cifre tue.
+  · spiegazione: una o due frasi brevi, al massimo 30 parole in tutto: che cosa ha trovato il perito, in parole semplici.
+  · comporta: una frase, al massimo 20 parole, che completa «Che cosa comporta:»: il costo, oppure che cosa dovrà fare chi compra. Un importo si scrive SOLO se è tra i FATTI VERIFICATI qui sotto, e identico. Se la cifra non c'è, dillo («senza cifra in perizia»). Se il perito ha già tolto il costo dal valore di stima, dillo.
   · tema: «urbanistica» per difformità della casa, «parti comuni» per ciò che riguarda cortile, tetto, scale e altre parti comuni, «stato» o «impianti», «rischio» per amianto, crolli, materiali pericolosi, «vincoli», «spese», «altro».
   · perizia_pagina e avviso_pagina: la pagina del documento in cui si trova (0 se quel documento non ne parla).
-- occupazione_fatto: una frase con il fatto e basta: chi abita o usa l'immobile secondo i documenti (nessuno; il debitore; una persona senza titolo; un inquilino con contratto, con data di registrazione e scadenza se indicate) e se i documenti dicono che il titolo è opponibile alla procedura. Senza nomi.
-- occupazione_perizia_pagina, occupazione_avviso_pagina: le pagine in cui se ne parla.
+  · frase_documento e frase: la prova del punto. «frase» è una copia ESATTA, parola per parola, di un pezzo del documento (da 8 a 30 parole) che dice ciò che il punto afferma, presa dalla pagina che hai indicato per quel documento. Non riassumere, non correggere, non unire pezzi lontani, niente nomi di persona.
+  · gravita: 3 se riguarda un costo, un abuso, un obbligo o un rischio per chi compra; 2 se è un limite importante (agibilità, vincoli, spese); 1 se è un'informazione utile ma non grave (stato, finiture, contesto).
+  · costo_o_rischio: true se il punto indica un costo o un rischio per chi compra.
 - parti_comuni_accenno: se ci sono opere abusive o lavori da fare nelle parti comuni, al massimo 7 parole («le tettoie abusive del cortile comune»). Altrimenti vuoto.
 - stato_accenno: al massimo 8 parole sullo stato e sugli impianti («Impianti molto scarsi, caldaia non funzionante»).
 - rischi_titolo: tre o quattro parole che riassumono rischi e obblighi per chi compra («Rimozioni da dividere», «Lavori urgenti al tetto»). Vuoto se i documenti non indicano rischi né obblighi particolari.
@@ -160,20 +282,85 @@ Che cosa compilare:
 - per_abitarci: al massimo 2 domande brevi (al massimo 12 parole l'una) che chi vuole ABITARCI dovrebbe farsi, nate da ciò che dice la perizia di questa casa («Il primo piano senza ascensore ti va bene?»).
 - per_investimento: al massimo 1 domanda breve (al massimo 12 parole) per chi compra per INVESTIMENTO, nata dai documenti di questa asta.
 - da_aggiungere: al massimo 2 spese per LAVORI che chi compra dovrà sostenere e che i documenti NON quantificano (ristrutturazione, quota per lavori sulle parti comuni…). «voce»: nome breve; «nota»: perché, in una frase breve. Mai voci sull'occupazione o sulla liberazione dell'immobile.
-- domande: da 4 a 6 domande da fare al custode o al delegato, nate dai documenti di QUESTA asta, ognuna legata a una pagina (per esempio: «Per l'amianto nel sottotetto: qualcuno ha già fatto l'autonotifica alla ASL o chiesto un preventivo?»). Ogni domanda al massimo 20 parole. Niente domande generiche valide per ogni asta, niente domande su chi abita la casa o sulla liberazione (ci sono già). Se i documenti non offrono spunti, lascia l'elenco vuoto.
-- controlli: da 4 a 6 controlli da fare durante la visita, nati dalla perizia di QUESTA casa, ognuno legato a una pagina («Caldaia: si ripara o va sostituita? Dove scarica?»). Formato: il punto da guardare, due punti, la domanda; al massimo 16 parole in tutto. Se la perizia non offre spunti, lascia l'elenco vuoto.`;
+- domande: da 4 a 6 domande da fare al custode o al delegato, nate dai documenti di QUESTA asta, ognuna legata a una pagina (per esempio: «Per l'amianto nel sottotetto: qualcuno ha già fatto l'autonotifica alla ASL o chiesto un preventivo?»). Ogni domanda al massimo 20 parole. Niente domande generiche valide per ogni asta, niente domande su chi abita la casa o sulla liberazione (ci sono già). Se i documenti non offrono spunti, lascia l'elenco vuoto. «punto»: il numero (1, 2, 3…) del punto dell'elenco «punti» da cui nasce la domanda, 0 se non nasce da un punto.
+- controlli: da 4 a 6 controlli da fare durante la visita, nati dalla perizia di QUESTA casa, ognuno legato a una pagina («Caldaia: si ripara o va sostituita? Dove scarica?»). Formato: il punto da guardare, due punti, la domanda; al massimo 16 parole in tutto. Se la perizia non offre spunti, lascia l'elenco vuoto. «punto»: il numero del punto da cui nasce il controllo, 0 se non nasce da un punto.`;
 
-export type TipoLetturaDossier = "partecipazione" | "dossier";
+export const SISTEMA_FATTI = `Leggi la perizia e l'avviso di vendita di un immobile all'asta giudiziaria in Italia ed estrai i FATTI che contano per chi compra, ognuno con la PROVA: il documento, la pagina e la frase esatta da cui viene. Un programma cercherà ogni frase nel testo della pagina indicata: un fatto senza la sua frase viene scartato.
+${REGOLE_COMUNI}
+- «frase» è sempre una copia ESATTA, parola per parola, di un pezzo del documento (da 6 a 30 parole), presa dalla pagina indicata, e deve CONTENERE il numero, la data o le parole del fatto. Non riassumere, non correggere gli errori del testo, non unire pezzi lontani. Scegli un pezzo senza nomi di persona.
+- Gli importi sono numeri in euro senza simboli (3872, 60.59). Un importo assente è 0, salvo dove è scritto diversamente.
+- Se un fatto non c'è nei documenti lascialo vuoto (stringa vuota, 0, elenco vuoto, «non indicato»): mai dedurre.
+
+Che cosa compilare:
+- costi: TUTTI i costi a carico di chi compra indicati in perizia o nell'avviso, UNO PER VOCE e senza sommarli, anche se il perito li ha già tolti dal valore di stima: pratiche edilizie (sanatoria, DIA, SCIA, CILA, oneri, sanzioni), pratiche catastali (Docfa, variazione), opere di ripristino, rimozione o demolizione, adeguamento o rifacimento degli impianti, certificazioni (attestato energetico, conformità), spese condominiali arretrate a carico di chi compra, altro. Cerca in tutta la perizia, anche nelle tabelle delle detrazioni dal valore di stima.
+  · voce: nome breve e preciso, al massimo 8 parole («Pratica edilizia in sanatoria», «Variazione catastale (Docfa)», «Adeguamento degli impianti», «Attestato di prestazione energetica»).
+  · tipo: «regolarizzazione edilizia», «pratica catastale», «opere di ripristino o demolizione», «impianti», «certificazioni», «spese condominiali», «altro». Impianti e certificazioni NON sono regolarizzazione edilizia.
+  · gia_sottratto_dalla_stima: true se il perito ha già detratto questo importo dal valore di stima.
+  · NON inserire: prezzo base, offerta minima, cauzione, valore di stima, imposte, compenso del delegato, riduzioni in percentuale, canoni di locazione.
+- irregolarita: lo stato edilizio e catastale dell'UNITÀ in vendita (non delle parti comuni) secondo i documenti. «abusi»: il documento parla di abuso, opere abusive, opere senza titolo o in assenza di titolo, sanatoria o condono. «difformita»: parla solo di difformità (edilizie, urbanistiche o catastali) rispetto ai titoli o alla planimetria. «conforme»: dichiara la conformità. «non indicato»: non ne parla. Impianti non a norma e certificazioni mancanti non contano.
+- irregolarita_cosa: che cosa, in poche parole (al massimo 12). Vuoto se conforme o non indicato.
+- regolarizzabile: «si» se il documento dice che è sanabile o regolarizzabile (anche con una pratica in sanatoria o con il ripristino), «no» se dice che non lo è, «in parte», «non indicato».
+- irregolarita_documento, irregolarita_pagina, irregolarita_frase: la prova. La frase deve contenere le parole su cui ti basi («regolarizzabili mediante permesso di costruire in sanatoria»).
+- parti_comuni_abusi: true solo se il documento parla di opere abusive o senza titolo nelle PARTI COMUNI (cortile, tetto, scale). parti_comuni_cosa (al massimo 8 parole), parti_comuni_pagina, parti_comuni_frase: la prova, dalla perizia.
+- occupazione_perizia e occupazione_avviso: che cosa dice CIASCUN documento, separatamente, su chi occupa l'immobile: «libero», «abitato dal debitore» (o dall'esecutato, con o senza famiglia), «abitato senza titolo», «locazione opponibile» (il documento dice che il contratto è opponibile alla procedura, o è registrato prima del pignoramento), «locazione non opponibile», «altro titolo» (comodato, assegnazione della casa coniugale, altro), «non indicato». Con pagina e frase per ciascuno.
+- locazione_*: solo se c'è un contratto di locazione. canone_euro: l'importo del canone come è scritto nel documento (0 se assente) e canone_periodo: «anno» se quell'importo è annuo, «mese» se è mensile (il periodo a cui si riferisce l'importo, non la cadenza dei pagamenti: «6.000 euro annui da pagare in rate mensili» è 6000 e «anno»); durata («4+4»), scadenza (data), disdetta_entro (la data entro cui va data la disdetta, se indicata), rinnovo (che cosa succede senza disdetta, in poche parole, se il documento lo dice), con documento, pagina e una frase che contiene canone o scadenza.
+- spese_arretrate_euro: le spese condominiali arretrate o insolute indicate; -1 se il documento non le indica; 0 solo se dice che non ce ne sono. Con documento, pagina e frase.
+- catasto: i dati catastali delle unità in vendita in questo lotto: foglio, particella (o mappale), subalterno, categoria («A/3»), rendita in euro (0 se assente), con documento, pagina e una frase che contiene foglio, particella e subalterno. Copia i numeri esattamente.
+- superficie_mq: la superficie commerciale complessiva indicata in perizia (0 se assente), con pagina e frase della perizia.
+- valore_stima_euro: il valore finale di stima del lotto indicato dal perito (0 se assente); valore_stima_netto: true se è già al netto di riduzioni e detrazioni; con pagina e frase della perizia.
+- vincoli: vincoli, servitù, diritti di terzi, convenzioni, sequestri, domande giudiziali, formalità: uno per voce. descrizione: al massimo 10 parole. resta_dopo_la_vendita: true solo se il documento dice che NON viene cancellato o resta a carico di chi compra; false per ipoteche e pignoramenti che vengono cancellati. Con documento, pagina e frase.`;
+
+export const SISTEMA_VERIFICA = `Ricontrolli dei dati su documenti di un'asta immobiliare italiana. Ricevi un elenco di voci, ognuna con un «id», una descrizione e il valore da ricontrollare. Per ogni voce cerca nei documenti il punto esatto che la conferma.
+- Rispondi con un esito per OGNI voce, con lo stesso «id».
+- trovato: true solo se il documento dice proprio quello, con lo stesso numero o la stessa data. Se il documento dice un valore diverso o non ne parla: false.
+- documento e pagina: dove si trova (se ti viene data la pagina, guarda quella). Con il testo, la pagina è il numero del segno «[[pagina N]]». Con le immagini, usa il numero di pagina che ti viene indicato per ogni voce.
+- frase: copia ESATTA, parola per parola, del pezzo del documento (da 6 a 30 parole) che contiene il dato, senza nomi di persona. Vuota se non trovato.
+- valore_letto: il numero o la data come li leggi nel documento (per esempio «10.000,00» o «15/04/2027»). Se leggi un valore diverso da quello chiesto, scrivi quello che leggi. Vuoto se non c'è.
+- Leggi le cifre con attenzione, una per una: nei documenti scansionati 1 e 7, 3 e 8, 0 e 6 si confondono. Mai dedurre, mai correggere.`;
+
+export type TipoLetturaDossier = "partecipazione" | "fatti" | "dossier" | "ricontrolla" | "immagine";
+
+/** I modelli ammessi per le letture del Dossier (il servizio può chiederne uno più potente di quello della Scheda). */
+export const MODELLI_DOSSIER = [MODELLO_PERIZIE, "claude-sonnet-5-6", "claude-opus-5-6"] as const;
+
+/** Uguale per tutte le letture: così i documenti, che vengono prima delle istruzioni, restano in memoria tra una lettura e l'altra. */
+export const SISTEMA_BASE = "Sei un lettore attento e prudente di perizie e avvisi di vendita di aste immobiliari italiane. Riporti solo ciò che i documenti dicono, con precisione, e segui le istruzioni che trovi dopo i documenti.";
 
 export interface DocumentoDossier {
   ruolo: "perizia" | "avviso";
   nome: string;
   /** Testo con il segno «[[pagina N]]» all'inizio di ogni pagina. */
   testo: string;
+  /** Per i documenti scansionati: il PDF intero in base64. L'AI legge l'immagine delle pagine invece del testo ricavato
+   *  dal riconoscimento ottico, che sbaglia i numeri. La pagina N è la N-esima pagina del PDF. */
+  pdfBase64?: string;
+}
+
+export interface VoceDaVerificare {
+  id: string;
+  descrizione: string;
+  valore: string;
+  documento?: "perizia" | "avviso";
+  pagina?: number;
+}
+
+export interface PagineDossier {
+  ruolo: "perizia" | "avviso";
+  /** Un PDF con le sole pagine da guardare, in base64. */
+  pdfBase64: string;
+  /** I numeri di pagina, nel documento originale, delle pagine del PDF, nell'ordine. */
+  pagine: number[];
 }
 
 export interface RichiestaDossier {
   tipo: TipoLetturaDossier;
+  modello?: string;
+  /** I fatti già verificati, per la lettura «dossier» (testo JSON). */
+  fatti?: string;
+  /** Le voci da ricontrollare, per «ricontrolla» e «immagine». */
+  voci?: VoceDaVerificare[];
+  /** Le pagine dei documenti scansionati, per «immagine». */
+  immagini?: PagineDossier[];
   annuncio: { id: string; lotto?: string | null; comune?: string | null; indirizzo?: string | null; prezzoBase?: number | null };
   documenti: DocumentoDossier[];
 }
@@ -181,60 +368,115 @@ export interface RichiestaDossier {
 export interface RispostaDossier {
   ok: boolean;
   tipo?: TipoLetturaDossier;
-  lettura?: LetturaPartecipazione | LetturaDossier | null;
+  lettura?: LetturaPartecipazione | LetturaDossier | LetturaFatti | LetturaVerifiche | null;
   versione?: number;
   modello?: string;
   stop?: string | null;
   tokenIngresso?: number;
   tokenUscita?: number;
+  tokenMemoriaLetti?: number;
+  tokenMemoriaScritti?: number;
   errore?: string;
 }
 
-/** Messaggio per l'AI: i documenti (solo l'avviso per la «partecipazione») e i dati dell'annuncio. */
+const ISTRUZIONI: Record<TipoLetturaDossier, string> = {
+  partecipazione: SISTEMA_PARTECIPAZIONE,
+  fatti: SISTEMA_FATTI,
+  dossier: SISTEMA_DOSSIER,
+  ricontrolla: SISTEMA_VERIFICA,
+  immagine: SISTEMA_VERIFICA,
+};
+
+function schemaDi(tipo: TipoLetturaDossier) {
+  if (tipo === "partecipazione") return LetturaPartecipazione;
+  if (tipo === "fatti") return LetturaFatti;
+  if (tipo === "dossier") return LetturaDossier;
+  return LetturaVerifiche;
+}
+
+/** Messaggio per l'AI: prima i documenti (solo l'avviso per la «partecipazione»; le pagine del PDF per «immagine»), poi
+ *  le istruzioni della lettura e i dati dell'annuncio. I documenti stanno davanti e sono uguali per tutte le letture. */
 export function contenutoDossier(r: RichiestaDossier): Anthropic.ContentBlockParam[] {
-  const documenti = r.tipo === "partecipazione" ? r.documenti.filter((d) => d.ruolo === "avviso") : r.documenti;
-  const blocchi: Anthropic.ContentBlockParam[] = documenti.map((d) => ({
-    type: "text",
-    text: `=== ${d.ruolo === "avviso" ? "Avviso di vendita" : "Perizia"}: ${d.nome} ===\n${d.testo}`,
-  }));
+  const blocchi: Anthropic.ContentBlockParam[] = [];
+  if (r.tipo === "immagine") {
+    for (const p of r.immagini ?? []) {
+      blocchi.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: p.pdfBase64 } });
+      blocchi.push({
+        type: "text",
+        text: `Il PDF qui sopra contiene, nell'ordine, le pagine ${p.pagine.join(", ")} del documento «${p.ruolo}» (${p.ruolo === "avviso" ? "avviso di vendita" : "perizia"}). Guarda l'IMMAGINE delle pagine, non un testo ricavato.`,
+      });
+    }
+  } else {
+    const documenti = r.tipo === "partecipazione" ? r.documenti.filter((d) => d.ruolo === "avviso") : r.documenti;
+    documenti.forEach((d, i) => {
+      const memoria = i === documenti.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {};
+      const nome = `=== ${d.ruolo === "avviso" ? "Avviso di vendita" : "Perizia"}: ${d.nome} ===`;
+      if (d.pdfBase64) {
+        blocchi.push({ type: "text", text: `${nome}\nDocumento scansionato, allegato qui sotto come PDF: leggi l'IMMAGINE delle pagine. Per questo documento la pagina N è la N-esima pagina del PDF.` });
+        blocchi.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.pdfBase64 }, ...memoria });
+      } else {
+        blocchi.push({ type: "text", text: `${nome}\n${d.testo}`, ...memoria });
+      }
+    });
+  }
+  if (blocchi.length === 0) return blocchi;
   const a = r.annuncio;
+  const voci = r.voci?.length
+    ? "\n\nVOCI DA RICONTROLLARE:\n" + r.voci.map((v) => `- id ${v.id}: ${v.descrizione} — valore: ${v.valore}` +
+        (v.documento ? ` — documento: ${v.documento}` : "") + (v.pagina ? ` — pagina ${v.pagina}` : "")).join("\n")
+    : "";
   blocchi.push({
     type: "text",
     text:
-      `Annuncio ${a.id}` +
+      ISTRUZIONI[r.tipo] +
+      `\n\nAnnuncio ${a.id}` +
       (a.lotto ? ` — lotto ${a.lotto}` : "") +
       (a.prezzoBase != null ? ` — prezzo base € ${a.prezzoBase}` : "") +
       `\nComune: ${a.comune ?? "?"} — indirizzo: ${a.indirizzo ?? "?"}` +
+      (r.tipo === "dossier" && r.fatti ? `\n\nFATTI VERIFICATI:\n${r.fatti}` : "") +
+      voci +
       (r.tipo === "partecipazione"
         ? "\n\nCompila i campi su come si partecipa a questa asta."
-        : "\n\nCompila i campi del dossier per il lotto di questo annuncio."),
+        : r.tipo === "fatti"
+          ? "\n\nCompila i fatti del lotto di questo annuncio, ognuno con la sua prova."
+          : r.tipo === "dossier"
+            ? "\n\nCompila i campi del dossier per il lotto di questo annuncio."
+            : "\n\nRispondi con un esito per ogni voce."),
   });
   return blocchi;
 }
 
 /** Una lettura del Dossier. Senza documenti adatti non chiama l'AI. */
 export async function leggiDossier(client: Anthropic, r: RichiestaDossier): Promise<RispostaDossier> {
-  if (r.tipo !== "partecipazione" && r.tipo !== "dossier") return { ok: false, errore: "tipo di lettura sconosciuto" };
+  if (!(r.tipo in ISTRUZIONI)) return { ok: false, errore: "tipo di lettura sconosciuto" };
+  const modello = r.modello ?? MODELLO_PERIZIE;
+  if (!(MODELLI_DOSSIER as readonly string[]).includes(modello)) return { ok: false, tipo: r.tipo, errore: "modello non ammesso" };
+  if ((r.tipo === "ricontrolla" || r.tipo === "immagine") && !r.voci?.length) return { ok: false, tipo: r.tipo, errore: "nessuna voce da ricontrollare" };
   const contenuto = contenutoDossier(r);
   if (contenuto.length < 2) return { ok: false, tipo: r.tipo, errore: "nessun documento da leggere" };
-  const risposta = await client.messages.parse({
-    model: MODELLO_PERIZIE,
-    // il ragionamento del modello conta nei token in uscita: con 8.000 la risposta arrivava troncata (Lecco, 28/12/2026)
-    max_tokens: 20000,
-    system: r.tipo === "partecipazione" ? SISTEMA_PARTECIPAZIONE : SISTEMA_DOSSIER,
-    messages: [{ role: "user", content: contenuto }],
-    output_config: { format: zodOutputFormat(r.tipo === "partecipazione" ? LetturaPartecipazione : LetturaDossier) },
-  });
+  const risposta = await client.messages.parse(
+    {
+      model: modello,
+      // il ragionamento del modello conta nei token in uscita: con 8.000 la risposta arrivava troncata (Lecco, 28/12/2026)
+      max_tokens: 30000,
+      system: SISTEMA_BASE,
+      messages: [{ role: "user", content: contenuto }],
+      output_config: { format: zodOutputFormat(schemaDi(r.tipo)) },
+    },
+    { timeout: 15 * 60 * 1000 },
+  );
   const lettura = risposta.stop_reason === "end_turn" ? (risposta.parsed_output ?? null) : null;
   return {
     ok: lettura != null,
     tipo: r.tipo,
     lettura,
     versione: VERSIONE_LETTURA_DOSSIER,
-    modello: MODELLO_PERIZIE,
+    modello,
     stop: risposta.stop_reason,
     tokenIngresso: risposta.usage.input_tokens,
     tokenUscita: risposta.usage.output_tokens,
+    tokenMemoriaLetti: risposta.usage.cache_read_input_tokens ?? 0,
+    tokenMemoriaScritti: risposta.usage.cache_creation_input_tokens ?? 0,
     ...(lettura == null ? { errore: `lettura non completata (${risposta.stop_reason})` } : {}),
   };
 }

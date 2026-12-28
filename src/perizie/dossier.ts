@@ -130,6 +130,7 @@ export const LetturaFatti = z.object({
     pagina: z.number().int(),
     frase: z.string(),
     gia_sottratto_dalla_stima: z.boolean(),
+    solo_se: z.string(),
   })),
   irregolarita: z.enum(IRREGOLARITA),
   irregolarita_cosa: z.string(),
@@ -296,6 +297,8 @@ Che cosa compilare:
   · voce: nome breve e preciso, al massimo 8 parole («Pratica edilizia in sanatoria», «Variazione catastale (Docfa)», «Adeguamento degli impianti», «Attestato di prestazione energetica»).
   · tipo: «regolarizzazione edilizia», «pratica catastale», «opere di ripristino o demolizione», «impianti», «certificazioni», «spese condominiali», «altro». Impianti e certificazioni NON sono regolarizzazione edilizia.
   · gia_sottratto_dalla_stima: true se il perito ha già detratto questo importo dal valore di stima.
+  · solo_se: vuoto se il costo è dovuto in ogni caso. Se il documento lo lega a una condizione («qualora l'aggiudicatario
+    esegua lavori», «in caso di…»), scrivi la condizione in poche parole, per esempio «in caso di lavori». Non inventarla.
   · NON inserire: prezzo base, offerta minima, cauzione, valore di stima, imposte, compenso del delegato, riduzioni in percentuale, canoni di locazione.
 - irregolarita: lo stato edilizio e catastale dell'UNITÀ in vendita (non delle parti comuni) secondo i documenti. «abusi»: il documento parla di abuso, opere abusive, opere senza titolo o in assenza di titolo, sanatoria o condono. «difformita»: parla solo di difformità (edilizie, urbanistiche o catastali) rispetto ai titoli o alla planimetria. «conforme»: dichiara la conformità. «non indicato»: non ne parla. Impianti non a norma e certificazioni mancanti non contano.
 - irregolarita_cosa: che cosa, in poche parole (al massimo 12). Vuoto se conforme o non indicato.
@@ -323,7 +326,7 @@ export type TipoLetturaDossier = "partecipazione" | "fatti" | "dossier" | "ricon
 /** I modelli ammessi per le letture del Dossier (il servizio può chiederne uno più potente di quello della Scheda). */
 export const MODELLI_DOSSIER = [MODELLO_PERIZIE, "claude-sonnet-5-6", "claude-opus-5-6"] as const;
 
-/** Uguale per tutte le letture: così i documenti, che vengono prima delle istruzioni, restano in memoria tra una lettura e l'altra. */
+/** Uguale per tutte le letture: le istruzioni di ogni lettura stanno dopo i documenti. */
 export const SISTEMA_BASE = "Sei un lettore attento e prudente di perizie e avvisi di vendita di aste immobiliari italiane. Riporti solo ciò che i documenti dicono, con precisione, e segui le istruzioni che trovi dopo i documenti.";
 
 export interface DocumentoDossier {
@@ -409,7 +412,10 @@ export function contenutoDossier(r: RichiestaDossier): Anthropic.ContentBlockPar
   } else {
     const documenti = r.tipo === "partecipazione" ? r.documenti.filter((d) => d.ruolo === "avviso") : r.documenti;
     documenti.forEach((d, i) => {
-      const memoria = i === documenti.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {};
+      // Niente memoria dei documenti: ogni lettura ha un suo schema di risposta e la memoria scritta da una lettura non viene
+      // riletta dalla successiva (misurato il 29/12/2026: sempre scritta, mai letta). Chiederla costerebbe il 25% in più.
+      const memoria = {};
+      void i;
       const nome = `=== ${d.ruolo === "avviso" ? "Avviso di vendita" : "Perizia"}: ${d.nome} ===`;
       if (d.pdfBase64) {
         blocchi.push({ type: "text", text: `${nome}\nDocumento scansionato, allegato qui sotto come PDF: leggi l'IMMAGINE delle pagine. Per questo documento la pagina N è la N-esima pagina del PDF.` });

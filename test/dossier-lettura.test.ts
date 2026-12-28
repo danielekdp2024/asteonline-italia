@@ -110,7 +110,7 @@ describe("letture AI dedicate al Dossier", () => {
     const finto = {
       messages: {
         parse: (richiestaApi: { system: string; model: string; messages: { content: { type: string; text?: string }[] }[] }) => {
-          // il sistema è uguale per tutte le letture: le istruzioni stanno dopo i documenti, che così restano in memoria
+          // il sistema è uguale per tutte le letture: le istruzioni stanno dopo i documenti
           expect(richiestaApi.system).toBe(SISTEMA_BASE);
           expect(richiestaApi.messages[0].content.at(-1)?.text).toContain(SISTEMA_PARTECIPAZIONE);
           expect(richiestaApi.model).toBe("claude-haiku-5-5");
@@ -133,7 +133,7 @@ describe("letture AI dedicate al Dossier", () => {
     expect(SISTEMA_PARTECIPAZIONE).toContain("compenso_euro: SOLO se l'avviso indica in euro l'importo");
     expect(SISTEMA_PARTECIPAZIONE).toContain("«liquidatore»");
     const fatto = { voce: "Pratica in sanatoria", importo_euro: 2500, tipo: "regolarizzazione edilizia", documento: "perizia", pagina: 10,
-      frase: "regolarizzabili mediante permesso di costruire in sanatoria", gia_sottratto_dalla_stima: true };
+      frase: "regolarizzabili mediante permesso di costruire in sanatoria", gia_sottratto_dalla_stima: true, solo_se: "" };
     expect(LetturaFatti.shape.costi.element.parse(fatto).importo_euro).toBe(2500);
   });
 

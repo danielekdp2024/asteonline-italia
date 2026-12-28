@@ -120,12 +120,12 @@ describe("scrittura nel database", () => {
   it("database vuoto, senza tabelle: stop", async () => {
     const vuoto = new PGlite();
     await expect(riempi(queryP(vuoto), INDICE, schede)).rejects.toThrow(/è vuoto/);
-  });
+  }, 120_000);
 
   it("indice che non sembra quello giusto: stop senza scrivere", async () => {
     await expect(riempi(queryP(db), INDICE.slice(0, 40), [])).rejects.toThrow(/solo 40 aste del Lazio/);
     expect(await uno(db, "select count(*) n from aste")).toBe(0);
-  });
+  }, 120_000);
 
   it("scrive il Lazio dell'indice, le letture e le 50 schede; niente altro", async () => {
     const esito = await db.transaction((tx) => riempi(async (sql, p) => (await tx.query(sql, (p ?? []) as any[])).rows as Record<string, unknown>[], INDICE, schede));

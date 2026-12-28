@@ -4,12 +4,13 @@
  *   1. Chiusura: pagina principale, una pagina interna, un'immagine, l'indice delle aste e una scheda. Con la password si
  *      aprono (e sono roba nostra); subito dopo, senza password, restano chiusi (src/sito/prova.ts, verificaChiusura).
  *   2. Contenuto: nell'indice ci sono le aste del Lazio, e le schede scelte dal riempimento sono complete.
+ *   3. Solo informazione: i due file di impostazioni PHP creati a mano sul server ci sono ancora?
  *
  * Legge solo SITO_URL, PROVA_UTENTE e PROVA_PASSWORD dell'ambiente «prova». Non scrive nulla, né sul sito né sul database.
  * Non stampa mai la password.
  */
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
-import { eLaNostraPagina, ProvaBloccata, verificaChiusura, type DaVerificare, type Leggi } from "../src/sito/prova.js";
+import { eLaNostraPagina, IMPOSTAZIONI_A_MANO, ProvaBloccata, rigaImpostazioni, verificaChiusura, type DaVerificare, type Leggi } from "../src/sito/prova.js";
 import { delLazio, FONTE_PUBBLICA, scegliSchede, type AstaIndice } from "../src/sito/riempi-prova.js";
 
 const leggi: Leggi = async (url, accesso) => {
@@ -61,9 +62,12 @@ try {
     if (!(e instanceof ProvaBloccata)) throw e;
     errore = e;
   }
-  const testo = ["Verifica finale del sito di prova", ...righe, ...chiusura].join("\n");
-  console.log(testo);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Verifica finale del sito di prova\n\n" + [...righe, ...chiusura].map((r) => `- ${r}`).join("\n") + "\n");
+  // --- solo informazione: i due file di impostazioni creati a mano ci sono ancora? (il lavoro non li tocca)
+  const impostazioni: string[] = [];
+  for (const f of IMPOSTAZIONI_A_MANO) impostazioni.push(rigaImpostazioni(f, (await leggi(`${v.SITO_URL}/${f}`, accesso)).stato));
+  const tutte = [...righe, ...chiusura, ...impostazioni];
+  console.log(["Verifica finale del sito di prova", ...tutte].join("\n"));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Verifica finale del sito di prova\n\n" + tutte.map((r) => `- ${r}`).join("\n") + "\n");
   if (errore) throw errore;
   if (righe.some((r) => r.startsWith("⛔"))) throw new ProvaBloccata("⛔ Sito di prova: il contenuto non è quello atteso (vedi le righe sopra).");
 } catch (e) {

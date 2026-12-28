@@ -55,6 +55,30 @@ export type StatoFoto = "da_controllare" | "corretta" | "da_guardare" | "approva
  */
 export function fotoPubblicabili<T extends { stato?: StatoFoto | null; drive_file_id_corretta?: string | null }>(foto: T[]): T[] {
   return foto.filter((f) => f.stato === "approvata" && !!f.drive_file_id_corretta);
+}
+
+/** Una foto PVP dell'asta come arriva dal database: originale, stato del controllo, copia corretta. */
+export interface FotoAsta {
+  drive_file_id: string;
+  stato?: StatoFoto | null;
+  drive_file_id_corretta?: string | null;
+}
+
+/**
+ * Le foto dell'asta per la galleria, nell'ordine del PVP, al massimo `quante` (8 sul sito):
+ *  - `tutte`: gli originali non esclusi, per contare le foto di un'asta già online (le sue foto sul server non si
+ *    rigenerano);
+ *  - `daPreparare`: i file da preparare per un'asta nuova. Sono SOLO le copie corrette delle foto «approvate»
+ *    (fotoPubblicabili): una foto da controllare, da guardare o esclusa non va mai online, e l'originale nemmeno.
+ */
+export function sceltaGalleria(foto: FotoAsta[] | null, escluse: Set<string>, quante: number): { tutte: string[]; daPreparare: string[] } {
+  const buone = (foto ?? []).filter((f) => !escluse.has(f.drive_file_id) && f.stato !== "esclusa");
+  return {
+    tutte: buone.map((f) => f.drive_file_id).slice(0, quante),
+    daPreparare: fotoPubblicabili(buone).map((f) => f.drive_file_id_corretta as string).slice(0, quante),
+  };
+}
+
 /**
  * Foto da non pubblicare mai, una per una (elenchi/foto-escluse.txt): immagini Google e viste dall'alto (Daniele,
  * 28/12/2026). Una riga per foto: il drive_file_id, poi un commento facoltativo dopo «#». Righe vuote e commenti ignorati.

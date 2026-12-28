@@ -80,8 +80,14 @@ console.log(`${MODELLO}: ${coda.length} foto da controllare (${fatti.size} già 
 async function una(r: { id: string; path: string }) {
   if (fermo) return;
   if (speso >= TETTO) { fermo = `tetto di ${TETTO} $ raggiunto (speso ${speso.toFixed(3)} $)`; return; }
-  const img = await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
   const t0 = Date.now();
+  let img: Buffer;
+  try {
+    img = await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 82 }).toBuffer();
+  } catch (err) {
+    appendFileSync(uscita, JSON.stringify({ id: r.id, modello: MODELLO, stop: "immagine_illeggibile", esito: null, errore: String(err).slice(0, 200), ms: 0 }) + "\n");
+    return;
+  }
   try {
     const m = await client.messages.parse({
       model: MODELLO,

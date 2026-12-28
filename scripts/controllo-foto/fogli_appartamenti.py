@@ -2,6 +2,7 @@
 Uso: python fogli_appartamenti.py <cartella_lavoro> <cartella_drive>
 Legge: lista.json, haiku_appartamenti.jsonl, vis_*.jsonl (Apple Vision), targhe.jsonl (YuNet LPD)."""
 import json, os, sys, glob, random, subprocess, html, collections, re
+RITR = re.compile(r'ritratt|quadr|appes|dipint|affresc|riflesso|riflessa|riflesse|riflessi|cornic|poster|calendario|santin|icona|statu|manichin|stampa', re.I)
 from PIL import Image
 A, OUT = sys.argv[1:3]
 SITO = "https://www.asteonlineitalia.it/#asta/"
@@ -15,8 +16,8 @@ for f in glob.glob(f"{A}/vis_*.jsonl"):
     for l in open(f):
         d = json.loads(l); V[d['id']] = d
 T = {}
-if os.path.exists(f"{A}/targhe.jsonl"):
-    for l in open(f"{A}/targhe.jsonl"):
+for f in glob.glob(f"{A}/targhe_0*.jsonl"):
+    for l in open(f):
         d = json.loads(l); T[d['id']] = d
 SOGLIA_TARGA = float(os.environ.get('SOGLIA_TARGA', '0.9'))
 VEICOLI = {'automobile', 'vehicle', 'car', 'van', 'motorcycle', 'scooter', 'truck', 'sportscar', 'license_plate'}
@@ -48,7 +49,9 @@ for x in L:
     tocca = False
     t = e['tipo_immagine']
     if e['persone'] == 'riconoscibile_o_ben_visibile':
-        M['persone'].append((i, 'Persona riconoscibile o ben visibile' + (f' — {nota}' if nota else ''), True)); tocca = True
+        if RITR.search(nota): M['persone'].append((i, 'Volto in un ritratto, foto appesa, quadro o riflesso' + (f' — {nota}' if nota else ''), True, 'ritratti'))
+        else: M['persone'].append((i, 'Persona riconoscibile o ben visibile' + (f' — {nota}' if nota else ''), True, 'vere'))
+        tocca = True
     elif e['persone'] == 'minuscola_non_riconoscibile':
         M['persone'].append((i, 'Figura piccola, non riconoscibile: da sfocare' + (f' — {nota}' if nota else ''), False)); tocca = True
     elif 'persona' in s:
@@ -58,7 +61,7 @@ for x in L:
     elif 'targa' in s or 'veicolo' in s:
         M['targhe'].append((i, 'Possibile targa o veicolo visto solo dal controllo gratuito' + (f" (veicolo: {s['veicolo']})" if 'veicolo' in s else '') + (f" (riquadro targa {s['targa']:.2f})" if 'targa' in s else ''), False)); tocca = True
     if e['dati_personali_leggibili']:
-        M['dati personali'].append((i, 'Nomi, telefoni o documenti leggibili' + (f' — {nota}' if nota else ''), True)); tocca = True
+        M['dati personali'].append((i, 'Nomi, telefoni o documenti leggibili' + (f' — {nota}' if nota else ''), True, 'foto' if t == 'foto' else 'pagine')); tocca = True
     if e['marchio_o_filigrana']:
         M['marchi'].append((i, 'Logo o scritta di un sito/agenzia sulla foto' + (f' — {nota}' if nota else ''), False)); tocca = True
     if t in ('mappa', 'vista_aerea', 'street_view'):
@@ -85,7 +88,7 @@ def mini(i):
     if not os.path.exists(p):
         im = Image.open(X[i]['path']); im = im.convert('RGB'); im.thumbnail((360, 360)); im.save(p, quality=78)
     return p
-def cella(i, testo, urg):
+def cella(i, testo, urg, *_):
     x = X[i]; cl = ' urg' if urg else ''
     return (f'<div class="c{cl}"><img src="file://{html.escape(mini(i))}"><div class="t"><b>Asta {x["asta"]}</b> · foto {x["n"]}'
             f'{" · ONLINE" if x["online"] else " · non online"} · vendita {x["vendita"][:10]}<br>{html.escape(testo)}<br>'
@@ -106,8 +109,10 @@ def pdf(nome, titolo, sotto, blocchi):
 SOTTO = "Controllo automatico (Haiku + controlli gratuiti sul Mac). Nessuna foto è stata tolta o modificata. Bordo rosso = urgente. Ordine: urgenti, poi online, poi vendite più vicine."
 urg = [r for k in ('persone', 'targhe', 'dati personali') for r in M[k] if r[2]] + [r for r in M['mappe o Street View'] if r[2]]
 pdf('0_PIU_URGENTI', 'Le più urgenti: persone riconoscibili, targhe leggibili, nomi e dati personali, Street View', SOTTO,
-    [('Persone riconoscibili', ordina([r for r in M['persone'] if r[2]])), ('Targhe leggibili', ordina([r for r in M['targhe'] if r[2]])),
-     ('Nomi e dati personali', ordina([r for r in M['dati personali'] if r[2]])), ('Immagini di Google Street View', ordina([r for r in M['mappe o Street View'] if r[2]]))])
+    [('Persone vere riconoscibili o ben visibili', ordina([r for r in M['persone'] if r[2] and r[3] == 'vere'])), ('Targhe leggibili', ordina([r for r in M['targhe'] if r[2]])),
+     ('Nomi e dati personali su foto', ordina([r for r in M['dati personali'] if r[3] == 'foto'])),
+     ('Nomi e dati personali su pagine, planimetrie o catastali pubblicate come foto', ordina([r for r in M['dati personali'] if r[3] == 'pagine'])),
+     ('Volti in ritratti, foto appese, quadri o riflessi', ordina([r for r in M['persone'] if r[2] and r[3] == 'ritratti'])), ('Immagini di Google Street View', ordina([r for r in M['mappe o Street View'] if r[2]]))])
 NOMI = ['persone', 'targhe', 'dati personali', 'marchi', 'mappe o Street View', 'da raddrizzare', 'sfocate', 'planimetrie', 'pagine, disegni, non mostrano la casa', 'da guardare']
 for k, nome in enumerate(NOMI, 1):
     if M[nome]: pdf(f"{k}_{re.sub(r'[^A-Z0-9]+', '_', nome.upper()).strip('_')}", f"Motivo: {nome}", SOTTO, [(nome, ordina(M[nome]))])
@@ -118,6 +123,6 @@ json.dump({'motivi': cnt, 'buone': len(buone), 'controllate': len(H), 'totale': 
 with open(f"{OUT}/ELENCO_FOTO_SEGNALATE.tsv", 'w') as f:
     f.write('motivo\turgente\tasta\tfoto n.\tonline\tvendita\tcosa\tfoto originale\tscheda sul sito\n')
     for k in NOMI:
-        for i, t, u in ordina(M[k]):
+        for i, t, u, *_ in ordina(M[k]):
             x = X[i]; f.write(f"{k}\t{'sì' if u else ''}\t{x['asta']}\t{x['n']}\t{'sì' if x['online'] else 'no'}\t{x['vendita'][:10]}\t{t}\t{x['drive_link']}\t{SITO}{x['asta']}\n")
 print(json.dumps(cnt, ensure_ascii=False), 'buone', len(buone))

@@ -169,3 +169,23 @@ export function fotoInFila(nomi: string[]): number {
   while (presenti.has(n + 1)) n++;
   return n;
 }
+
+/**
+ * Quello che resta online di un'asta a cui non si può più partecipare (termine delle offerte passato, vendita non
+ * ancora tenuta): niente prezzi, descrizione, foto né dati della perizia. Serve solo alla pagina, per dire a chi apre
+ * il link diretto che il termine è scaduto e proporre aste simili (stessa categoria, stesso comune o provincia).
+ */
+export interface AstaScaduta {
+  id: number;
+  scaduta: true;
+  tip: string;
+  cat: string;
+  com: string | null;
+  pr: string | null;
+  prov: string | null;
+  reg: string | null;
+  termine: string | null;
+}
+export function schedaScaduta(a: Omit<AstaScaduta, "scaduta">): AstaScaduta {
+  return { id: a.id, scaduta: true, tip: a.tip, cat: a.cat, com: a.com ?? null, pr: a.pr ?? null, prov: a.prov ?? null, reg: a.reg ?? null, termine: a.termine ?? null };
+}

@@ -41,6 +41,20 @@ export function erroreRiprovabile(err: unknown): boolean {
   if (typeof e?.code === "string" && ["ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "ECONNABORTED"].includes(e.code)) return true;
   return /closed|timeout|ECONNRESET|socket hang up/i.test(String(e?.message ?? ""));
 }
+/** Apertura del collegamento FTP: quanti tentativi e quanto si aspetta prima del secondo (poi il doppio ogni volta: 10, 20, 40 s). */
+export const TENTATIVI_APERTURA = 4;
+export const ATTESA_APERTURA_MS = 10_000;
+/**
+ * Il collegamento non si è aperto per un motivo passeggero (25/12/2026, giro #171: «Timeout (control socket)» verso Aruba):
+ * tempo scaduto, connessione rifiutata o caduta, nome del server non risolto. Mai un rifiuto delle credenziali (530):
+ * riprovare non serve e rischia il blocco dell'utenza.
+ */
+export function aperturaRiprovabile(err: unknown): boolean {
+  const e = err as { code?: unknown };
+  if (typeof e?.code === "number" && e.code >= 500) return false;
+  if (typeof e?.code === "string" && ["ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"].includes(e.code)) return true;
+  return erroreRiprovabile(err);
+}
 /** Ordine di caricamento: prima l'indice (Daniele 12/12), poi il resto nell'ordine in cui è stato elencato. */
 export function ordineCaricamento(percorsi: string[]): string[] {
   return [...percorsi.filter((p) => p === "dati/indice.json"), ...percorsi.filter((p) => p !== "dati/indice.json")];
@@ -164,15 +178,39 @@ export class Pubblicazione {
   /** Pausa prima di riprovare un'operazione FTP (sostituibile nei test). */
   static pausa = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-  /** Collegamento FTP. Si apre due volte: all'inizio (manifest) e al caricamento, perché nel mezzo
-   *  la preparazione delle foto può durare molti minuti e il server chiude le connessioni ferme. */
-  static collega: () => Promise<Ftp> = async () => {
+  /** Un solo tentativo di aprire il collegamento FTP (sostituibile nei test). Se non si apre, il socket viene chiuso. */
+  static connetti: () => Promise<Ftp> = async () => {
     const { FTP_HOST, FTP_UTENTE, FTP_PASSWORD } = process.env;
     if (!FTP_HOST || !FTP_UTENTE || !FTP_PASSWORD)
       throw new Error("Pubblicazione: mancano FTP_HOST, FTP_UTENTE o FTP_PASSWORD (vedi README).");
     const ftp = new Client(60_000);
-    await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
+    try {
+      await ftp.access({ host: FTP_HOST, user: FTP_UTENTE, password: FTP_PASSWORD, secure: process.env.FTP_SICURO !== "no", secureOptions: { servername: FTP_HOST } });
+    } catch (err) {
+      ftp.close();
+      throw err;
+    }
     return ftp;
+  };
+
+  /** Collegamento FTP. Si apre due volte: all'inizio (manifest) e al caricamento, perché nel mezzo
+   *  la preparazione delle foto può durare molti minuti e il server chiude le connessioni ferme.
+   *  Se non si apre per un motivo passeggero si riprova: TENTATIVI_APERTURA tentativi, con attesa di 10, 20 e 40 secondi. */
+  static collega: () => Promise<Ftp> = async () => {
+    for (let t = 1; ; t++) {
+      try {
+        return await Pubblicazione.connetti();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (t >= TENTATIVI_APERTURA || !aperturaRiprovabile(err)) {
+          if (t > 1) console.warn(`   ⚠️  FTP: il collegamento non si è aperto nemmeno al tentativo ${t}/${TENTATIVI_APERTURA}: ${msg}`);
+          throw err;
+        }
+        const attesa = ATTESA_APERTURA_MS * 2 ** (t - 1);
+        console.warn(`   ⚠️  FTP: il collegamento non si apre, tentativo ${t}/${TENTATIVI_APERTURA}: ${msg}: riprovo tra ${attesa / 1000} s`);
+        await Pubblicazione.pausa(attesa);
+      }
+    }
   };
 
   static async apri(): Promise<Pubblicazione> {

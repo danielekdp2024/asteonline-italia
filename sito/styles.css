@@ -349,23 +349,40 @@ main > section.scheda{padding-top:calc(var(--nav) + var(--s-6));padding-bottom:v
 .galleria .tutte{background:var(--blu);color:#fff;font-weight:500}
 @media (max-width:639px){ .galleria{grid-template-columns:repeat(2, minmax(0,1fr));grid-auto-rows:120px} }
 .colonne{display:grid;grid-template-columns:repeat(12, minmax(0, 1fr));column-gap:var(--gutter);row-gap:var(--s-5);align-items:start}
-.principale{grid-column:1 / span 8;min-width:0;display:flex;flex-direction:column;gap:var(--s-5)}
+/* pagina della singola asta (Daniele, 28/12/2026): stesso ordine su computer e telefono. Prima le informazioni gratuite
+   (su computer a sinistra, larghe), poi la Scheda Analisi e la consulenza (su computer nella colonna stretta a destra) */
+.gratis{grid-column:1 / span 8;min-width:0}
 .laterale{grid-column:9 / span 4;min-width:0;display:flex;flex-direction:column;gap:var(--s-5)}
-@media (max-width:1023px){ .principale,.laterale{grid-column:1 / -1} }
-/* telefono e tablet: prezzo e pulsante subito sotto le foto, il modulo dopo la descrizione (Daniele, 10/12) */
-@media (max-width:1023px){ .laterale{display:contents} .laterale > *{grid-column:1 / -1;min-width:0} .prezzo-box{order:-1} .principale{order:0} .laterale .modulo{order:1} .laterale .aggiornato{order:2} }
-/* nella scheda dell'asta niente altri «Richiedi consulenza»: solo il pulsante sotto le foto e il modulo */
+@media (max-width:1023px){ .gratis,.laterale{grid-column:1 / -1} }
+/* nella scheda dell'asta niente altri «Richiedi consulenza»: solo il riquadro della consulenza e il suo modulo */
 .in-scheda .nav-cta,.in-scheda .nav-cta-m,.in-scheda .chiusura-consulenza{display:none !important}
 #consulenza{scroll-margin-top:calc(var(--nav, 72px) + 16px)}
 .box{border:1px solid var(--bordi);border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:var(--s-4)}
 .box h2{font-size:22px}
 .box .m{color:var(--muted-card);font-size:var(--t-small)}
-.sintesi{display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:var(--s-3)}
-.kpi{border-left:3px solid var(--bordi);padding:2px 0 2px var(--s-4);display:flex;flex-direction:column;gap:2px}
-.kpi span{font-size:var(--t-label);color:var(--muted-card)}
-.kpi strong{font-size:19px;font-weight:500}
-.kpi.ok{border-color:var(--ok)}.kpi.ok strong{color:var(--ok)}
-.kpi.ko{border-color:var(--ko)}.kpi.ko strong{color:var(--ko)}
+/* informazioni gratuite: i tre dati in evidenza (offerta minima, data di vendita, termine offerte) */
+.gratis h2{font-size:24px}
+.evidenza{display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:var(--s-4);background:var(--perla);border-radius:10px;padding:var(--s-4)}
+.evidenza:empty{display:none}
+.ev{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ev span{font-size:var(--t-label);color:var(--muted-card)}
+.ev strong{font:500 22px/1.2 var(--f-display);font-variant-numeric:tabular-nums}
+.ev--off strong,.ev--verifica strong{overflow-wrap:anywhere}
+.ev small{font-size:var(--t-label);color:var(--muted-card)}
+.ev--off strong{font-size:34px;line-height:1.1}
+.ev--verifica strong{font:500 var(--t-small)/1.4 var(--f-body)}
+@media (max-width:639px){ .evidenza{grid-template-columns:repeat(2, minmax(0, 1fr));gap:var(--s-3)} .ev--off,.ev--verifica{grid-column:1 / -1} .ev strong{font-size:18px} .ev--off strong{font-size:32px} .ev--verifica strong{font-size:var(--t-small)} }
+dl.dati:empty{display:none}
+dl.dati dd small{display:block;font-weight:400;font-size:var(--t-label);color:var(--muted-card)}
+.blocco{display:flex;flex-direction:column;gap:var(--s-3);border-top:1px solid var(--bordi);padding-top:var(--s-4)}
+.blocco h3{font-size:18px}
+.blocco p{margin:0}
+#sc-descr{line-height:1.7;overflow-wrap:anywhere}
+/* consulenza gratuita: riquadro separato e meno evidente; il modulo si apre al clic e ne prende il posto */
+.consulenza-box{background:transparent;gap:var(--s-3)}
+.consulenza-box h2{font-size:18px}
+.consulenza-box p{margin:0}
+.consulenza-box .btn{align-self:flex-start}
 dl.dati{margin:0;display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:0 var(--s-6)}
 dl.dati div{display:flex;justify-content:space-between;gap:var(--s-3);padding:var(--s-3) 0;border-bottom:1px solid var(--perla);font-size:var(--t-small)}
 dl.dati dt{color:var(--muted-card)}
@@ -385,11 +402,6 @@ dl.dati dd{margin:0;font-weight:500;text-align:right;font-variant-numeric:tabula
 .analisi .sfocati{display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:var(--s-3);filter:blur(5px);opacity:.55}
 .analisi .sfocati div{height:70px;border-radius:10px;background:rgba(255,255,255,.16)}
 .analisi ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted)}
-.prezzo-box strong{font:500 34px var(--f-display);font-variant-numeric:tabular-nums}
-.data-box{background:var(--perla);border-radius:10px;padding:var(--s-3) 14px;display:flex;justify-content:space-between;align-items:center;gap:var(--s-3)}
-.data-box b{font-weight:500}
-.giorni{background:var(--blu);color:#fff;border-radius:8px;padding:6px 12px;display:flex;flex-direction:column;align-items:center;font-size:var(--t-label)}
-.giorni b{font:500 20px var(--f-display)}
 .modulo{border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:var(--s-3)}
 .modulo h2{font-size:20px}
 .modulo .campo label{color:var(--muted)}
@@ -445,7 +457,15 @@ dl.dati dd{margin:0;font-weight:500;text-align:right;font-variant-numeric:tabula
 .galleria--vuota{grid-template-columns:2fr 1fr;grid-auto-rows:120px}
 .galleria--vuota .grande{grid-column:auto;grid-row:auto}
 .galleria .senza-foto{font-size:var(--t-small);color:var(--muted-card);padding:var(--s-4);text-align:center}
-.kpi.wa{border-color:var(--wa)}.kpi.wa strong{color:var(--wa)}
+/* telefono: una foto grande e sotto una riga di miniature, così offerta minima, data e termine restano in alto */
+@media (max-width:639px){
+  .galleria:not(.galleria--vuota){grid-template-columns:repeat(4, minmax(0, 1fr));grid-auto-rows:56px}
+  .galleria:not(.galleria--vuota) a.grande{grid-column:1 / -1;grid-row:span 3}
+  .galleria a.tutte{font-size:var(--t-label);text-align:center;padding:4px;line-height:1.2}
+  .galleria--vuota{grid-auto-rows:88px}
+  .scheda .wrap{gap:var(--s-4)}
+  main > section.scheda{padding-top:calc(var(--nav) + var(--s-4))}
+}
 .risultati{min-height:100vh;padding-bottom:var(--s-8, 64px)}
 .ris-testa{margin:var(--s-4, 16px) 0 var(--s-5, 24px)}
 .ris-filtri{display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:var(--s-4, 16px);margin-bottom:var(--s-5, 24px)}

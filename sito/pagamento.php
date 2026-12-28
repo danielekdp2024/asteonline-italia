@@ -35,6 +35,7 @@ const ERRORI = [
   'troppe_richieste' => [429, 'Troppi tentativi: riprova tra un\'ora.'],
   'limite_giornaliero' => [503, 'In questo momento riceviamo troppe richieste. Riprova tra qualche ora.'],
   'non_autorizzato' => [503, 'Il servizio non è disponibile in questo momento. Riprova più tardi.'],
+  'ambiente_sbagliato' => [503, 'Il sito e il database sono di ambienti diversi (prova e produzione): nessun dato è stato salvato.'],
   'richiesta_non_valida' => [400, 'Richiesta non valida.'],
   'non_trovato' => [404, 'Pagamento non trovato.'],
   'codice_non_valido' => [400, 'Il codice promozionale non è valido o è scaduto: controllalo o lascia vuoto il campo.'],
@@ -58,13 +59,22 @@ $imp = null;
 foreach ($percorsi as $p) { if (@is_readable($p)) { $imp = require $p; break; } }
 if (!is_array($imp) || empty($imp['supabase_url']) || empty($imp['anon_key']))
   errore(500, 'Il pagamento non è ancora attivo. Riprova più tardi.');
+// ── ambiente (17/12/2026) ── Sul sito di prova il workflow «Sito di prova» carica ambiente-sito.php, che vale 'prova'.
+// Le impostazioni devono dichiarare lo stesso ambiente ('ambiente' => 'prova'): un file copiato dalla produzione non
+// viene usato, e viceversa. Il database ricontrolla con l'intestazione x-aoi-ambiente (migrazione 0026).
+$ambiente = @is_readable(__DIR__ . '/ambiente-sito.php') ? (string) (require __DIR__ . '/ambiente-sito.php') : 'produzione';
+if (!in_array($ambiente, ['produzione', 'prova'], true) || ($imp['ambiente'] ?? 'produzione') !== $ambiente
+    || ($ambiente === 'prova' && empty($imp['sale_ip'])))
+  errore(500, 'Sito «' . $ambiente . '»: le impostazioni sono di un altro ambiente o incomplete. Nessun dato è stato inviato.');
+$imp['ambiente'] = $ambiente;
 
 function rpc(array $imp, string $funzione, array $argomenti) {
   $ch = curl_init(rtrim((string) $imp['supabase_url'], '/') . '/rest/v1/rpc/' . $funzione);
   curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => json_encode((object) $argomenti, JSON_UNESCAPED_UNICODE),
-    CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key']],
+    CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json', 'apikey: ' . $imp['anon_key'], 'Authorization: Bearer ' . $imp['anon_key'],
+        'x-aoi-ambiente: ' . $imp['ambiente']],   // il database rifiuta le chiamate di un altro ambiente (migrazione 0026)
       // firma del sito (migrazione 0022): il database, quando è attivata, rifiuta le chiamate che non la portano
       !empty($imp['firma_db']) ? ['x-aoi-firma: ' . $imp['firma_db']] : []),
     CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 10,

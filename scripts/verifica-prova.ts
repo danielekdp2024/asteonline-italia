@@ -10,7 +10,7 @@
  * Non stampa mai la password.
  */
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
-import { eLaNostraPagina, IMPOSTAZIONI_A_MANO, ProvaBloccata, rigaImpostazioni, verificaChiusura, type DaVerificare, type Leggi } from "../src/sito/prova.js";
+import { eLaNostraPagina, IMPOSTAZIONI_A_MANO, ProvaBloccata, rigaDatabase, rigaImpostazioni, verificaChiusura, type DaVerificare, type Leggi } from "../src/sito/prova.js";
 import { delLazio, FONTE_PUBBLICA, scegliSchede, type AstaIndice } from "../src/sito/riempi-prova.js";
 
 const leggi: Leggi = async (url, accesso) => {
@@ -65,6 +65,8 @@ try {
   // --- solo informazione: i due file di impostazioni creati a mano ci sono ancora? (il lavoro non li tocca)
   const impostazioni: string[] = [];
   for (const f of IMPOSTAZIONI_A_MANO) impostazioni.push(rigaImpostazioni(f, (await leggi(`${v.SITO_URL}/${f}`, accesso)).stato));
+  const listino = await leggi(`${v.SITO_URL}/pagamento.php?listino=1`, accesso);
+  impostazioni.push(rigaDatabase(listino.stato, listino.corpo));
   const tutte = [...righe, ...chiusura, ...impostazioni];
   console.log(["Verifica finale del sito di prova", ...tutte].join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "### Verifica finale del sito di prova\n\n" + tutte.map((r) => `- ${r}`).join("\n") + "\n");

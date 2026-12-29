@@ -234,6 +234,20 @@ export const IMPOSTAZIONI_A_MANO = ["impostazioni-coda.php", "impostazioni-consu
  * (un file PHP di impostazioni non stampa nulla), 404 = manca. Non ferma il lavoro: senza quei file il sito si apre,
  * sono i moduli a non funzionare.
  */
+/**
+ * Riga sulla strada sito → database: il listino pubblico (pagamento.php?listino=1) è la chiamata più semplice che passa
+ * da impostazioni-coda.php. 200 = i moduli parlano con il database; altrimenti la causa che il sito di prova dichiara
+ * («http 401» = chiave non accettata, «http 404» = indirizzo o funzione sbagliati, «curl 6» = indirizzo che non esiste).
+ * Mai indirizzi né chiavi. Non ferma il lavoro, ma i moduli non funzionano finché non è a posto.
+ */
+export function rigaDatabase(stato: number, corpo: string | undefined): string {
+  let j: { ok?: boolean; prodotti?: unknown[]; causa?: unknown } | null = null;
+  try { j = JSON.parse(corpo ?? ""); } catch { /* non è JSON */ }
+  if (stato === 200 && j?.ok && Array.isArray(j.prodotti)) return `✓ Moduli → database: il listino risponde (${j.prodotti.length} voci)`;
+  const causa = typeof j?.causa === "string" && /^(http|curl) \d{1,3}$/.test(j.causa) ? j.causa : "non dichiarata";
+  return `⚠️ Moduli → database: NON funziona (risposta ${stato}, causa ${causa}). Richieste e pagamenti dal sito di prova non partono: controllare supabase_url e anon_key in impostazioni-coda.php`;
+}
+
 export function rigaImpostazioni(nome: string, stato: number): string {
   if (stato === 200) return `✓ ${nome}: presente sul server`;
   if (stato === 404) return `⚠️ ${nome}: NON c'è sul server (i moduli che lo usano non funzionano finché non viene creato)`;

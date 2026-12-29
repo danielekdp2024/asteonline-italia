@@ -127,12 +127,19 @@ function rpc(array $imp, string $funzione, array $argomenti): ?array {
   ]);
   $corpo = curl_exec($ch);
   $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  $GLOBALS['aoi_causa'] = $corpo === false ? 'curl ' . curl_errno($ch) : 'http ' . $http;
   if ($corpo === false || $http < 200 || $http >= 300) return null;
   $j = json_decode((string) $corpo, true);
   return is_array($j) ? $j : null;
 }
+/** Solo sul sito di prova: il TIPO di errore dell'ultima chiamata al database («http 401», «curl 6»), mai indirizzi né
+ *  chiavi. Serve a capire dalla pagina se indirizzo o chiave scritti a mano in impostazioni-coda.php sono sbagliati. */
+function causa_prova(array $imp): array {
+  return ($imp['ambiente'] ?? '') === 'prova' && isset($GLOBALS['aoi_causa']) ? ['causa' => $GLOBALS['aoi_causa']] : [];
+}
 function risposta_funzione(?array $r): void {
-  if ($r === null) errore(502, 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.');
+  global $imp;
+  if ($r === null) rispondi(502, ['ok' => false, 'errore' => 'Il servizio non risponde in questo momento. Riprova tra qualche minuto.'] + causa_prova($imp));
   if (!empty($r['ok'])) rispondi(200, $r);
   [$http, $testo] = ERRORI[$r['errore'] ?? ''] ?? [400, 'Richiesta non valida.'];
   errore($http, $testo);

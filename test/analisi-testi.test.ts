@@ -11,8 +11,8 @@ const pagina = readFileSync("sito/analisi.html", "utf8");
 const php = readFileSync("sito/analizza.php", "utf8");
 const UNICO = "Asta non disponibile o annuncio non riconosciuto.";
 // Casella del consenso e riga sulla privacy sotto il modulo: testi visti dal legale (7/12/2026), qui NON si toccano.
-const CONSENSO = "Accetto di ricevere per email la scheda e le comunicazioni relative alla mia richiesta.";
-const PRIVACY = "usa il link e la tua email per cercare l'asta, prepararti la scheda e inviartela.";
+const CONSENSO = "Accetto di ricevere per email il {{PRODOTTO}} e le comunicazioni relative alla mia richiesta.";
+const PRIVACY = "usa il link e la tua email per cercare l'asta, prepararti il {{PRODOTTO}} e inviartelo.";
 /** Testi che il cliente legge: fuori i commenti, gli identificatori (a-ok-scheda, consenso_scheda, schede_gratuite…) e i due testi del legale. */
 const testiPagina = pagina.replace(/\/\/.*$/gm, "").replace(/a-ok-scheda(-err)?|consenso_scheda|schede_(gratuite|pagate)/g, "")
   .replace(CONSENSO, "").replace(PRIVACY, "");
@@ -63,21 +63,22 @@ describe("tempi veri di consegna", () => {
 
 describe("«Scheda Analisi» al posto di «scheda»", () => {
   it("nella pagina nessun testo per il cliente dice ancora «scheda» o «schede» da solo", () => {
-    const rimaste = [...testiPagina.matchAll(/[^\n]{0,40}\bsched[ae]\b(?! Analisi)[^\n]{0,20}/gi)].map((m) => m[0])
-      .filter((r) => !/Schede Analisi|Scheda Analisi/.test(r) || /\bsched[ae]\b(?! Analisi)/.test(r.replace(/Sched[ae] Analisi/g, "")));
+    // dal 29/12/2026 il prodotto a pagamento si nomina solo con i segni {{PRODOTTO}} e {{PRODOTTI}} (config/prodotto.json)
+    const rimaste = [...testiPagina.matchAll(/[^\n]{0,40}\bsched[ae]\b[^\n]{0,20}/gi)].map((m) => m[0]);
     expect(rimaste).toEqual([]);
+    expect(pagina + php).not.toMatch(/Dossier/);
   });
   it("nel PHP i messaggi per il cliente dicono «Scheda Analisi»", () => {
-    expect(testiPhp).toContain("Per ricevere la Scheda Analisi devi accettare");
-    expect(testiPhp.replace(/Sched[ae] Analisi/g, "")).not.toMatch(/\bsched[ae]\b/i);
+    expect(testiPhp).toContain("Per ricevere il {{PRODOTTO}} devi accettare");
+    expect(testiPhp).not.toMatch(/\bsched[ae]\b/i);
   });
   it("la casella del consenso e la riga sulla privacy restano quelle viste dal legale", () => {
     expect(pagina).toContain(CONSENSO);
     expect(pagina).toContain(PRIVACY);
   });
   it("attesa, problema tecnico e consegna", () => {
-    for (const t of ["Stiamo preparando la tua Scheda Analisi, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.",
-      "La Scheda Analisi non ti è stata scalata: ti scriviamo entro 24 ore.", "Asta trovata: sto preparando la Scheda Analisi…",
-      "'Scheda Analisi inviata a ' + dove + '.'", "Hai usato le tue Schede Analisi gratuite"]) expect(pagina, t).toContain(t);
+    for (const t of ["Stiamo preparando il tuo {{PRODOTTO}}, ma ci vuole più del solito. Ti arriverà per email entro 24 ore: puoi chiudere questa pagina.",
+      "Il {{PRODOTTO}} non ti è stato scalato: ti scriviamo entro 24 ore.", "Asta trovata: sto preparando il {{PRODOTTO}}…",
+      "'{{PRODOTTO}} inviato a ' + dove + '.'", "Hai usato i tuoi {{PRODOTTI}} gratuiti"]) expect(pagina, t).toContain(t);
   });
 });

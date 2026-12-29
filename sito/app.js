@@ -117,16 +117,20 @@
   function schedaPerAsta(f, a){ return !(f && f.soloResidenziale && a && a.cat !== 'residenziale'); }
   // il confronto con la zona nel PDF c'è solo per le abitazioni
   function zonaInScheda(a){ return !!(a && a.cat === 'residenziale'); }
-  // L'elenco del riquadro «Che cosa aggiunge la Scheda Analisi» (Daniele, 28/12/2026): è l'unico rimando alla Scheda
-  // Analisi dentro la pagina dell'asta. Le voci sono uguali per tutte le aste, salvo categoria e interruttori.
+  // L'elenco del riquadro «Che cosa puoi ottenere acquistando il …» (Daniele, 29/12/2026): solo ciò che il PDF contiene
+  // davvero. È l'unico rimando al prodotto a pagamento dentro la pagina dell'asta. Imposte (costoTotale) e planimetria
+  // non si promettono finché non ci sono: escono solo con il loro interruttore acceso (funzioni-scheda.js).
   function vociScheda(f, a){
-    var v = ['Chi occupa l\'immobile', 'Abusi e difformità', 'Costi e spese a tuo carico indicati in perizia'];
+    var v = ['La perizia spiegata in parole semplici, con le pagine',
+      'Abusi, difformità e situazione urbanistica',
+      'Chi occupa la casa e che cosa comporta',
+      'Costi indicati nei documenti'];
     if (f && f.costoTotale) v.push('Quanto ti costa davvero: il costo totale stimato dell\'operazione');
-    v.push('Punti di attenzione' + (f && f.paginaPerizia ? ', con la pagina della perizia' : ''));
-    if (zonaInScheda(a)) v.push('Confronto con i prezzi della zona');
-    if (storiaInScheda(f, a)) v.push('Storia dei ribassi');
+    v.push('Come si partecipa, passo per passo, con date e cauzione');
+    v.push('Differenza tra prezzo base e offerta minima');
+    v.push('Domande per il custode o il delegato');
+    v.push('Lista da stampare per il sopralluogo');
     if (planimetriaInScheda(f, a)) v.push('Planimetria');
-    v.push('Cosa controllare prima di offrire');
     v.push('Link diretto all\'asta sul Portale delle Vendite Pubbliche');
     return v;
   }
@@ -602,7 +606,7 @@
     var nonScalata = false;
     try { nonScalata = sessionStorage.getItem('aoi-non-scalata') === String(id); } catch (e) {}
     $('sc-chiusa-testo').innerHTML = '<div class="vuoto box"><p>' + esc(testoChiusa(a)) + '</p>' +
-      (nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +
+      (nonScalata ? '<p><strong>Il {{PRODOTTO}} non ti è stato scalato.</strong></p>' : '') +
       '<p class="muted">' + (simili.length ? 'Qui sotto trovi aste simili ancora aperte.' : 'Cerca tra le aste ancora aperte.') + ' Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>' +
       '<div class="btn-row"><a class="btn btn--primary" href="' + esc($('sc-zona').getAttribute('href')) + '">' + (dove ? 'Vedi le aste a ' + esc(dove) : 'Cerca tra le aste') + '</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div></div>' +
       (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + carte(simili) + '</div>' : '');

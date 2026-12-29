@@ -31,7 +31,7 @@ const CONSENSO_TELEFONO = 'Acconsento a essere contattato per telefono per la co
 const MAX_ORA = 5;
 // Da dove arriva la richiesta: chiave del campo «origine» => come si legge nella mail. Chiave vuota = «sito».
 const ORIGINI = ['ebook' => "ebook «Il prezzo basso non basta» (link della mail)", 'pagina' => "pagina di un'asta",
-                 'mail' => 'link di una nostra mail', 'scheda' => 'link nella Scheda Analisi'];
+                 'mail' => 'link di una nostra mail', 'scheda' => 'link nel {{PRODOTTO}}'];
 const FILE_CONTEGGIO = 'aoi-consulenze-conteggio.json';
 const GIORNI_CONTEGGIO = 400;
 

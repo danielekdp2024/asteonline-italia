@@ -144,11 +144,11 @@ describe("la pagina: ordine dei riquadri, uguale su computer e telefono", () => 
   });
   it("la Scheda Analisi è nominata solo nel suo riquadro: niente lucchetti e nessun altro rimando dentro la pagina", () => {
     const riquadro = vista.slice(vista.indexOf('<section class="box scheda-analisi"'), vista.indexOf('<section class="box consulenza-box"'));
-    expect(riquadro.match(/Scheda Analisi/g)).toHaveLength(2);       // il titolo e il pulsante
-    expect(vista.replace(riquadro, "")).not.toMatch(/Scheda Analisi|analisi\.html/);
+    expect(riquadro.match(/\{\{PRODOTTO\}\}/g)).toHaveLength(2);  // il titolo e il pulsante
+    expect(vista.replace(riquadro, "")).not.toMatch(/Scheda Analisi|\{\{PRODOTT|analisi\.html/);
     // nemmeno nei testi che la pagina scrive da sola
     const scritti = (pezzo("pagina") + disegna).split("\n").map((r) => r.replace(/\/\/.*$/, "")).join("\n");
-    expect(scritti).not.toMatch(/Scheda Analisi/);
+    expect(scritti).not.toMatch(/Scheda Analisi|\{\{PRODOTT/);
     expect(scritti.match(/analisi\.html/g)).toHaveLength(1);         // l'indirizzo del pulsante, con il numero dell'asta
     expect(vista + app).not.toMatch(/🔒|Disponibile nella Scheda Analisi/);
   });

@@ -116,10 +116,10 @@ describe("pagina e punto d'ingresso del sito", () => {
   it("la pagina non scrive «Scheda Analisi inviata»: dice che non è stata scalata e che è partita la mail", () => {
     expect(pagina).toContain("if (x.senza_scheda === true && x.stato === 'pronta' && x.email_inviata)");
     const blocco = pagina.slice(pagina.indexOf("function senzaScheda("), pagina.indexOf("// 4. asta non disponibile"));
-    expect(blocco).toContain("Per questa asta non siamo riusciti a preparare la Scheda Analisi.");
-    expect(blocco).toContain("La Scheda Analisi non ti è stata scalata.");
-    expect(blocco).not.toMatch(/Scheda Analisi inviata|pagamento\.html|pacchett|acquist/);
+    expect(blocco).toContain("Per questa asta non siamo riusciti a preparare il {{PRODOTTO}}.");
+    expect(blocco).toContain("Il {{PRODOTTO}} non ti è stato scalato.");
+    expect(blocco).not.toMatch(/PRODOTTO\}\} inviato|pagamento\.html|pacchett|acquist/);
     // il controllo viene prima di quello della Scheda inviata
-    expect(pagina.indexOf("x.senza_scheda === true")).toBeLessThan(pagina.indexOf("avanzamento('Scheda Analisi inviata alla tua email.')"));
+    expect(pagina.indexOf("x.senza_scheda === true")).toBeLessThan(pagina.indexOf("avanzamento('{{PRODOTTO}} inviato alla tua email.')"));
   });
 });

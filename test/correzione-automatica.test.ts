@@ -32,6 +32,19 @@ describe("due interruttori: A foto nuove, B ripasso delle gallerie online (Danie
   });
 });
 
+describe("doppioni nella stessa galleria (Daniele, 29/12)", () => {
+  it("la stessa foto due volte nella stessa asta: la seconda è «esclusa», in galleria ne va una sola", () => {
+    const prima: Esito = { id: "4655052/03", stato: "approvata", dopo: null };
+    const copia: Esito = { id: "4655052/01", stato: "uguale", uguale_a: "4655052/03" };
+    const perId = new Map([[prima.id, prima], [copia.id, copia]]);
+    expect(decisione(copia, perId).stato).toBe("esclusa");
+    expect(decisione(prima, perId).stato).toBe("approvata");
+    // la stessa foto in un'altra asta prende invece la decisione della prima
+    const altra: Esito = { id: "4700000/02", stato: "uguale", uguale_a: "4655052/03" };
+    expect(decisione(altra, new Map([...perId, [altra.id, altra]])).stato).toBe("approvata");
+  });
+});
+
 describe("interruttore", () => {
   it("acceso solo con «accesa»", () => {
     expect(interruttoreAcceso("accesa")).toBe(true);

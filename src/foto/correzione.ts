@@ -116,6 +116,9 @@ export function decisione(e: Esito, perId: Map<string, Esito>): Decisione {
   // al prossimo giro (Daniele, 29/12, punto C5)
   if (e.errore_api) return { stato: "da_controllare", copia: null, ritagli: [] };
   if (e.stato === "uguale") {
+    // stessa foto di un'altra foto della STESSA asta: in galleria ne va una sola (Daniele, 29/12/2026, 4655052/01 e /03)
+    const asta = (id: string) => id.split("/")[0];
+    if (e.uguale_a && asta(e.uguale_a) === asta(e.id)) return { stato: "esclusa", copia: null, ritagli: [] };
     const o = e.uguale_a ? perId.get(e.uguale_a) : undefined;
     return o && o.stato !== "uguale" ? decisione(o, perId) : { stato: "da_controllare", copia: null, ritagli: [] };
   }

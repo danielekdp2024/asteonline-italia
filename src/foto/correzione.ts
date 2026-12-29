@@ -24,6 +24,8 @@ export const ELENCHI_ASTE_PRIMA = [
   "elenchi/2026-12-28_aste-con-immagini-google-online.txt",
   // le 6 aste con foto uscite online il 28/12 senza controllo (Daniele, 29/12, aggiunta al punto 0)
   "elenchi/2026-12-29_aste-foto-online-non-controllate.txt",
+  // le 82 aste con foto uscite online nel giro della notte tra il 28 e il 29/12 senza controllo (Daniele, 29/12)
+  "elenchi/2026-12-29_aste-foto-online-notte.txt",
 ];
 
 /**

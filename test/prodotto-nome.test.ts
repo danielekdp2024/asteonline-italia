@@ -1,14 +1,13 @@
 /**
  * Il nome del prodotto a pagamento sta in un solo punto (Daniele, 29/12/2026): config/prodotto.json.
  * Nelle pagine di sito/ ci sono solo i segni {{PRODOTTO}} e {{PRODOTTI}}; il nome entra quando il sito viene preparato
- * per il caricamento (prova.ts per aoi-prova.it, pubblica.ts per il sito vero). Mai una pagina online con «{{…}}».
+ * per il caricamento (pubblica.ts). Mai una pagina online con «{{…}}».
  */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CON_SEGNI, SENZA_SEGNI, conProdotto, leggiProdotto, segni, sitoPronto } from "../src/sito/prodotto.js";
-import { INTERRUTTORI_PROVA, ProvaBloccata, conInterruttoriProva, preparaCartella } from "../src/sito/prova.js";
 import { FILE_SITO } from "../src/sito/pubblica.js";
 import { impronta } from "../src/sito/versioni.js";
 
@@ -79,27 +78,5 @@ describe("sostituzione dei segni", () => {
     expect(pubblica).toContain("const sito = soloDati ? SITO : sitoPronto(SITO, undefined, FILE_SITO);");
     expect(pubblica).toContain("const p = join(sito, f);");
     expect(pubblica).not.toMatch(/join\(SITO, f\)/);
-  });
-});
-
-describe("sito di prova: nome e interruttori", () => {
-  it("la cartella preparata ha il nome, il noindex e «solo residenziale» acceso; nel repository resta spento", () => {
-    const uscita = mkdtempSync(join(tmpdir(), "prova-nome-"));
-    preparaCartella("sito", uscita, { utente: "u", impronta: "$2y$10$abcdefghijklmnopqrstuuJ0Z1Z2Z3Z4Z5Z6Z7Z8Z9Z0Z1Z2Z3Z4Z5Z6", percorsoHtpasswd: "/web/htdocs/www.aoi-prova.it/home/.htpasswd" });
-    const home = readFileSync(join(uscita, "index.html"), "utf8");
-    expect(home).toContain("Che cosa puoi ottenere acquistando il Dossier Asta");
-    expect(home).toMatch(/<meta name="robots" content="noindex/);
-    expect(home).not.toMatch(/\{\{[A-Z_]+\}\}/);
-    const f = readFileSync(join(uscita, "funzioni-scheda.js"), "utf8");
-    expect(f).toMatch(/soloResidenziale: true\b/);
-    expect(home).toContain(`funzioni-scheda.js?v=${impronta(join(uscita, "funzioni-scheda.js"))}`);
-    expect(readFileSync("sito/funzioni-scheda.js", "utf8")).toMatch(/soloResidenziale: false\b/);
-    expect(INTERRUTTORI_PROVA).toEqual(["soloResidenziale"]);
-    // imposte e planimetria non si promettono finché non ci sono
-    expect(f).toMatch(/costoTotale: false, paginaPerizia: false, planimetria: false/);
-  });
-  it("se l'interruttore non si trova la pubblicazione si ferma", () => {
-    expect(() => conInterruttoriProva("var F = { costoTotale: false };")).toThrow(ProvaBloccata);
-    expect(conInterruttoriProva("var F = { soloResidenziale: false, esempio: '' };")).toBe("var F = { soloResidenziale: true, esempio: '' };");
   });
 });

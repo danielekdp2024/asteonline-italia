@@ -112,6 +112,9 @@
   // le voci dipendono dagli interruttori di funzioni-scheda.js: una voce non promette ciò che il PDF non contiene
   function planimetriaInScheda(f, a){ return !!(f && f.planimetria && a && a.plan === true); }
   function storiaInScheda(f, a){ return !!(f && f.storia && a && a.storia === true); }
+  // Solo per gli immobili residenziali (Daniele, 29/12/2026): PREPARATO E SPENTO, voce «soloResidenziale» di funzioni-scheda.js.
+  // Con la voce accesa, per le altre categorie non c'è il riquadro della Scheda: al suo posto il pulsante della consulenza.
+  function schedaPerAsta(f, a){ return !(f && f.soloResidenziale && a && a.cat !== 'residenziale'); }
   // il confronto con la zona nel PDF c'è solo per le abitazioni
   function zonaInScheda(a){ return !!(a && a.cat === 'residenziale'); }
   // L'elenco del riquadro «Che cosa aggiunge la Scheda Analisi» (Daniele, 28/12/2026): è l'unico rimando alla Scheda
@@ -635,6 +638,9 @@
     // che cosa aggiunge la Scheda Analisi: un solo elenco (interruttori di funzioni-scheda.js) e un solo pulsante, con il numero dell'asta
     $('sc-voci').innerHTML = vociScheda(window.SCHEDA_ANALISI, a).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('');
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
+    var conScheda = schedaPerAsta(window.SCHEDA_ANALISI, a);
+    $('sc-analisi').hidden = !conScheda;
+    $('sc-vai-modulo').className = 'btn ' + (conScheda ? 'btn--secondary' : 'btn--primary');
     var agg = new Date(d.aggiornato);
     $('sc-agg').textContent = 'Dati aggiornati il ' + agg.toLocaleDateString('it-IT') + ' alle ' + agg.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
     applica();

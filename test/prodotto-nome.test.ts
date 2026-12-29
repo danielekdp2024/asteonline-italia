@@ -103,3 +103,33 @@ describe("sito di prova: nome e interruttori", () => {
     expect(conInterruttoriProva("var F = { soloResidenziale: false, esempio: '' };")).toBe("var F = { soloResidenziale: true, esempio: '' };");
   });
 });
+
+describe("testi del legale del 29/12/2026 (condizioni, punto 2) e pagina di acquisto", () => {
+  const condizioni = conProdotto(readFileSync("sito/condizioni-di-vendita.html", "utf8"), { nome: "Dossier Asta", plurale: "Dossier Asta" });
+  const acquisto = conProdotto(readFileSync("sito/pagamento.html", "utf8"), { nome: "Dossier Asta", plurale: "Dossier Asta" });
+  it("il testo del legale c'è parola per parola", () => {
+    for (const frase of [
+      'Il "Dossier Asta" costituisce un elaborato informativo autonomo e non sostituisce la documentazione ufficiale della procedura giudiziaria. Può contenere informazioni e immagini tratte dagli atti pubblicati.',
+      "Le immagini eventualmente presenti nel Dossier Asta possono essere oggetto di elaborazione grafica, anche mediante strumenti di intelligenza artificiale, e hanno finalità esclusivamente illustrative.",
+      "Per la verifica dell'effettivo stato dei luoghi e delle caratteristiche dell'immobile si rimanda alla documentazione ufficiale della procedura e al sopralluogo.",
+    ]) expect(condizioni).toContain(frase);
+  });
+  it("le frasi tolte non ci sono più: «non riproduce i documenti» e «perizia pubblicata su»", () => {
+    expect(condizioni).not.toMatch(/non mostra, non allega|solo dati estratti|perizia pubblicata su|portale diverso dal PVP/);
+  });
+  it("l'avviso sull'AI citato è quello scritto davvero nel PDF e nella mail (servizio: scheda.AVVERTENZA)", () => {
+    expect(condizioni).toContain(
+      "riporta l'avviso: «Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul Portale delle Vendite Pubbliche.»",
+    );
+    expect(condizioni).not.toContain("I dati provengono da fonti pubbliche");
+  });
+  it("la data della versione non cambia finché le condizioni non vanno online", () => {
+    expect(condizioni).toContain("Versione in vigore dal 10 dicembre 2026");
+  });
+  it("prima del pagamento: il Dossier è disponibile per gli immobili residenziali; la precisazione sulle immagini non sta nelle pagine pubbliche", () => {
+    const intro = acquisto.slice(acquisto.indexOf('<p id="intro">'), acquisto.indexOf("</p>", acquisto.indexOf('<p id="intro">')));
+    expect(intro).toContain("Il Dossier Asta è disponibile per gli immobili residenziali.");
+    for (const pagina of ["sito/index.html", "sito/app.js", "sito/analisi.html", "sito/pagamento.html"])
+      expect(readFileSync(pagina, "utf8")).not.toMatch(/Immagini illustrative|elaborazione grafica/);
+  });
+});

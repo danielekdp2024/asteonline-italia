@@ -1,6 +1,7 @@
 # Esportazione in più del mattino (Daniele, 28/12/2026, punto 7): le foto approvate dalla correzione automatica del
 # Mac mini (05:15) escono la mattina stessa, senza aspettare il giro della notte dopo. Prima rifà le gallerie già
-# online le cui foto sono state tutte controllate (ripasso, punto 8), poi esporta e carica come il giro notturno.
+# online le cui foto sono state tutte controllate (ripasso, punto 8): le nuove prendono il posto delle vecchie solo a
+# caricamento riuscito. Con SITO_SENZA_FOTO=true si ferma prima di toccare le foto.
 # A correzione SPENTA (pvp_config.correzione_foto, migrazione 0035) non fa nulla.
 name: Sito del mattino (foto corrette)
 on:
@@ -42,14 +43,19 @@ jobs:
       - name: Correzione spenta
         if: steps.interruttore.outputs.stato != 'accesa'
         run: echo "Correzione foto spenta, nessuna esportazione in più"
+      # Foto sospese (SITO_SENZA_FOTO=true): il giro si ferma PRIMA di toccare qualsiasi foto. Prima toglieva le foto
+      # vecchie e poi esportava con --senza-foto: gallerie vuote (Daniele, 29/12/2026, punto C1).
+      - name: Foto sospese
+        if: steps.interruttore.outputs.stato == 'accesa' && vars.SITO_SENZA_FOTO == 'true'
+        run: |
+          echo "::error::SITO_SENZA_FOTO è «true»: ripasso ed esportazione del mattino fermati, nessuna foto tolta né caricata"
+          exit 1
       - name: Gallerie da rifare (ripasso delle foto online)
         if: steps.interruttore.outputs.stato == 'accesa'
-        run: |
-          npx tsx src/sito/gallerie-da-rifare.ts --scrivi gallerie.txt --quante ${{ vars.GALLERIE_PER_GIRO || 300 }}
-          if grep -qE '^[0-9]' gallerie.txt; then
-            npx tsx src/sito/togli-foto-esterne.ts --elenco gallerie.txt --togli
-            npx tsx src/sito/gallerie-da-rifare.ts --segna gallerie.txt
-          fi
+        run: npx tsx src/sito/gallerie-da-rifare.ts --scrivi gallerie.txt --quante ${{ vars.GALLERIE_PER_GIRO || 300 }}
+      # Le foto vecchie di un'asta si tolgono solo dopo che le copie nuove sono sul server (punto C2): lo fa
+      # l'esportazione stessa (--rifai). In rifatte.txt solo le aste rifatte davvero; se il caricamento si interrompe il
+      # file non c'è e nessuna asta viene segnata, così domani si rifanno.
       - name: Esporta e carica
         if: steps.interruttore.outputs.stato == 'accesa'
         env:
@@ -59,7 +65,10 @@ jobs:
           FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
           FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
           SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
-        run: npm run sito:esporta -- --pubblica ${{ vars.SITO_SENZA_FOTO == 'true' && '--senza-foto' || '' }}
+        run: npm run sito:esporta -- --pubblica --rifai gallerie.txt --rifatte rifatte.txt
+      - name: Gallerie segnate come rifatte
+        if: steps.interruttore.outputs.stato == 'accesa' && hashFiles('rifatte.txt') != ''
+        run: npx tsx src/sito/gallerie-da-rifare.ts --segna rifatte.txt
       - name: Avviso via email
         if: always() && (hashFiles('avviso-sito.md') != '')
         env:

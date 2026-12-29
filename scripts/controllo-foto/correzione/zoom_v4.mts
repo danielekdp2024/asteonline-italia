@@ -12,6 +12,7 @@
 import "dotenv/config";
 import { readFileSync, existsSync, appendFileSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
+import { dirname, join } from "node:path";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import sharp from "sharp";
 import { z } from "zod/v4";
@@ -45,6 +46,8 @@ Domanda: nel DOPO resta qualcosa della scritta o del logo del PRIMA? Anche lette
 grigie o tracce di colore nello stesso punto. Le macchie e i dettagli naturali della scena, presenti anche nel PRIMA
 fuori dalla scritta, non contano. Conta invece una pulizia rovinata: al posto della scritta una macchia scura o chiara,
 una zona impastata o sbavata che nel PRIMA non c'era e che si nota (4664382/01: macchia scura sulla facciata).
+NON conta (Daniele, 29/12/2026, caso 4665024/01): una fascia o un riquadro colorato rimasto VUOTO, senza lettere, numeri
+né segni di scritta, dove prima c'era la scritta: è accettato.
 Rispondi resta: true se nel DOPO si nota ancora la scritta, una sua traccia o una macchia lasciata dalla pulizia.`;
 
 type Voce = { chiave: string; tipo: "viso" | "marchio" | "scritta"; img: string; img2?: string };
@@ -88,4 +91,9 @@ async function una(r: Voce) {
 let i = 0;
 await Promise.all(Array.from({ length: 4 }, async () => { while (i < coda.length) await una(coda[i++]); }));
 console.log(`spesa totale ${spesa.dollari.toFixed(4)} $ in ${spesa.chiamate} chiamate`);
-if (fermo) { console.log("FERMO: " + fermo); process.exit(3); }
+if (fermo) {
+  console.log("FERMO: " + fermo);
+  // il giro (correzione-giro.ts) legge il motivo: credito o conto → avviso a Daniele e foto lasciate «da controllare»
+  writeFileSync(join(dirname(spesaF), "fermo.json"), JSON.stringify({ motivo: fermo, quando: new Date().toISOString() }));
+  process.exit(3);
+}

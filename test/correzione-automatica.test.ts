@@ -5,8 +5,8 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CODA_SQL, decisione, interruttoreAcceso, oltre, tettoRimasto, type Esito } from "../src/foto/correzione.js";
-import { PRONTE_SQL } from "../src/sito/gallerie-da-rifare.js";
+import { CODA_SQL, decisione, interruttoreAcceso, motivoFermo, oltre, tettoRimasto, type Esito } from "../src/foto/correzione.js";
+import { astePrima, CONTA_SQL, PRONTE_SQL } from "../src/sito/gallerie-da-rifare.js";
 import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 describe("interruttore", () => {
@@ -35,7 +35,20 @@ describe("dall'esito della correzione allo stato", () => {
   it("foto uguale: stessa decisione della prima", () => {
     const prima: Esito = { id: "a", stato: "approvata", dopo: "dopo1/a.jpg" };
     expect(decisione({ id: "b", stato: "uguale", uguale_a: "a" }, m([prima])).copia).toBe("dopo1/a.jpg");
-    expect(decisione({ id: "b", stato: "uguale", uguale_a: "z" }, m([prima])).stato).toBe("da_guardare");
+    expect(decisione({ id: "b", stato: "uguale", uguale_a: "z" }, m([prima])).stato).toBe("da_controllare");
+  });
+  it("pagina uguale a un'altra: prende i ritagli della prima, mai la pagina intera", () => {
+    const p: Esito = { id: "1/2", stato: "approvata", figli: [{ id: "1/2#1", stato: "approvata", dopo: null }] };
+    expect(decisione({ id: "3/2", stato: "uguale", uguale_a: "1/2" }, m([p]))).toEqual({ stato: "approvata", copia: null, ritagli: ["ritagli/1_2_r1.jpg"] });
+  });
+  it("errore dell'API o credito finito: «da_controllare», né da guardare né online (punto C5)", () => {
+    expect(decisione({ id: "a", stato: "da_guardare", errore_api: true, dopo: "dopo1/a.jpg" }, m([]))).toEqual({ stato: "da_controllare", copia: null, ritagli: [] });
+    expect(motivoFermo({ motivo: "errore del conto 400" })).toBe("credito");
+    expect(motivoFermo({ motivo: "vicino al tetto di 6 $" })).toBe("tetto");
+    expect(motivoFermo(null)).toBeNull();
+    const giro = readFileSync("src/foto/correzione-giro.ts", "utf8");
+    expect(giro).toContain('motivoFermo(fermo) === "credito"');
+    expect(giro).toContain('d.stato === "da_controllare") continue');
   });
 });
 
@@ -84,19 +97,28 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
   });
 
   it("coda: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi; al massimo 12 foto per asta", async () => {
-    const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100]);
+    const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, []]);
     const aste = [...new Set(r.map((x) => Number(x.id_annuncio)))];
     expect(aste).toEqual([4, 3, 2, 1]);
     expect(r.filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 
+  it("le aste con immagini Google già online passano per prime (punto C3)", async () => {
+    const r = await q<{ id_annuncio: string }>(CODA_SQL, [100, [1]]);
+    expect([...new Set(r.map((x) => Number(x.id_annuncio)))]).toEqual([1, 4, 3, 2]);
+    expect(astePrima()).toHaveLength(57);
+    const [c] = await q<{ aste: number }>(CONTA_SQL, [[1, 4]]);
+    expect(c.aste).toBe(2);
+  });
+
   it("gallerie da rifare: solo le aste con tutte le prime 12 foto controllate, non ancora rifatte", async () => {
-    expect(await q(PRONTE_SQL, [10])).toEqual([]);
+    expect(await q(PRONTE_SQL, [10, []])).toEqual([]);
     await q("update immagini set stato = 'approvata', drive_file_id_corretta = 'c' where id_annuncio = 4 and ordine <= 12");
     await q("update immagini set stato = 'esclusa' where id_annuncio = 1");
-    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10])).map((r) => Number(r.id_annuncio))).toEqual([4, 1]);
+    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10, []])).map((r) => Number(r.id_annuncio))).toEqual([4, 1]);
+    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10, [1]])).map((r) => Number(r.id_annuncio))).toEqual([1, 4]);
     await q("insert into gallerie_corrette (id_annuncio) values (4)");
-    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10])).map((r) => Number(r.id_annuncio))).toEqual([1]);
+    expect((await q<{ id_annuncio: string }>(PRONTE_SQL, [10, []])).map((r) => Number(r.id_annuncio))).toEqual([1]);
   });
 
   it("ritorno indietro: via colonne, tabella e interruttore; le foto restano", async () => {

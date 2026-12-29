@@ -28,7 +28,8 @@ import { join } from "node:path";
 import { connettiPostgres } from "../db/repo.js";
 import { leggiFotoEscluse } from "../sito/foto.js";
 import { Drive } from "../storage/drive.js";
-import { CODA_SQL, decisione, interruttoreAcceso, nomeFile, oltre, tettoRimasto, type Esito } from "./correzione.js";
+import { astePrima } from "../sito/gallerie-da-rifare.js";
+import { CODA_SQL, decisione, interruttoreAcceso, motivoFermo, nomeFile, oltre, tettoRimasto, type Esito } from "./correzione.js";
 
 const BASE = join(homedir(), "Library/Application Support/AsteControlloFoto/giro");
 const SCRIPT = new URL("../../scripts/controllo-foto/correzione/prova_v4.sh", import.meta.url).pathname;
@@ -83,7 +84,7 @@ async function main() {
       const resto = prova ? 1 : tettoRimasto({ spesaOggi: spesa.giorni[giorno] ?? 0, spesaTotale: spesa.totale, tettoGiorno, tettoTotale });
       if (resto < 0.05) { console.log(`💰 tetto di spesa raggiunto (oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $): mi fermo`); break; }
       if (!prova && oltre(fino)) { console.log(`🕐 passate le ${fino}: il resto al prossimo giro`); break; }
-      const righe = (await conn.q<Riga>(CODA_SQL, [lotto])).filter((r) => !escluse.has(r.drive_file_id));
+      const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima()])).filter((r) => !escluse.has(r.drive_file_id));
       if (!righe.length) { console.log("✅ nessuna foto da controllare"); break; }
 
       const dir = join(BASE, giorno, `${prova ? "prova" : "lotto"}-${n}`);
@@ -111,6 +112,13 @@ async function main() {
       }
       const esiti = leggiJsonl<Esito & { id_img: number; asta: number; provincia: string }>(join(dir, "esiti.jsonl"));
       console.log(`📦 lotto ${n}: ${lista.length} foto, ${esiti.length} esiti, ${sp.toFixed(4)} $, ${Math.round((Date.now() - t0) / 1000)} s (uscita ${giro.status})`);
+      const fermo = existsSync(join(dir, "fermo.json")) ? JSON.parse(readFileSync(join(dir, "fermo.json"), "utf8")) : null;
+      if (motivoFermo(fermo) === "credito") {
+        // credito o conto Anthropic: ci si ferma, le foto del lotto restano «da_controllare» (nessuna «da guardare»)
+        // e Daniele riceve l'avviso (Daniele, 29/12, punto C5)
+        avvisaCredito(String(fermo.motivo), prova);
+        break;
+      }
       if (!esiti.length) break; // la correzione non ha prodotto nulla (tetto, errore): le foto restano da controllare
       const perId = new Map(esiti.map((e) => [e.id, e]));
       const caricati = new Map<string, string>(); // file del lotto → id su Drive (le foto uguali riusano lo stesso)
@@ -124,7 +132,7 @@ async function main() {
       for (const e of esiti) {
         const d = decisione(e, perId);
         conteggi[d.stato] = (conteggi[d.stato] ?? 0) + 1;
-        if (prova) continue;
+        if (prova || d.stato === "da_controllare") continue; // errore dell'API: resta com'era, si rifà al prossimo giro
         const orig = righe.find((r) => Number(r.id) === e.id_img)!;
         let corretta: string | null = null;
         const ritagli: string[] = [];
@@ -148,6 +156,25 @@ async function main() {
     }
   } finally {
     await conn.chiudi();
+  }
+}
+
+/**
+ * Avviso a Daniele quando il credito o il conto Anthropic fermano la correzione: notifica sul Mac e segnalazione su
+ * GitHub (arriva per email al proprietario del repository), una sola finché resta aperta. Nella prova solo il log.
+ */
+function avvisaCredito(motivo: string, prova: boolean) {
+  const titolo = "Correzione foto ferma: credito o conto API Anthropic";
+  const testo = `La correzione automatica delle foto si è fermata (${motivo}) il ${new Date().toLocaleString("it-IT", { timeZone: "Europe/Rome" })}. ` +
+    "Le foto non controllate restano «da controllare» e nessuna è andata online: riparte da sola al giro dopo la ricarica del credito.";
+  console.error(`⛔ ${titolo}: ${testo}`);
+  if (prova) return;
+  spawnSync("osascript", ["-e", `display notification "${testo.replace(/"/g, "'")}" with title "Correzione foto"`]);
+  try {
+    const aperte = execFileSync("gh", ["issue", "list", "--state", "open", "--search", `"${titolo}" in:title`, "--json", "title", "--jq", "length"], { encoding: "utf8" }).trim();
+    if (aperte === "0") execFileSync("gh", ["issue", "create", "--title", titolo, "--body", testo], { encoding: "utf8" });
+  } catch (err) {
+    console.warn(`   ⚠️  segnalazione su GitHub non aperta (${err instanceof Error ? err.message : err})`);
   }
 }
 

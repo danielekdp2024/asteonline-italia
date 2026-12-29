@@ -342,12 +342,13 @@ export class Pubblicazione {
    * soloDati: carica solo dati/ (indice, schede, foto) e lascia com'è tutto il resto del server, anche i file del sito
    * caricati a mano. Senza, carica anche i FILE_SITO cambiati.
    */
-  async carica(dirDati: string, asteVive: number[], soloDati = false) {
+  async carica(dirDati: string, asteVive: number[], soloDati = false, rifai: Rifacimento = { conFoto: new Set(), vuote: new Set() }): Promise<number[]> {
     const conto: ContoGiro = { inizio: Date.now(), asteFoto: 0, file: 0, fileFoto: 0, tolti: 0, erroriFtp: 0 };
     let esito = "interrotto";
     try {
-      await this.caricaTutto(dirDati, asteVive, soloDati, conto);
+      const rifatte = await this.caricaTutto(dirDati, asteVive, soloDati, conto, rifai);
       esito = "completato";
+      return rifatte;
     } finally {
       const riga = rigaRapporto(conto, esito, Date.now());
       console.log(riga);
@@ -356,7 +357,7 @@ export class Pubblicazione {
     }
   }
 
-  private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro) {
+  private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro, rifai: Rifacimento): Promise<number[]> {
     const vive = new Set(asteVive);
     const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
     for (const f of soloDati ? [] : FILE_SITO) {
@@ -375,7 +376,8 @@ export class Pubblicazione {
     if (existsSync(dirFoto)) {
       for (const id of await readdir(dirFoto)) {
         const n = Number(id);
-        if (!vive.has(n) || giaOnline.has(n)) continue;
+        // un'asta già online si ricarica solo se la sua galleria va rifatta con le copie corrette (ripasso)
+        if (!vive.has(n) || (giaOnline.has(n) && !rifai.conFoto.has(n))) continue;
         const file = await elenca(join(dirFoto, id));
         const quante = fotoInFila(file.map((f) => f.split(/[\\/]/).pop()!));
         if (!quante) continue; // cartella senza la prima foto: l'asta non diventa «online», si riprova al prossimo giro
@@ -384,6 +386,13 @@ export class Pubblicazione {
         contate[n] = quante;
       }
     }
+
+    // ripasso (Daniele, 29/12, punto C2): le foto vecchie di un'asta si tolgono solo DOPO che le copie nuove sono sul
+    // server. Le nuove hanno gli stessi nomi (1.webp, 2.webp…) e le sostituiscono; dopo il caricamento si tolgono le
+    // vecchie in più. Un'asta senza nessuna foto approvata (vuote) perde le vecchie e resta senza foto.
+    const sostituite = new Set(fotoNuove.filter((n) => rifai.conFoto.has(n) && giaOnline.has(n)));
+    const svuotate = new Set([...rifai.vuote].filter((n) => vive.has(n) && giaOnline.has(n)));
+    const nonTolteDi = new Set<number>(); // aste con un file vecchio non cancellato: non contano come rifatte
 
     this.ftp = await Pubblicazione.collega();
     let caricati = 0;
@@ -449,7 +458,8 @@ export class Pubblicazione {
         nuovo.file[remoto] = this.manifest.file[remoto]; // file del sito: non si tocca
         continue;
       }
-      if (remoto.startsWith("dati/foto/") && vive.has(Number(remoto.split("/")[2]))) {
+      const idFoto = remoto.startsWith("dati/foto/") ? Number(remoto.split("/")[2]) : null;
+      if (idFoto != null && vive.has(idFoto) && !sostituite.has(idFoto) && !svuotate.has(idFoto)) {
         nuovo.file[remoto] = this.manifest.file[remoto]; // foto già online di un'asta viva
         continue;
       }
@@ -462,12 +472,13 @@ export class Pubblicazione {
           // non cancellato: resta nel manifest, così il prossimo giro riprova (prima usciva dal manifest e restava sul server)
           nuovo.file[remoto] = this.manifest.file[remoto];
           nonTolti++;
+          if (idFoto != null) nonTolteDi.add(idFoto);
         }
       }
       conto.tolti = tolti;
     }
     if (nonTolti) console.warn(`   ⚠️  ${nonTolti} file non cancellati dal server per errori FTP: si riprova al prossimo giro`);
-    nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id)), ...fotoNuove])];
+    nuovo.foto = [...new Set([...this.manifest.foto.filter((id) => vive.has(id) && !svuotate.has(id)), ...fotoNuove])];
     nuovo.fotoN = {};
     for (const id of nuovo.foto) {
       const n = contate[id] ?? this.manifest.fotoN?.[id];
@@ -479,6 +490,11 @@ export class Pubblicazione {
     });
     this.ftp.close();
     console.log(`🌐 Pubblicazione su Aruba: ${caricati} file caricati, ${tolti} tolti, foto di ${fotoNuove.length} aste nuove.`);
+    // rifatte: solo a caricamento completo, manifest scritto e nessun file vecchio rimasto sul server
+    const rifatte = [...sostituite, ...svuotate].filter((n) => !nonTolteDi.has(n));
+    if (sostituite.size || svuotate.size)
+      console.log(`🔁 Gallerie rifatte con le copie corrette: ${rifatte.length} (${sostituite.size} con foto, ${svuotate.size} rimaste senza foto)`);
+    return rifatte;
   }
 }
 
@@ -487,6 +503,15 @@ async function elenca(p: string): Promise<string[]> {
   const out: string[] = [];
   for (const x of await readdir(p)) out.push(...(await elenca(join(p, x))));
   return out;
+}
+
+/**
+ * Ripasso delle gallerie già online (sito-mattino.yml): `conFoto` = aste con le copie corrette pronte in locale, da
+ * mettere al posto delle vecchie; `vuote` = aste con tutte le foto controllate e nessuna approvata, che restano senza foto.
+ */
+export interface Rifacimento {
+  conFoto: Set<number>;
+  vuote: Set<number>;
 }
 
 export interface ContoGiro {

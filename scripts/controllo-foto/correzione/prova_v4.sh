@@ -13,9 +13,10 @@ haiku() { (cd "$R" && npx tsx "$C/controllo_v4.mts" "$1" "$2" "$P/spesa.json" "$
 zoom()  { "$PY" "$C/correzione_v4.py" zoom "$P" "$1"
           (cd "$R" && npx tsx "$C/zoom_v4.mts" "$P/lista_zoom_$1.json" "$P/zoom_$1.jsonl" "$P/spesa.json" "$T")
           "$PY" "$C/correzione_v4.py" applica "$P" "$1" }
+rm -f "$P/fermo.json"
 haiku "$P/lista.json" "$P/controllo_prima.jsonl"
 "$PY" "$C/correzione_v4.py" prepara "$P"
-(cd "$R" && npx tsx "$C/verso_v3.mts" "$P/lista_ritagli.json" "$P/verso_ritagli.jsonl" "$P/spesa.json" "$T")
+(cd "$R" && npx tsx "$C/verso_v3.mts" "$P/lista_verso.json" "$P/verso_ritagli.jsonl" "$P/spesa.json" "$T")
 "$PY" "$C/correzione_v4.py" raddrizza "$P"
 haiku "$P/lista_ritagli.json" "$P/controllo_ritagli.jsonl"
 zoom prima

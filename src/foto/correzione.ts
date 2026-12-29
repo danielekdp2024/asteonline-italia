@@ -15,9 +15,17 @@ export function interruttoreAcceso(valore: unknown): boolean {
 }
 
 /**
- * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima gli appartamenti con la
- * vendita più vicina, poi il resto, terreni per ultimi. Solo aste in vendita e solo le prime 12 foto PVP di ogni asta.
- * Le foto di una stessa asta restano vicine, così la galleria si completa nello stesso giro.
+ * Aste da passare per prime (Daniele, 29/12, punto C3): le 57 con immagini Google o viste dall'alto già online.
+ * La #143 le esclude dalle aste nuove, ma le gallerie già online non si rigenerano: si rifanno con il ripasso appena
+ * tutte le loro foto sono controllate, così restano il meno possibile con quelle immagini (o senza foto).
+ */
+export const ELENCO_ASTE_PRIMA = "elenchi/2026-12-28_aste-con-immagini-google-online.txt";
+
+/**
+ * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima le aste di ELENCO_ASTE_PRIMA
+ * ($2), poi gli appartamenti con la vendita più vicina, poi il resto, terreni per ultimi. Solo aste in vendita e solo
+ * le prime 12 foto PVP di ogni asta. Le foto di una stessa asta restano vicine, così la galleria si completa nello
+ * stesso giro.
  */
 export const CODA_SQL = `
   select i.id, i.id_annuncio, i.ordine, i.drive_file_id, coalesce(a.sigla_provincia, 'XX') provincia, a.categoria,
@@ -29,7 +37,8 @@ export const CODA_SQL = `
      and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
      and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = 'pvp'
            and j.drive_file_id is not null and j.ordine < i.ordine) < ${FOTO_DA_CONTROLLARE_PER_ASTA}
-   order by case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end,
+   order by (a.id_annuncio = any($2::bigint[])) desc,
+            case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end,
             a.data_ora_vendita, i.id_annuncio, i.ordine
    limit $1`;
 
@@ -44,6 +53,8 @@ export interface Esito {
   problemi?: string[];
   tentativi?: number;
   figli?: { id: string; stato: string; dopo?: string | null; problemi?: string[] }[];
+  /** una chiamata a Haiku non è riuscita (errore dell'API, credito finito): la foto torna «da controllare» */
+  errore_api?: boolean;
 }
 
 /** Che cosa scrivere nel database per una foto, e quali file caricare su Drive. */
@@ -64,9 +75,12 @@ export const nomeFile = (id: string) => id.replace(/\//g, "_").replace(/#/g, "_r
  * approvati; se nessuno lo è, resta «da_guardare». Le foto uguali prendono la decisione della prima.
  */
 export function decisione(e: Esito, perId: Map<string, Esito>): Decisione {
+  // controllo non finito per un errore dell'API (credito, conto, server): né «da guardare» né online, si rifà
+  // al prossimo giro (Daniele, 29/12, punto C5)
+  if (e.errore_api) return { stato: "da_controllare", copia: null, ritagli: [] };
   if (e.stato === "uguale") {
     const o = e.uguale_a ? perId.get(e.uguale_a) : undefined;
-    return o && o.stato !== "uguale" ? decisione(o, perId) : { stato: "da_guardare", copia: null, ritagli: [] };
+    return o && o.stato !== "uguale" ? decisione(o, perId) : { stato: "da_controllare", copia: null, ritagli: [] };
   }
   if (e.stato === "esclusa") return { stato: "esclusa", copia: null, ritagli: [] };
   if (e.figli?.length) {
@@ -75,6 +89,16 @@ export function decisione(e: Esito, perId: Map<string, Esito>): Decisione {
   }
   if (e.stato === "approvata") return { stato: "approvata", copia: e.dopo ?? "originale", ritagli: [] };
   return { stato: "da_guardare", copia: null, ritagli: [] };
+}
+
+/**
+ * Il motivo per cui la correzione si è fermata (fermo.json scritto dagli script Haiku): «credito» se il conto
+ * Anthropic non risponde più (credito finito, limite di spesa del conto, chiave non valida), «tetto» se è il tetto
+ * di spesa del giro, null se non si è fermata.
+ */
+export function motivoFermo(fermo: { motivo?: string } | null): "credito" | "tetto" | null {
+  if (!fermo?.motivo) return null;
+  return /errore del conto/.test(fermo.motivo) ? "credito" : "tetto";
 }
 
 /** Tetti di spesa: per giorno e in tutto per il primo ripasso (Daniele: circa 45 $ approvati, tetto 50 $). */

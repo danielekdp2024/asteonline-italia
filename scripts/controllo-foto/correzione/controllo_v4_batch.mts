@@ -143,6 +143,8 @@ for (let giro = 1; giro <= 2 && !fermo; giro++) {
   console.log(`lotto ${id} inviato (giro ${giro}): ${qui.length} foto, salvato nel registro`);
   const r = await chiudiLotti(o, new Set([id]), t0);
   fermo = r.fermo;
+  // il lotto appena inviato non si legge più (caso rarissimo): ci si ferma, le foto restano «da controllare» e tornano in coda
+  if (r.persi.length) fermo ||= `lotto ${id} non più leggibile: le foto tornano in coda al giro dopo`;
   for (const [h, e] of r.esiti) if (perImpronta.has(h)) pronti.set(h, { ...e, nuovo: true });
   for (const h of r.errori) if (perImpronta.has(h) && !pronti.has(h)) errori.add(h);
 }

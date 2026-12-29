@@ -8,11 +8,14 @@
  *    (fermo.json), così le foto restano «da controllare»;
  *  - al giro dopo si riprende quel lotto: se è finito si leggono gli esiti, si registra la spesa (una volta sola) e gli esiti
  *    si tengono nel registro per impronta del file (sha256 + regole), così la stessa foto non si paga di nuovo;
- *  - se è ancora in corso si aspetta quello, senza inviare di nuovo le sue foto.
+ *  - se è ancora in corso si aspetta quello, senza inviare di nuovo le sue foto;
+ *  - caso raro (Daniele, 29/12 notte): se il lotto non è più leggibile in modo definitivo (non esiste più, esiti scaduti),
+ *    esce dal registro, l'avviso con l'id va in lotti_batch_persi.jsonl (letto dal resoconto) e le sue foto tornano in coda.
+ *    Solo per errori definitivi: con gli errori di rete il lotto resta e si riprova al giro dopo.
  * Le funzioni ricevono il client e i percorsi da fuori: le prove (test/lotti-batch.test.ts) usano un client finto.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 export type Richiesta = { custom_id: string; params: Record<string, unknown> };
 export type Riga = Record<string, unknown> & { id: string };
@@ -66,7 +69,19 @@ export type Risultato = {
   errori: Set<string>;
   /** motivo del fermo, vuoto se tutto è finito */
   fermo: string;
+  /** lotti tolti dal registro perché non più leggibili in modo definitivo: le loro foto tornano in coda */
+  persi: { lotto: string; motivo: string; foto: number }[];
 };
+
+/** Errore definitivo: il lotto non esiste più (404, 410) o non ha più gli esiti (results_url assente, esiti scaduti).
+ * Gli altri (rete, 429, 5xx, tempo scaduto) sono passeggeri. */
+export function erroreDefinitivo(err: any): boolean {
+  if ([404, 410].includes(err?.status)) return true;
+  return /results_url/.test(String(err?.message ?? ""));
+}
+
+/** File degli avvisi accanto al registro: una riga per lotto perso, con id, motivo e data. */
+export const filePersi = (registro: string) => registro.replace(/\.json$/, "") + "_persi.jsonl";
 
 /**
  * Chiude i lotti del registro che sono finiti: legge gli esiti, registra la spesa una volta sola, toglie il lotto.
@@ -79,7 +94,18 @@ export async function chiudiLotti(o: Opzioni, aspetta: Set<string>, t0: number):
   const log = o.log ?? console.log;
   const errori = new Set<string>();
   const esiti = new Map<string, EsitoSalvato>();
+  const persi: Risultato["persi"] = [];
   let fermo = "";
+  const perdi = (sosp: LottoSospeso, err: unknown) => {
+    const motivo = String((err as any)?.message ?? err).slice(0, 160);
+    const reg = leggiRegistro(o.registro);
+    reg.lotti = reg.lotti.filter((l) => l.lotto !== sosp.lotto);
+    scriviRegistro(o.registro, reg);
+    const foto = Object.keys(sosp.voci).length;
+    appendFileSync(filePersi(o.registro), JSON.stringify({ lotto: sosp.lotto, motivo, foto, quando: new Date(ora()).toISOString() }) + "\n");
+    persi.push({ lotto: sosp.lotto, motivo, foto });
+    log(`AVVISO: lotto ${sosp.lotto} non più leggibile (${motivo}): tolto dal registro, le sue ${foto} foto tornano in coda`);
+  };
   for (const sosp of [...leggiRegistro(o.registro).lotti]) {
     const serve = aspetta.has(sosp.lotto);
     let stato: Awaited<ReturnType<ClientLotti["retrieve"]>> | null = null;
@@ -89,6 +115,7 @@ export async function chiudiLotti(o: Opzioni, aspetta: Set<string>, t0: number):
         stato = await o.client.retrieve(sosp.lotto);
         falliti = 0;
       } catch (err) {
+        if (erroreDefinitivo(err)) { perdi(sosp, err); stato = null; break; }
         falliti++;
         log(`  lettura del lotto ${sosp.lotto} non riuscita (${falliti}): ${String(err).slice(0, 100)}`);
         if (!serve || falliti >= (o.erroriLetturaMax ?? 5)) {
@@ -119,6 +146,7 @@ export async function chiudiLotti(o: Opzioni, aspetta: Set<string>, t0: number):
         if (v) letti.push([v, r.result]);
       }
     } catch (err) {
+      if (erroreDefinitivo(err)) { perdi(sosp, err); continue; }
       if (serve) fermo ||= `esiti del lotto ${sosp.lotto} non letti (${String(err).slice(0, 100)}): resta nel registro`;
       continue;
     }
@@ -147,7 +175,7 @@ export async function chiudiLotti(o: Opzioni, aspetta: Set<string>, t0: number):
     o.spendi(dollari, chiamate);
     log(`lotto ${sosp.lotto} chiuso: ${chiamate} risposte, ${dollari.toFixed(4)} $ registrati`);
   }
-  return { esiti, errori, fermo };
+  return { esiti, errori, fermo, persi };
 }
 
 /** Invia un lotto e lo scrive subito nel registro, prima di aspettarlo. */

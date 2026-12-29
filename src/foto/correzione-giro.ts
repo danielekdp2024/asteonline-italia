@@ -211,6 +211,10 @@ async function resoconto() {
       `select id_annuncio, ordine, drive_link, controllo->'problemi' problemi from immagini
         where stato = 'da_guardare' and controllata_il >= now() - interval '1 day' order by id_annuncio, ordine limit 200`);
     const spesa = leggiSpesa();
+    // lotti Batch tolti dal registro perché non più leggibili (non esistono più, esiti scaduti): le foto sono tornate in coda
+    const fPersi = join(BASE, "lotti_batch_persi.jsonl");
+    const persi = (existsSync(fPersi) ? readFileSync(fPersi, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+      .filter((x: { quando: string }) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(new Date(x.quando)) === giorno);
     let esporta = "non verificata";
     try {
       esporta = execFileSync("gh", ["run", "list", "--workflow", "sito-mattino.yml", "-L", "1", "--json", "conclusion,createdAt", "--jq", ".[0] | \"\\(.conclusion) (\\(.createdAt))\""], { encoding: "utf8" }).trim();
@@ -221,7 +225,8 @@ async function resoconto() {
       `- Controllate oggi: ${st.map((s) => `${s.stato} ${s.n}`).join(", ") || "nessuna"}`,
       `- Esportazione delle 08:00: ${esporta}`,
       `- Spesa: oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, questo mese ${spesaMese(spesa, giorno).toFixed(2)} $ (tetto ${num(process.env.FOTO_CORREZIONE_TETTO_MESE, 50)} $ al mese), in tutto ${spesa.totale.toFixed(2)} $`,
-      `- In coda: ${coda.map((c) => `${c.categoria} ${c.n}`).join(", ") || "nessuna"}`, "",
+      `- In coda: ${coda.map((c) => `${c.categoria} ${c.n}`).join(", ") || "nessuna"}`,
+      ...persi.map((x: { lotto: string; foto: number; motivo: string }) => `- ⚠️ Lotto Batch ${x.lotto} non più leggibile (${x.motivo}): tolto dal registro, le sue ${x.foto} foto sono tornate in coda`), "",
       `## Da guardare (${guardare.length})`, "Nessuna va online finché Daniele non decide.", "",
       ...guardare.map((g) => `- [${g.id_annuncio}/${String(g.ordine).padStart(2, "0")}](${g.drive_link ?? ""}) · scheda https://www.asteonlineitalia.it/#asta/${g.id_annuncio} · ${Array.isArray(g.problemi) ? g.problemi.join("; ") : ""}`),
     ].join("\n");

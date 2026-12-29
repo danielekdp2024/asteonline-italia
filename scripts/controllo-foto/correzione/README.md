@@ -62,6 +62,9 @@ Sono variabili del `.env` del Mac:
   «da controllare» e il giro dopo riprende quel lotto. La spesa si registra una volta sola, quando il lotto è finito, e gli
   esiti si riusano per impronta del file (byte della foto più regole): la stessa foto non si paga due volte. Gli esiti
   salvati valgono 90 giorni. Codice in `lotti_batch.mts`, prove in `test/lotti-batch.test.ts`.
+- Caso raro: un lotto che non è più leggibile in modo definitivo (non esiste più, 404/410, o esiti scaduti) esce dal
+  registro, l'avviso con l'id va in `giro/lotti_batch_persi.jsonl` e nel resoconto del giorno, e le sue foto tornano in
+  coda. Con gli errori di rete o del server il lotto resta e si riprova al giro dopo.
 
 Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`, per giorno e per mese. A tetto
 raggiunto il giro si ferma e lo scrive nel resoconto.

@@ -4,12 +4,12 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chiudiLotti, esitiSalvati, impronta, inviaLotto, leggiRegistro, lottiCon, type ClientLotti, type Opzioni } from "../scripts/controllo-foto/correzione/lotti_batch.mjs";
+import { chiudiLotti, erroreDefinitivo, esitiSalvati, filePersi, impronta, inviaLotto, leggiRegistro, lottiCon, type ClientLotti, type Opzioni } from "../scripts/controllo-foto/correzione/lotti_batch.mjs";
 
 const ok = (tipo: string, i = 3000, u = 200) => ({ type: "succeeded", message: { stop_reason: "end_turn", usage: { input_tokens: i, output_tokens: u }, content: [{ type: "text", text: JSON.stringify({ tipo }) }] } });
 
 /** Client finto: stato del lotto per lettura, risultati quando è finito; conta le chiamate. Non ha «cancel». */
-function finto(stati: (string | Error)[], risultati: { custom_id: string; result: any }[], erroreRisultati = false) {
+function finto(stati: (string | Error)[], risultati: { custom_id: string; result: any }[], erroreRisultati: boolean | Error = false) {
   const conta = { create: 0, retrieve: 0, results: 0 };
   const c: ClientLotti = {
     async create() { conta.create++; return { id: "msgbatch_1", processing_status: "in_progress" }; },
@@ -20,7 +20,7 @@ function finto(stati: (string | Error)[], risultati: { custom_id: string; result
     },
     async results() {
       conta.results++;
-      if (erroreRisultati) throw new Error("rete giù");
+      if (erroreRisultati) throw erroreRisultati instanceof Error ? erroreRisultati : new Error("rete giù");
       return (async function* () { yield* risultati; })();
     },
   };
@@ -157,5 +157,65 @@ describe("lotti Batch: niente spesa né esiti persi", () => {
     expect(src).not.toMatch(/batches\.cancel/);
     const giro = readFileSync(new URL("../src/foto/correzione-giro.ts", import.meta.url), "utf8");
     expect(giro).toContain('FOTO_BATCH_REGISTRO: join(BASE, "lotti_batch.json")');
+  });
+});
+
+describe("lotti Batch: caso raro del lotto non più leggibile (29/12 notte)", () => {
+  const errore = (status: number, message = `${status}`) => Object.assign(new Error(message), { status });
+
+  it("riconosce solo gli errori definitivi", () => {
+    expect(erroreDefinitivo(errore(404))).toBe(true);
+    expect(erroreDefinitivo(errore(410))).toBe(true);
+    expect(erroreDefinitivo(new Error("No batch `results_url`; Has it finished processing? ended - msgbatch_1"))).toBe(true);
+    for (const e of [errore(500), errore(529), errore(429), new Error("fetch failed"), undefined]) expect(erroreDefinitivo(e)).toBe(false);
+  });
+
+  it("lotto che non esiste più: tolto dal registro, avviso con l'id, nessun fermo, foto di nuovo da inviare", async () => {
+    const reg = join(cartella(), "lotti_batch.json");
+    const { c, conta } = finto([errore(404, "batch non trovato")], []);
+    const { o, spese } = opzioni(c, reg);
+    await inviaLotto(o, richieste);
+    const r = await chiudiLotti(o, new Set(["msgbatch_1"]), 0);
+    expect(r.fermo).toBe("");
+    expect(conta.retrieve).toBe(1); // nessun nuovo tentativo: è definitivo
+    expect(r.persi).toEqual([{ lotto: "msgbatch_1", motivo: "batch non trovato", foto: 2 }]);
+    expect(leggiRegistro(reg).lotti).toEqual([]);
+    expect(lottiCon(reg, new Set([H1, H2])).size).toBe(0); // il giro le rimanda in un lotto nuovo
+    expect(esitiSalvati(reg, [H1, H2]).size).toBe(0);
+    expect(spese).toEqual([]);
+    const avviso = JSON.parse(readFileSync(filePersi(reg), "utf8").trim());
+    expect(avviso).toMatchObject({ lotto: "msgbatch_1", foto: 2 });
+    expect(filePersi(reg)).toMatch(/lotti_batch_persi\.jsonl$/);
+    // il giro dopo non si ferma più su quelle foto
+    const dopo = await chiudiLotti(opzioni(finto(["ended"], []).c, reg).o, new Set(), 0);
+    expect(dopo.fermo).toBe("");
+  });
+
+  it("esiti scaduti (lotto finito senza results_url): tolto dal registro con l'avviso", async () => {
+    const reg = join(cartella(), "lotti_batch.json");
+    const { c } = finto(["ended"], [], new Error("No batch `results_url`; Has it finished processing? ended - msgbatch_1"));
+    const { o } = opzioni(c, reg);
+    await inviaLotto(o, richieste);
+    const r = await chiudiLotti(o, new Set(["msgbatch_1"]), 0);
+    expect(r.fermo).toBe("");
+    expect(r.persi.map((p) => p.lotto)).toEqual(["msgbatch_1"]);
+    expect(leggiRegistro(reg).lotti).toEqual([]);
+  });
+
+  it("errore di rete o del server: il lotto resta nel registro, nessun avviso", async () => {
+    const reg = join(cartella(), "lotti_batch.json");
+    const { c } = finto(["ended"], [], errore(503));
+    const { o } = opzioni(c, reg);
+    await inviaLotto(o, richieste);
+    const r = await chiudiLotti(o, new Set(["msgbatch_1"]), 0);
+    expect(r.fermo).toMatch(/non letti/);
+    expect(r.persi).toEqual([]);
+    expect(leggiRegistro(reg).lotti).toHaveLength(1);
+  });
+
+  it("il resoconto del giro scrive l'avviso con l'id del lotto", () => {
+    const giro = readFileSync(new URL("../src/foto/correzione-giro.ts", import.meta.url), "utf8");
+    expect(giro).toContain('join(BASE, "lotti_batch_persi.jsonl")');
+    expect(giro).toMatch(/Lotto Batch \$\{x\.lotto\} non più leggibile/);
   });
 });

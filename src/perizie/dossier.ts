@@ -212,6 +212,20 @@ export const LetturaFatti = z.object({
 });
 export type LetturaFatti = z.infer<typeof LetturaFatti>;
 
+/** Lettura economica: per il modello economico lo schema dei fatti è troppo grande («The compiled grammar is too large»,
+ *  29/12/2026). I fatti si leggono allora in due metà, ognuna con le stesse istruzioni: «fatti_1» (costi, irregolarità, parti
+ *  comuni, occupazione, locazione, spese e condominio) e «fatti_2» (catasto, superfici, stato, titolo edilizio, stima, vincoli,
+ *  compenso). Il servizio le riunisce. */
+const META_1 = { costi: true, irregolarita: true, irregolarita_cosa: true, regolarizzabile: true, irregolarita_documento: true, irregolarita_pagina: true,
+  irregolarita_frase: true, parti_comuni_abusi: true, parti_comuni_cosa: true, parti_comuni_pagina: true, parti_comuni_frase: true, occupazione_perizia: true,
+  occupazione_perizia_pagina: true, occupazione_perizia_frase: true, occupazione_avviso: true, occupazione_avviso_pagina: true, occupazione_avviso_frase: true,
+  locazione_canone_euro: true, locazione_canone_periodo: true, locazione_durata: true, locazione_scadenza: true, locazione_disdetta_entro: true,
+  locazione_rinnovo: true, locazione_documento: true, locazione_pagina: true, locazione_frase: true, spese_arretrate_euro: true,
+  spese_arretrate_documento: true, spese_arretrate_pagina: true, spese_arretrate_frase: true, condominio: true, condominio_pagina: true,
+  condominio_frase: true } as const;
+export const LetturaFatti1 = LetturaFatti.pick(META_1);
+export const LetturaFatti2 = LetturaFatti.omit(META_1);
+
 /** Il secondo tentativo sui fatti non trovati («ricontrolla», sul testo) e il ricontrollo dei numeri dei documenti
  *  scansionati («immagine», sulle pagine del PDF): una risposta per ogni voce chiesta. */
 export const LetturaVerifiche = z.object({
@@ -225,6 +239,20 @@ export const LetturaVerifiche = z.object({
   })),
 });
 export type LetturaVerifiche = z.infer<typeof LetturaVerifiche>;
+
+/** I campi della «partecipazione» che la revisione può correggere (tutti, tranne l'elenco dei documenti da allegare). */
+export const CAMPI_PARTECIPAZIONE = Object.keys(LetturaPartecipazione.shape).filter((k) => k !== "documenti") as [string, ...string[]];
+export const ESITI_DUBBIO = ["confermato", "corretto", "aggiunto", "tolto", "nulla da aggiungere"] as const;
+
+/** La REVISIONE della lettura economica (Daniele, 29/12/2026): il modello potente riceve i fatti estratti da due letture
+ *  del modello economico, l'elenco dei dubbi e le sole pagine dubbie (con quelle vicine); conferma, corregge o aggiunge.
+ *  Restituisce i fatti completi, le sole correzioni alla «partecipazione» e l'esito di ogni dubbio. */
+export const LetturaRevisione = z.object({
+  fatti: LetturaFatti,
+  partecipazione: z.array(z.object({ campo: z.enum(CAMPI_PARTECIPAZIONE), valore: z.string() })),
+  dubbi: z.array(z.object({ id: z.string(), esito: z.enum(ESITI_DUBBIO), nota: z.string() })),
+});
+export type LetturaRevisione = z.infer<typeof LetturaRevisione>;
 
 const REGOLE_COMUNI = `
 Regole che valgono sempre:
@@ -359,7 +387,30 @@ export const SISTEMA_VERIFICA = `Ricontrolli dei dati su documenti di un'asta im
 - valore_letto: il numero o la data come li leggi nel documento (per esempio «10.000,00» o «15/04/2027»). Se leggi un valore diverso da quello chiesto, scrivi quello che leggi. Vuoto se non c'è.
 - Leggi le cifre con attenzione, una per una: nei documenti scansionati 1 e 7, 3 e 8, 0 e 6 si confondono. Mai dedurre, mai correggere.`;
 
-export type TipoLetturaDossier = "partecipazione" | "fatti" | "dossier" | "ricontrolla" | "immagine";
+const dopo = (testo: string, segno: string) => testo.slice(testo.indexOf(segno));
+
+export const SISTEMA_REVISIONE = `Rivedi i FATTI di un immobile all'asta giudiziaria in Italia. Due letture veloci hanno già estratto i fatti dalla perizia e dall'avviso di vendita; un programma le ha confrontate tra loro e con il testo dei documenti, e ha trovato dei DUBBI. Ricevi: le sole pagine dei documenti legate ai dubbi (con quelle vicine), i FATTI DA RIVEDERE, la PARTECIPAZIONE DA RIVEDERE e l'elenco dei DUBBI, ognuno con un «id», il documento e le pagine.
+${REGOLE_COMUNI}
+
+Che cosa fare:
+- Guarda ogni dubbio sulla sua pagina e decidi. Poi restituisci in «fatti» TUTTI i fatti, completi e corretti, nello stesso formato in cui li ricevi.
+- Un fatto che nessun dubbio riguarda, o che sta in una pagina che non vedi, resta IDENTICO: stessi valori, stesso documento, stessa pagina, stessa frase. Non toglierlo, non riscriverlo, non accorciarlo.
+- Dubbio «una lettura dice X, l'altra Y»: decide il documento. Scrivi il valore giusto con la pagina e la frase esatta che lo prova. Se la pagina non lo dice, scegli il valore più prudente («non indicato», 0, stringa vuota).
+- Dubbio «lo riporta una sola lettura»: tieni il fatto solo se la pagina lo conferma (correggilo se serve); altrimenti toglilo.
+- Costi: mai due volte la stessa spesa. Se una lettura riporta un totale e l'altra le voci che lo compongono (per esempio 2.500 € e, insieme, 1.500 € e 1.000 €), tieni le voci singole e togli il totale; se il documento scrive solo il totale, tieni solo quello.
+- Dubbio «la frase di prova non si trova»: il dato c'è già nei fatti, ma la sua frase non coincide con il testo della pagina. Cerca il dato nella pagina e riscrivi pagina e frase ESATTA (una copia, parola per parola); il valore resta quello, salvo che la pagina ne dica un altro. Se il documento non lo dice, togli il dato.
+- Dubbio «importi, date o parole non presenti nei fatti»: guarda se in quella pagina c'è qualcosa che ai fatti MANCA: un costo a carico di chi compra (anche se il perito lo ha già tolto dal valore di stima), un abuso o una difformità, un vincolo o una servitù, un dato su chi occupa l'immobile o sul contratto di locazione (canone, scadenza, disdetta, opponibilità), spese condominiali arretrate. Se c'è, AGGIUNGILO nel campo giusto, con pagina e frase. Se è già nei fatti (anche come somma di più voci), oppure non riguarda chi compra (valori di stima e loro calcoli, importi di ipoteche, mutui e crediti, prezzi, cauzioni, clausole uguali in ogni avviso), non aggiungere nulla.
+- Ogni fatto che aggiungi o correggi ha la frase ESATTA presa da una pagina che vedi, e la pagina è quella. Mai dedurre.
+- «dubbi»: un esito per OGNI dubbio, con lo stesso «id»: «confermato» (il fatto era giusto), «corretto», «aggiunto», «tolto», «nulla da aggiungere». «nota»: al massimo 12 parole, senza nomi di persona.
+- «partecipazione»: SOLO i campi della partecipazione da correggere secondo i dubbi con id che comincia per «p»: il nome del campo e il valore nuovo (per i campi che finiscono con «_pagina» il numero della pagina). Elenco vuoto se non c'è nulla da correggere.
+
+Le regole dei campi di «fatti»:
+${dopo(SISTEMA_FATTI, "Che cosa compilare:")}`;
+const REGOLE_PARTECIPAZIONE_REVISIONE = `\n\nLe regole dei campi della «partecipazione»:\n${dopo(SISTEMA_PARTECIPAZIONE, "Che cosa compilare:")}`;
+
+export type TipoLetturaDossier = "partecipazione" | "fatti" | "fatti_1" | "fatti_2" | "dossier" | "ricontrolla" | "immagine" | "revisione";
+
+const SOLO_META = "\n\nIn questa lettura compila SOLO i campi chiesti dallo schema della risposta: gli altri li compila un'altra lettura.";
 
 /** I modelli ammessi per le letture del Dossier (il servizio può chiederne uno più potente di quello della Scheda). */
 export const MODELLI_DOSSIER = [MODELLO_PERIZIE, "claude-sonnet-5-6", "claude-opus-5-6"] as const;
@@ -375,6 +426,15 @@ export interface DocumentoDossier {
   /** Per i documenti scansionati: il PDF intero in base64. L'AI legge l'immagine delle pagine invece del testo ricavato
    *  dal riconoscimento ottico, che sbaglia i numeri. La pagina N è la N-esima pagina del PDF. */
   pdfBase64?: string;
+  /** Lettura economica: se presente, del documento arrivano SOLO queste pagine (numeri del documento originale, in ordine). */
+  pagine?: number[];
+}
+
+export interface DubbioDossier {
+  id: string;
+  testo: string;
+  documento: "perizia" | "avviso";
+  pagine: number[];
 }
 
 export interface VoceDaVerificare {
@@ -402,6 +462,12 @@ export interface RichiestaDossier {
   voci?: VoceDaVerificare[];
   /** Le pagine dei documenti scansionati, per «immagine». */
   immagini?: PagineDossier[];
+  /** Per la «revisione»: i fatti e la partecipazione da rivedere (testo JSON) e i dubbi. */
+  daRivedere?: string;
+  dubbi?: DubbioDossier[];
+  /** true: non si legge nulla, si contano solo i token in ingresso della richiesta (gratis). Serve alla lettura economica
+   *  per sapere se una scansione mandata come immagine resta sotto la soglia del prezzo normale. */
+  soloConta?: boolean;
   annuncio: { id: string; lotto?: string | null; comune?: string | null; indirizzo?: string | null; prezzoBase?: number | null };
   documenti: DocumentoDossier[];
 }
@@ -409,7 +475,7 @@ export interface RichiestaDossier {
 export interface RispostaDossier {
   ok: boolean;
   tipo?: TipoLetturaDossier;
-  lettura?: LetturaPartecipazione | LetturaDossier | LetturaFatti | LetturaVerifiche | null;
+  lettura?: LetturaPartecipazione | LetturaDossier | LetturaFatti | Partial<LetturaFatti> | LetturaVerifiche | LetturaRevisione | null;
   versione?: number;
   modello?: string;
   stop?: string | null;
@@ -417,21 +483,29 @@ export interface RispostaDossier {
   tokenUscita?: number;
   tokenMemoriaLetti?: number;
   tokenMemoriaScritti?: number;
+  /** true se tokenIngresso è solo un conteggio (soloConta): nessuna lettura fatta, nessun costo. */
+  contati?: boolean;
   errore?: string;
 }
 
 const ISTRUZIONI: Record<TipoLetturaDossier, string> = {
   partecipazione: SISTEMA_PARTECIPAZIONE,
   fatti: SISTEMA_FATTI,
+  fatti_1: SISTEMA_FATTI + SOLO_META,
+  fatti_2: SISTEMA_FATTI + SOLO_META,
   dossier: SISTEMA_DOSSIER,
   ricontrolla: SISTEMA_VERIFICA,
   immagine: SISTEMA_VERIFICA,
+  revisione: SISTEMA_REVISIONE,
 };
 
 function schemaDi(tipo: TipoLetturaDossier) {
   if (tipo === "partecipazione") return LetturaPartecipazione;
   if (tipo === "fatti") return LetturaFatti;
+  if (tipo === "fatti_1") return LetturaFatti1;
+  if (tipo === "fatti_2") return LetturaFatti2;
   if (tipo === "dossier") return LetturaDossier;
+  if (tipo === "revisione") return LetturaRevisione;
   return LetturaVerifiche;
 }
 
@@ -455,11 +529,18 @@ export function contenutoDossier(r: RichiestaDossier): Anthropic.ContentBlockPar
       const memoria = {};
       void i;
       const nome = `=== ${d.ruolo === "avviso" ? "Avviso di vendita" : "Perizia"}: ${d.nome} ===`;
+      // Lettura economica: del documento arrivano solo alcune pagine. I numeri di pagina restano quelli del documento intero.
+      const parziale = d.pagine?.length
+        ? `\nDi questo documento ricevi SOLO le pagine ${d.pagine.join(", ")}: le altre non ti servono. Non dire che un'informazione manca nel documento solo perché non è in queste pagine.`
+        : "";
       if (d.pdfBase64) {
-        blocchi.push({ type: "text", text: `${nome}\nDocumento scansionato, allegato qui sotto come PDF: leggi l'IMMAGINE delle pagine. Per questo documento la pagina N è la N-esima pagina del PDF.` });
+        const quale = d.pagine?.length
+          ? `Il PDF contiene, nell'ordine, le pagine ${d.pagine.join(", ")} del documento: la prima pagina del PDF è la pagina ${d.pagine[0]}, e così via. Quando indichi una pagina usa questi numeri.`
+          : "Per questo documento la pagina N è la N-esima pagina del PDF.";
+        blocchi.push({ type: "text", text: `${nome}\nDocumento scansionato, allegato qui sotto come PDF: leggi l'IMMAGINE delle pagine. ${quale}${parziale}` });
         blocchi.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.pdfBase64 }, ...memoria });
       } else {
-        blocchi.push({ type: "text", text: `${nome}\n${d.testo}`, ...memoria });
+        blocchi.push({ type: "text", text: `${nome}${parziale}\n${d.testo}`, ...memoria });
       }
     });
   }
@@ -473,19 +554,24 @@ export function contenutoDossier(r: RichiestaDossier): Anthropic.ContentBlockPar
     type: "text",
     text:
       ISTRUZIONI[r.tipo] +
+      (r.tipo === "revisione" && (r.dubbi ?? []).some((d) => d.id.startsWith("p")) ? REGOLE_PARTECIPAZIONE_REVISIONE : "") +
       `\n\nAnnuncio ${a.id}` +
       (a.lotto ? ` — lotto ${a.lotto}` : "") +
       (a.prezzoBase != null ? ` — prezzo base € ${a.prezzoBase}` : "") +
       `\nComune: ${a.comune ?? "?"} — indirizzo: ${a.indirizzo ?? "?"}` +
       (r.tipo === "dossier" && r.fatti ? `\n\nFATTI VERIFICATI:\n${r.fatti}` : "") +
+      (r.tipo === "revisione" ? `\n\nFATTI E PARTECIPAZIONE DA RIVEDERE:\n${r.daRivedere ?? ""}\n\nDUBBI:\n` +
+        (r.dubbi ?? []).map((d) => `- id ${d.id} — ${d.documento}, pagine ${d.pagine.join(", ") || "?"}: ${d.testo}`).join("\n") : "") +
       voci +
       (r.tipo === "partecipazione"
         ? "\n\nCompila i campi su come si partecipa a questa asta."
-        : r.tipo === "fatti"
+        : r.tipo === "fatti" || r.tipo === "fatti_1" || r.tipo === "fatti_2"
           ? "\n\nCompila i fatti del lotto di questo annuncio, ognuno con la sua prova."
           : r.tipo === "dossier"
             ? "\n\nCompila i campi del dossier per il lotto di questo annuncio."
-            : "\n\nRispondi con un esito per ogni voce."),
+            : r.tipo === "revisione"
+              ? "\n\nRivedi i dubbi e restituisci i fatti completi, le correzioni alla partecipazione e l'esito di ogni dubbio."
+              : "\n\nRispondi con un esito per ogni voce."),
   });
   return blocchi;
 }
@@ -496,8 +582,13 @@ export async function leggiDossier(client: Anthropic, r: RichiestaDossier): Prom
   const modello = r.modello ?? MODELLO_PERIZIE;
   if (!(MODELLI_DOSSIER as readonly string[]).includes(modello)) return { ok: false, tipo: r.tipo, errore: "modello non ammesso" };
   if ((r.tipo === "ricontrolla" || r.tipo === "immagine") && !r.voci?.length) return { ok: false, tipo: r.tipo, errore: "nessuna voce da ricontrollare" };
+  if (r.tipo === "revisione" && (!r.daRivedere || !r.dubbi?.length)) return { ok: false, tipo: r.tipo, errore: "nessun dubbio da rivedere" };
   const contenuto = contenutoDossier(r);
   if (contenuto.length < 2) return { ok: false, tipo: r.tipo, errore: "nessun documento da leggere" };
+  if (r.soloConta) {
+    const conto = await client.messages.countTokens({ model: modello, system: SISTEMA_BASE, messages: [{ role: "user", content: contenuto }] });
+    return { ok: true, tipo: r.tipo, modello, contati: true, tokenIngresso: conto.input_tokens, tokenUscita: 0 };
+  }
   const risposta = await client.messages.parse(
     {
       model: modello,

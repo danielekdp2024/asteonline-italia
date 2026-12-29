@@ -154,6 +154,10 @@ export const LetturaFatti = z.object({
   occupazione_avviso: z.enum(STATI_OCCUPAZIONE),
   occupazione_avviso_pagina: z.number().int(),
   occupazione_avviso_frase: z.string(),
+  liberazione_ordine: z.enum(["emesso", "non indicato"]),
+  liberazione_documento: z.enum(["perizia", "avviso", ""]),
+  liberazione_pagina: z.number().int(),
+  liberazione_frase: z.string(),
   locazione_canone_euro: z.number(),
   locazione_canone_periodo: z.enum(["anno", "mese", "non indicato"]),
   locazione_durata: z.string(),
@@ -247,7 +251,7 @@ Che cosa compilare:
 - come_si_presenta: in una frase breve (al massimo 22 parole), che cosa si deve fare in pratica per presentare l'offerta (per esempio «si compila il modulo del Ministero sul portale e si invia per posta elettronica certificata, firmato digitalmente»).
 - busta_esterno: solo per le offerte in busta di carta: che cosa si scrive, o non si deve scrivere, all'esterno della busta, in poche parole («nessuna scritta»). Vuoto se l'avviso non lo dice o se l'offerta è solo online.
 - offerta_indicazioni: che cosa va scritto nell'offerta oltre al prezzo, in poche parole (al massimo 18 parole): «tempo di pagamento, indirizzo di posta certificata o domicilio nel comune del tribunale, richiesta dell'agevolazione prima casa».
-- documenti: l'elenco di ciò che va allegato o messo nella busta: al massimo 6 voci, ognuna di poche parole («offerta in bollo da 16 €», «documento d'identità», «codice fiscale», «ricevuta del bonifico della cauzione», «estratto di matrimonio se sei sposato»).
+- documenti: l'elenco di ciò che va allegato o messo nella busta: TUTTO ciò che l'avviso chiede, senza limite di voci e senza lasciarne fuori nessuna, ognuna di poche parole («offerta in bollo da 16 €», «documento d'identità», «codice fiscale», «ricevuta del bonifico della cauzione», «estratto di matrimonio se sei sposato»). Rileggi l'avviso fino in fondo prima di chiudere l'elenco: vanno sempre riportati, se l'avviso li chiede, il bollo (marca o ricevuta del pagamento telematico), la dichiarazione di aver preso visione della perizia di stima e la dichiarazione antiriciclaggio. Una voce per documento: non riunire documenti diversi in una voce sola.
 - cauzione_misura: quanto, in poche parole («almeno il 10% del prezzo offerto»).
 - cauzione_come: come si versa, in poche parole («assegno circolare non trasferibile», «bonifico sul conto della procedura») e, se indicato, entro quando deve risultare accreditata.
 - cauzione_intestazione: a chi va intestato l'assegno o la causale del bonifico, come scritti nell'avviso. Mai l'IBAN.
@@ -333,6 +337,7 @@ Che cosa compilare:
 - irregolarita_documento, irregolarita_pagina, irregolarita_frase: la prova. La frase deve contenere le parole su cui ti basi («regolarizzabili mediante permesso di costruire in sanatoria»).
 - parti_comuni_abusi: true solo se il documento parla di opere abusive o senza titolo nelle PARTI COMUNI (cortile, tetto, scale). parti_comuni_cosa (al massimo 8 parole), parti_comuni_pagina, parti_comuni_frase: la prova, dalla perizia.
 - occupazione_perizia e occupazione_avviso: che cosa dice CIASCUN documento, separatamente, su chi occupa l'immobile: «libero», «abitato dal debitore» (o dall'esecutato, con o senza famiglia), «abitato senza titolo», «locazione opponibile» (il documento dice che il contratto è opponibile alla procedura, o è registrato prima del pignoramento), «locazione non opponibile», «altro titolo» (comodato, assegnazione della casa coniugale, altro), «non indicato». Con pagina e frase per ciascuno.
+- liberazione_ordine: «emesso» SOLO se un documento dice che per questo immobile l'ordine di liberazione è già stato emesso («Stato di occupazione: emesso ordine di liberazione», «l'ordine di liberazione è stato emesso il…», «è in corso l'esecuzione dell'ordine di liberazione»). NON vale la regola generale che molti avvisi riportano («l'ordine di liberazione sarà emesso con il decreto di trasferimento», «è attuato dal custode», «salvo esonero»): in quel caso «non indicato». Con liberazione_documento, liberazione_pagina e liberazione_frase (la frase esatta; vuoti e 0 se «non indicato»). È un dato a sé: compila comunque occupazione_perizia e occupazione_avviso.
 - locazione_*: solo se c'è un contratto di locazione. canone_euro: l'importo del canone come è scritto nel documento (0 se assente) e canone_periodo: «anno» se quell'importo è annuo, «mese» se è mensile (il periodo a cui si riferisce l'importo, non la cadenza dei pagamenti: «6.000 euro annui da pagare in rate mensili» è 6000 e «anno»); durata («4+4»), scadenza (data), disdetta_entro (la data entro cui va data la disdetta, se indicata), rinnovo (che cosa succede senza disdetta, in poche parole, se il documento lo dice), con documento, pagina e una frase che contiene canone o scadenza.
 - spese_arretrate_euro: le spese condominiali arretrate o insolute indicate; -1 se il documento non le indica; 0 solo se dice che non ce ne sono. Con documento, pagina e frase.
 - condominio: «non esiste» se la perizia dice che non c'è o non risulta un condominio (o un amministratore); «esiste» se ne parla come esistente; altrimenti «non indicato». Con pagina e frase della perizia.

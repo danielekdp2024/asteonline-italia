@@ -168,3 +168,24 @@ describe("letture AI dedicate al Dossier", () => {
     expect(r).toMatchObject({ ok: true, modello: "claude-sonnet-5-6", tokenMemoriaLetti: 7, tokenMemoriaScritti: 0 });
   });
 });
+
+// Daniele, 29/12/2026 sera, dopo la rilettura di Pomezia 4651124 e Fiumicino 4648698.
+describe("allegati e ordine di liberazione", () => {
+  it("gli allegati richiesti dall'avviso si elencano tutti: nessun limite di voci", () => {
+    expect(SISTEMA_PARTECIPAZIONE).not.toMatch(/documenti:[^\n]*al massimo \d+ voci/);
+    expect(SISTEMA_PARTECIPAZIONE).toMatch(/documenti:[^\n]*TUTTO ciò che l'avviso chiede/);
+    for (const parola of ["bollo", "preso visione della perizia", "antiriciclaggio"]) expect(SISTEMA_PARTECIPAZIONE).toContain(parola);
+    const venti = Array.from({ length: 20 }, (_, i) => `allegato ${i + 1}`);
+    expect(LetturaPartecipazione.shape.documenti.safeParse(venti).success).toBe(true);
+  });
+
+  it("l'ordine di liberazione già emesso è un dato della lettura, con documento, pagina e frase", () => {
+    for (const campo of ["liberazione_ordine", "liberazione_documento", "liberazione_pagina", "liberazione_frase"]) {
+      expect(Object.keys(LetturaFatti.shape)).toContain(campo);
+    }
+    expect(LetturaFatti.shape.liberazione_ordine.safeParse("emesso").success).toBe(true);
+    expect(LetturaFatti.shape.liberazione_ordine.safeParse("forse").success).toBe(false);
+    expect(SISTEMA_FATTI).toMatch(/liberazione_ordine: «emesso» SOLO se/);
+    expect(SISTEMA_FATTI).toContain("sarà emesso con il decreto di trasferimento");
+  });
+});

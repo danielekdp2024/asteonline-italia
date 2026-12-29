@@ -12,7 +12,7 @@ const php = readFileSync("sito/analizza.php", "utf8");
 const UNICO = "Asta non disponibile o annuncio non riconosciuto.";
 // Casella del consenso e riga sulla privacy sotto il modulo: testi visti dal legale (7/12/2026), qui NON si toccano.
 const CONSENSO = "Accetto di ricevere per email la scheda e le comunicazioni relative alla mia richiesta.";
-const PRIVACY = "usa il link e la tua email per cercare l'asta, prepararti la scheda e inviartela.";
+const PRIVACY = "usa il numero o il link dell'asta e la tua email per cercare l'asta, prepararti la scheda e inviartela.";
 /** Testi che il cliente legge: fuori i commenti, gli identificatori (a-ok-scheda, consenso_scheda, schede_gratuite…) e i due testi del legale. */
 const testiPagina = pagina.replace(/\/\/.*$/gm, "").replace(/a-ok-scheda(-err)?|consenso_scheda|schede_(gratuite|pagate)/g, "")
   .replace(CONSENSO, "").replace(PRIVACY, "");

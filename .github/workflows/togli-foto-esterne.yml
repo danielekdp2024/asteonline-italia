@@ -11,6 +11,9 @@ on:
       elenco:
         description: "File con gli id delle aste"
         default: "elenchi/2026-12-19_aste-foto-fallco-su-aruba.txt"
+      copia:
+        description: "Nome della copia del manifest di prima (vuoto = quella del 19/12; per le planimetrie: planimetrie)"
+        default: ""
 concurrency:
   group: raccolta-pvp
   cancel-in-progress: false
@@ -41,4 +44,6 @@ jobs:
           FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
-        run: npx tsx src/sito/togli-foto-esterne.ts --elenco "${{ github.event.inputs.elenco }}" ${{ github.event.inputs.togli == 'true' && '--togli' || '' }}
+          ELENCO: ${{ github.event.inputs.elenco }}
+          COPIA: ${{ github.event.inputs.copia }}
+        run: npx tsx src/sito/togli-foto-esterne.ts --elenco "$ELENCO" ${{ github.event.inputs.togli == 'true' && '--togli' || '' }} ${COPIA:+--copia "$COPIA"}

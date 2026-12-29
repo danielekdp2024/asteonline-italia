@@ -40,14 +40,20 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
-import { fotoDaDichiarare, fotoLocali, leggiFotoEscluse, preparaFoto, sceltaGalleria, type FotoAsta } from "./foto.js";
+import { fotoDaDichiarare, fotoLocali, leggiFotoEscluse, ordinePortali, preparaFoto, sceltaGalleria, type FotoAsta } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO, type Rifacimento } from "./pubblica.js";
 import { leggiElenco } from "./togli-foto-esterne.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
 /** Foto da non pubblicare mai (Daniele, 28/12/2026): immagini Google e viste dall'alto, una per una. */
-const FOTO_ESCLUSE = leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8"));
+const FOTO_ESCLUSE = new Set([
+  ...leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8")),
+  // segnaposto e immagini generiche dei portali (la stessa immagine in 3 o più aste): mai in galleria (29/12)
+  ...leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-segnaposto.txt", import.meta.url), "utf8")),
+]);
+/** Interruttore D (sito-mattino.yml lo legge da pvp_config): foto di altri portali per le aste senza foto PVP né online. */
+const ALTRI_PORTALI = process.env.FOTO_ALTRI_PORTALI === "accesa";
 
 
 interface Riga {
@@ -105,6 +111,8 @@ interface Riga {
   perizia_esterna: boolean | null;
   ha_perizia: boolean;
   foto_esterne: boolean;
+  /** foto del primo portale con foto (interruttore D), per le aste senza foto PVP */
+  foto_altri: FotoAsta[] | null;
   foto: FotoAsta[] | null; // foto PVP in ordine: originale, stato del controllo, copia corretta
 }
 
@@ -161,7 +169,12 @@ async function main() {
             (select json_agg(json_build_object('drive_file_id', i.drive_file_id, ${campiFoto}) order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
-            exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
+            exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne,
+            -- interruttore D: le foto del primo portale con foto (Daniele, 28/12), da usare solo senza foto PVP
+            (select json_agg(json_build_object('drive_file_id', i.drive_file_id, ${campiFoto}) order by i.ordine) from immagini i
+              where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte <> 'pvp'
+                and i.fonte = (select q.fonte from immagini q where q.id_annuncio = a.id_annuncio and q.fonte <> 'pvp'
+                                 and q.drive_file_id is not null order by ${ordinePortali("q")} limit 1)) foto_altri
      from aste a
      -- analisi della perizia da qualunque portale (Daniele 19/12 22:30)
      left join caratteristiche c on c.id_annuncio = a.id_annuncio and c.esito = 'ok'
@@ -216,7 +229,10 @@ async function main() {
     // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili), senza le escluse
     // (immagini Google e viste dall'alto, 28/12). Le gallerie già online restano identiche, numero di foto compreso
     // (Daniele, 29/12: le foto presenti nel sito non si toccano): per loro conta `tutte`, senza esclusioni né stati.
-    const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA);
+    // interruttore D: senza foto PVP e senza foto online, le foto del primo portale con foto (stessa catena: solo le
+    // copie approvate). Le gallerie già online non cambiano: per loro contano sempre le foto di prima.
+    const fotoAsta = !r.foto?.length && ALTRI_PORTALI && !fotoOnline.has(id) ? r.foto_altri : r.foto;
+    const scelta = sceltaGalleria(fotoAsta, FOTO_ESCLUSE, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     // ripasso: un'asta online dell'elenco si prepara come nuova con le sole copie approvate; se il limite della notte

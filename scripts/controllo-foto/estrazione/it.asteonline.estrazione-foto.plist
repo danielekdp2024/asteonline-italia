@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Estrazione delle foto dai PDF di foto (interruttore C) sul Mac mini, ogni giorno alle 04:30, prima della correzione
+  delle 05:15 (Daniele, 29/12/2026). Lo installa solo Daniele, dopo l'ok alla PR e alla migrazione 0036:
+    cp scripts/controllo-foto/estrazione/it.asteonline.estrazione-foto.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/it.asteonline.estrazione-foto.plist
+  Anche installato non fa nulla finché l'interruttore (pvp_config.estrazione_pdf_foto) è spento, e aspetta finché
+  la coda della fase A non è vuota.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>it.asteonline.estrazione-foto</string>
+  <key>WorkingDirectory</key><string>/Users/utente/asteonline-italia</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>npx tsx src/foto/estrazione-giro.ts</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/Users/utente/Library/Application Support/AsteControlloFoto/estrazione/estrazione.log</string>
+  <key>StandardErrorPath</key><string>/Users/utente/Library/Application Support/AsteControlloFoto/estrazione/estrazione.log</string>
+</dict>
+</plist>

@@ -124,7 +124,16 @@ async function ruota(g: Grezza, gradi: number): Promise<Grezza> {
   return { larghezza: info.width, altezza: info.height, canali: info.channels as 3 | 4, dati: data };
 }
 
-export async function estraiFoto(nome: string, contenuto: Buffer, avvisa: (t: string) => void = () => {}): Promise<FotoEstratta[]> {
+/**
+ * Estrae le foto di un allegato. `testiPagine`, se c'è, riceve il testo di ogni pagina del PDF (didascalie e intestazioni:
+ * servono a capire di quale lotto sono le foto, lotto-pdf.ts).
+ */
+export async function estraiFoto(
+  nome: string,
+  contenuto: Buffer,
+  avvisa: (t: string) => void = () => {},
+  testiPagine?: Map<number, string>,
+): Promise<FotoEstratta[]> {
   const out: FotoEstratta[] = [];
   if (/\.png$/i.test(nome) || contenuto.subarray(1, 4).toString("latin1") === "PNG") {
     const fot = eApng(contenuto) ? await fotogrammiApng(contenuto) : null;
@@ -142,6 +151,7 @@ export async function estraiFoto(nome: string, contenuto: Buffer, avvisa: (t: st
     return out;
   }
   const { immagini, testi } = await immaginiPdf(contenuto, { avvisa });
+  if (testiPagine) for (const [p, t] of testi) testiPagine.set(p, t);
   const perPagina = new Map<number, number>();
   for (const im0 of immagini) {
     const im = im0.rotazione ? { ...im0, ...(await ruota(im0, im0.rotazione)) } : im0;

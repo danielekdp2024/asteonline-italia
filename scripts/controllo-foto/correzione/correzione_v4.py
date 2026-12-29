@@ -668,6 +668,10 @@ def stessa_foto(a, candidati):
             k = int(round(ang / 90.0)) % 4
             if k:
                 b = np.ascontiguousarray(np.rot90(b, k))
+            # deve essere la foto intera, non una striscia (prova del 29/12, 4674514/03: 1240×211 per una foto 4:3)
+            ra, rb = a.shape[1] / a.shape[0], b.shape[1] / b.shape[0]
+            if max(ra, rb) / min(ra, rb) > 1.3 or min(b.shape[:2]) < 200:
+                continue
             best = (nome, b, ni)
     return best
 
@@ -791,6 +795,12 @@ def esiti(cart):
                     r = {"stato": "da_guardare", "fatto": [], "problemi": ["pagina con più foto: ritaglio automatico non riuscito"]}
                 else:
                     figli = [{"id": k["id"], **una(k["id"])} for k in r0["ritagli"]]
+                    # un ritaglio minuscolo (pezzo di muro, striscia, data) non è una foto da galleria: prova del 29/12,
+                    # 4651985/04, 4666220/07, 4666093/03, 4650818/02. Sotto 200 px di lato o 60.000 px in tutto → da guardare
+                    for f_ in figli:
+                        q = cv.imread(f"{cart}/ritagli/{nome_f(f_['id'])}.jpg")
+                        if f_["stato"] == "approvata" and q is not None and (min(q.shape[:2]) < 200 or q.shape[0] * q.shape[1] < 60000):
+                            f_.update(stato="da_guardare", problemi=["ritaglio troppo piccolo per la galleria"])
                     st = "approvata" if all(f["stato"] == "approvata" for f in figli) else "da_guardare"
                     if i in DUBBI:      # pagina girata con il verso dubbio
                         st = "da_guardare"

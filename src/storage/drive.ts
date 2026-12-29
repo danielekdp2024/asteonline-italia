@@ -111,6 +111,29 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /**
+   * Carica (o ritrova) una foto estratta da un PDF di foto: <radice>/foto estratte/<provincia>/<id_annuncio>/<nome>.jpg
+   * (interruttore C, 29/12/2026). `chiave` è «<id_allegato>p<pagina>-<posizione>»: un giro ripetuto non crea doppioni.
+   * È l'«originale» della foto per la correzione, come le foto PVP: online va solo la sua copia corretta e approvata.
+   */
+  async caricaFotoEstratta(opz: { chiave: string; idAnnuncio: number; provincia: string; nome: string; contenuto: Buffer }): Promise<{ id: string; link: string }> {
+    const chiave = opz.chiave.replace(/[^0-9p-]/g, "");
+    const esistente = await this.api.files.list({
+      q: `appProperties has { key='foto_estratta' and value='${chiave}' } and trashed=false`,
+      fields: "files(id, webViewLink)",
+      spaces: "drive",
+    });
+    const f = esistente.data.files?.[0];
+    if (f?.id) return { id: f.id, link: f.webViewLink ?? "" };
+    const padre = await this.percorso("foto estratte", opz.provincia, String(opz.idAnnuncio));
+    const creato = await this.api.files.create({
+      requestBody: { name: opz.nome, parents: [padre], appProperties: { foto_estratta: chiave, id_annuncio: String(opz.idAnnuncio) } },
+      media: { mimeType: "image/jpeg", body: Readable.from(opz.contenuto) },
+      fields: "id, webViewLink",
+    });
+    return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
+  }
+
   /** Scarica il contenuto di un file creato dall'app. */
   async scarica(fileId: string): Promise<Buffer> {
     const r = await this.api.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer" });

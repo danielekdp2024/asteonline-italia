@@ -15,14 +15,19 @@ export function interruttoreAcceso(valore: unknown): boolean {
 }
 
 /**
- * Aste da passare per prime (Daniele, 29/12, punto C3): le 57 con immagini Google o viste dall'alto già online.
+ * Aste da passare per prime (Daniele, 29/12, punto C3): le 57 con immagini Google o viste dall'alto già online,
+ * più le 6 con foto uscite online il 28/12 senza controllo.
  * La #143 le esclude dalle aste nuove, ma le gallerie già online non si rigenerano: si rifanno con il ripasso appena
  * tutte le loro foto sono controllate, così restano il meno possibile con quelle immagini (o senza foto).
  */
-export const ELENCO_ASTE_PRIMA = "elenchi/2026-12-28_aste-con-immagini-google-online.txt";
+export const ELENCHI_ASTE_PRIMA = [
+  "elenchi/2026-12-28_aste-con-immagini-google-online.txt",
+  // le 6 aste con foto uscite online il 28/12 senza controllo (Daniele, 29/12, aggiunta al punto 0)
+  "elenchi/2026-12-29_aste-foto-online-non-controllate.txt",
+];
 
 /**
- * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima le aste di ELENCO_ASTE_PRIMA
+ * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima le aste di ELENCHI_ASTE_PRIMA
  * ($2), poi gli appartamenti con la vendita più vicina, poi il resto, terreni per ultimi. Solo aste in vendita e solo
  * le prime 12 foto PVP di ogni asta. Le foto di una stessa asta restano vicine, così la galleria si completa nello
  * stesso giro.

@@ -4,7 +4,7 @@
  * solo a correzione accesa.
  *
  * Un'asta è pronta quando nessuna delle sue prime 12 foto PVP è più «da_controllare» e non è già in gallerie_corrette.
- * Ordine: prima le 57 aste con immagini Google già online (ELENCO_ASTE_PRIMA), poi gli appartamenti con la vendita più
+ * Ordine: prima le 57 aste con immagini Google già online e le 6 con foto uscite il 28/12 senza controllo (ELENCHI_ASTE_PRIMA), poi gli appartamenti con la vendita più
  * vicina, poi il resto, terreni per ultimi.
  *   tsx src/sito/gallerie-da-rifare.ts --scrivi <elenco.txt> [--quante N]  → elenco per l'esportazione --rifai (sola lettura)
  *   tsx src/sito/gallerie-da-rifare.ts --segna <rifatte.txt>               → le aste rifatte entrano in gallerie_corrette
@@ -15,7 +15,7 @@
 import "dotenv/config";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ASTA_IN_VENDITA, connettiPostgres } from "../db/repo.js";
-import { ELENCO_ASTE_PRIMA, FOTO_DA_CONTROLLARE_PER_ASTA } from "../foto/correzione.js";
+import { ELENCHI_ASTE_PRIMA, FOTO_DA_CONTROLLARE_PER_ASTA } from "../foto/correzione.js";
 import { leggiElenco } from "./togli-foto-esterne.js";
 
 export const PRONTE_SQL = `
@@ -31,9 +31,11 @@ export const PRONTE_SQL = `
             case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end, a.data_ora_vendita
    limit $1`;
 
-export const astePrima = () => leggiElenco(readFileSync(new URL(`../../${ELENCO_ASTE_PRIMA}`, import.meta.url), "utf8"));
+export const astePrima = () => [
+  ...new Set(ELENCHI_ASTE_PRIMA.flatMap((f) => leggiElenco(readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")))),
+];
 
-/** Conteggi delle aste di ELENCO_ASTE_PRIMA (sola lettura): foto, quante escluse, quante ancora da controllare. */
+/** Conteggi delle aste di ELENCHI_ASTE_PRIMA (sola lettura): foto, quante escluse, quante ancora da controllare. */
 export const CONTA_SQL = `
   select count(distinct a.id_annuncio)::int aste,
          count(distinct a.id_annuncio) filter (where ${ASTA_IN_VENDITA})::int in_vendita,

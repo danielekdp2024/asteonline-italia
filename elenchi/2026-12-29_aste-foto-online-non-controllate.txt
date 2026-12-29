@@ -1,0 +1,9 @@
+# Aste con foto andate online il 28/12 senza controllo (SITO_SENZA_FOTO non c'era): 28 foto in 6 aste.
+# Controllo di prova del 29/12: nessun marchio, viso, nome o immagine Google; 2 targhe piccole (4680360/02, /03) e
+# 11 pagine intere di perizia (4680793 ×8, 4680790 ×2, 4680609 ×1). In testa alla coda della correzione, con le 57.
+4680793
+4680790
+4680609
+4680360
+4680091
+4676944

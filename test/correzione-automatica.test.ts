@@ -106,7 +106,8 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
   it("le aste con immagini Google già online passano per prime (punto C3)", async () => {
     const r = await q<{ id_annuncio: string }>(CODA_SQL, [100, [1]]);
     expect([...new Set(r.map((x) => Number(x.id_annuncio)))]).toEqual([1, 4, 3, 2]);
-    expect(astePrima()).toHaveLength(57);
+    expect(astePrima()).toHaveLength(63);
+    expect(astePrima()).toContain(4680793);
     const [c] = await q<{ aste: number }>(CONTA_SQL, [[1, 4]]);
     expect(c.aste).toBe(2);
   });

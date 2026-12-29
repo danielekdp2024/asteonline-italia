@@ -296,7 +296,7 @@ describe("pagamento.html", () => {
 
 describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Daniele, 21/12/2026)", () => {
   it("oggi sono tutti spenti: costo totale, pagina della perizia, planimetria, storia dei ribassi, esempio", () => {
-    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, esempio: "" });
+    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, soloResidenziale: false, esempio: "" });
   });
   it("home e pagamento caricano gli interruttori; ogni promessa condizionata nasce nascosta", () => {
     for (const [nome, pagina] of [["home", home], ["pagamento", pagamento]] as const) {
@@ -348,5 +348,21 @@ describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Dani
   it("«Guarda un esempio» non ha un indirizzo scritto nella pagina: lo dà l'interruttore, solo se c'è il PDF approvato", () => {
     expect(home).toContain('<a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>');
     if (SPENTE.esempio) expect(existsSync("sito/" + SPENTE.esempio.replace(/\?.*$/, ""))).toBe(true);
+  });
+});
+
+describe("Scheda solo per gli immobili residenziali: preparato e spento (Daniele, 29/12/2026)", () => {
+  const schedaPerAsta = new Function(`${pezzo(app, "punti")}; return schedaPerAsta;`)() as (f: unknown, a: unknown) => boolean;
+  it("l'interruttore esiste ed è spento: oggi la pagina non cambia per nessuna categoria", () => {
+    expect((SPENTE as Record<string, unknown>).soloResidenziale).toBe(false);
+    for (const cat of ["residenziale", "terreni", "commerciale", "industriale", "box", "altro"]) expect(schedaPerAsta(SPENTE, { cat })).toBe(true);
+  });
+  it("acceso: il riquadro della Scheda resta solo sulle abitazioni; sulle altre categorie resta la consulenza", () => {
+    const accesa = { ...SPENTE, soloResidenziale: true };
+    expect(schedaPerAsta(accesa, { cat: "residenziale" })).toBe(true);
+    for (const cat of ["terreni", "commerciale", "industriale", "box", "altro"]) expect(schedaPerAsta(accesa, { cat })).toBe(false);
+    expect(app).toContain("$('sc-analisi').hidden = !conScheda;");
+    expect(app).toContain("$('sc-vai-modulo').className = 'btn ' + (conScheda ? 'btn--secondary' : 'btn--primary');");
+    expect(home).toMatch(/id="sc-analisi"[\s\S]*id="sc-consulenza"[\s\S]*id="sc-vai-modulo"/);
   });
 });

@@ -1,0 +1,5 @@
+{
+  "_nota": "IL NOME DEL PRODOTTO A PAGAMENTO STA SOLO QUI (Daniele, 29/12/2026). Le pagine del sito (segni {{PRODOTTO}} e {{PRODOTTI}}, sostituiti quando il sito viene caricato: src/sito/prodotto.ts) e il servizio che prepara e spedisce il PDF (asteonline-abbinamento, servizio/prodotto.py) lo leggono da questo file. Il nome deve essere maschile e cominciare per consonante: gli articoli nei testi sono scritti così («il», «i», «del», «un»). «Scheda» resta solo il nome della pagina gratuita dell'asta.",
+  "nome": "Dossier Asta",
+  "plurale": "Dossier Asta"
+}

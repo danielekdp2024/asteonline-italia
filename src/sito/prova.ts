@@ -12,6 +12,7 @@
  *   · alla fine, con la password deve aprirsi la NOSTRA pagina (non una pagina del fornitore) e senza password tutto
  *     deve restare chiuso, anche dopo che una pagina è stata aperta con la password (verificaChiusura).
  */
+import { copiaConProdotto, leggiProdotto, riversiona } from "./prodotto.js";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Ftp } from "./pubblica.js";
@@ -93,6 +94,21 @@ function elenco(cartella: string, base = cartella): string[] {
 /** robots.txt del sito di prova (Daniele, 22/12/2026): vieta tutto a tutti i motori. Sostituisce quello del sito vero, se c'è. */
 export const ROBOTS_PROVA = "User-agent: *\nDisallow: /\n";
 
+/**
+ * Interruttori di funzioni-scheda.js accesi SOLO sul sito di prova (Daniele, 29/12/2026: «Accendi sul sito di prova la
+ * regola solo residenziale»). Nel file del repository restano spenti: il sito vero non cambia finché Daniele non li accende lì.
+ */
+export const INTERRUTTORI_PROVA = ["soloResidenziale"];
+export function conInterruttoriProva(js: string): string {
+  let out = js;
+  for (const voce of INTERRUTTORI_PROVA) {
+    const rx = new RegExp(`(\\b${voce}\\s*:\\s*)false\\b`, "g");
+    if ((out.match(rx) ?? []).length !== 1) throw new ProvaBloccata(`⛔ Sito di prova: in funzioni-scheda.js non trovo l'interruttore «${voce}: false» (una volta sola). Non pubblico nulla.`);
+    out = out.replace(rx, "$1true");
+  }
+  return out;
+}
+
 /** I file di protezione: vanno caricati prima di tutti gli altri. `ambiente-sito.php` dice ai PHP che il sito è di prova. */
 export const PROTEZIONE = [".htpasswd", ".htaccess", "ambiente-sito.php"];
 
@@ -103,11 +119,13 @@ export const PROTEZIONE = [".htpasswd", ".htaccess", "ambiente-sito.php"];
 export function preparaCartella(sito: string, uscita: string, o: { utente: string; impronta: string; percorsoHtpasswd: string }): string[] {
   mkdirSync(uscita, { recursive: true });
   const file = elenco(sito).filter((f) => !ESCLUSI.some((r) => r.test(f)));
-  for (const f of file) {
-    mkdirSync(join(uscita, f, ".."), { recursive: true });
-    if (/\.html?$/i.test(f)) writeFileSync(join(uscita, f), conNoindex(readFileSync(join(sito, f), "utf8")));
-    else cpSync(join(sito, f), join(uscita, f));
-  }
+  // il nome del prodotto (config/prodotto.json) al posto dei segni {{PRODOTTO}} e {{PRODOTTI}}, poi i ?v= ricalcolati sui
+  // file pronti; per ultimo il noindex. Gli interruttori accesi solo sul sito di prova stanno in INTERRUTTORI_PROVA.
+  const prodotto = leggiProdotto();
+  for (const f of file) copiaConProdotto(sito, uscita, f, prodotto);
+  if (file.includes("funzioni-scheda.js")) writeFileSync(join(uscita, "funzioni-scheda.js"), conInterruttoriProva(readFileSync(join(uscita, "funzioni-scheda.js"), "utf8")));
+  riversiona(uscita, file);
+  for (const f of file) if (/\.html?$/i.test(f)) writeFileSync(join(uscita, f), conNoindex(readFileSync(join(uscita, f), "utf8")));
   writeFileSync(join(uscita, ".htpasswd"), `${o.utente}:${o.impronta}\n`);
   writeFileSync(join(uscita, ".htaccess"), htaccessProva(o.percorsoHtpasswd, readFileSync(join(sito, "htaccess-cache.txt"), "utf8")));
   writeFileSync(join(uscita, "ambiente-sito.php"), "<?php // scritto dal workflow «Sito di prova»: dice ai PHP che questo è il sito di prova\nreturn 'prova';\n");

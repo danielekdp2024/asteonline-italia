@@ -223,7 +223,7 @@ describe("pagine: lo stesso avviso della pagina dell'asta, con le aste simili", 
   it("app.js: nell'avviso dell'asta chiusa, a chi arriva da lì, «La Scheda Analisi non ti è stata scalata.»", () => {
     const f = app.slice(app.indexOf("function disegnaChiusa(id, a, d){"), app.indexOf("function disegnaScheda(a, d){"));
     expect(f).toContain("nonScalata = sessionStorage.getItem('aoi-non-scalata') === String(id);");
-    expect(f).toContain("(nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +");
+    expect(f).toContain("(nonScalata ? '<p><strong>Il {{PRODOTTO}} non ti è stato scalato.</strong></p>' : '') +");
     // l'avviso resta quello della PR #132: testo, pulsanti e aste simili
     expect(f).toContain("esc(testoChiusa(a))");
     expect(f).toContain("'<h2>Aste simili ancora aperte</h2><div class=\"carte\">' + carte(simili) + '</div>'");

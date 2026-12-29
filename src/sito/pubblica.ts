@@ -7,6 +7,7 @@
  *   FTP_HOST, FTP_UTENTE, FTP_PASSWORD; FTP_CARTELLA facoltativa (di default la cartella /www.<dominio> del sito, dal lancio 11/12)
  *   FTP_SICURO=no solo se l'hosting non accetta FTP cifrato.
  */
+import { sitoPronto } from "./prodotto.js";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, readdir, readFile, stat } from "node:fs/promises";
@@ -359,10 +360,12 @@ export class Pubblicazione {
   private async caricaTutto(dirDati: string, asteVive: number[], soloDati: boolean, conto: ContoGiro) {
     const vive = new Set(asteVive);
     const locali = new Map<string, string>(); // percorso remoto relativo → percorso locale
+    // le pagine si caricano dalla copia pronta: nome del prodotto al posto dei segni {{…}} e ?v= ricalcolati (prodotto.ts)
+    const sito = soloDati ? SITO : sitoPronto(SITO, undefined, FILE_SITO);
     for (const f of soloDati ? [] : FILE_SITO) {
-      const p = join(SITO, f);
+      const p = join(sito, f);
       if (!existsSync(p)) continue;
-      for (const file of await elenca(p)) locali.set(relative(SITO, file).split("\\").join("/"), file);
+      for (const file of await elenca(p)) locali.set(relative(sito, file).split("\\").join("/"), file);
     }
     for (const file of await elenca(join(dirDati, "aste"))) locali.set(`dati/aste/${file.split(/[\\/]/).pop()}`, file);
     locali.set("dati/indice.json", join(dirDati, "indice.json"));

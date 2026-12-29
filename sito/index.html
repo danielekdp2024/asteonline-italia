@@ -26,24 +26,24 @@
 <script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
 <link rel="modulepreload" href="assets/kit/moments/moments.js"><link rel="modulepreload" href="assets/kit/moments/lib.js">
 <link rel="modulepreload" href="assets/kit/moments/pinned-chapters/moment.js"><link rel="modulepreload" href="assets/kit/moments/word-highlight/moment.js">
-<!-- Stili della Scheda Analisi (21/12/2026): stanno qui, e non in styles.css, perché servono solo a questa pagina. -->
+<!-- Stili del prodotto a pagamento (21/12/2026): stanno qui, e non in styles.css, perché servono solo a questa pagina. -->
 <style>
 /* punti di attenzione sulle card: grigio, senza dettaglio (21/12/2026) */
 .b.pa{background:var(--perla);color:var(--muted-card)}
-/* riquadro «Che cosa aggiunge la Scheda Analisi» nella pagina dell'asta */
+/* riquadro del prodotto a pagamento nella pagina dell'asta */
 .scheda-analisi{scroll-margin-top:calc(var(--nav, 72px) + 16px)}
 .scheda-analisi ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .scheda-analisi p{margin:0}
 .scheda-analisi .btn{align-self:flex-start}
 @media (max-width:639px){ .scheda-analisi .btn{align-self:stretch} }
-/* home: Schede Analisi e prezzi */
+/* home: prodotto a pagamento e prezzi */
 .prezzi{list-style:none;margin:var(--s-5) 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:var(--s-4)}
 .prezzi li{border:1px solid var(--line, var(--bordi));border-radius:var(--r-lg);padding:var(--s-5);display:flex;flex-direction:column;gap:6px;background:var(--soft, transparent)}
 .prezzi span{font-size:var(--t-small);color:var(--muted)}
 .prezzi strong{font:500 28px var(--f-display);font-variant-numeric:tabular-nums}
 .prezzi small{font-size:var(--t-small);color:var(--muted)}
 .prezzi-gratis{margin:var(--s-5) 0 0}
-/* passo 2 di «Come funziona»: le due voci che rimandano alla Scheda Analisi */
+/* passo 2 di «Come funziona»: le due voci che rimandano al prodotto a pagamento */
 .mock__voci{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-3)}
 .mock__voci span{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--accent, var(--rosso));padding-left:10px}
 .mock__voci i{font-style:normal;font-size:var(--t-label);color:var(--muted-card)}
@@ -71,7 +71,7 @@
       <a href="#home">Cerca aste</a>
       <a href="#come">Come funziona</a>
       <a href="#metodo">Metodo C.A.S.A.</a>
-      <a href="#prezzi">Schede Analisi e prezzi</a>
+      <a href="#prezzi">{{PRODOTTO}} e prezzi</a>
       <a href="#chi">Chi siamo</a>
       <a href="#faq">Domande</a>
       <a class="btn btn--primary nav-cta" href="#consulenza">Richiedi consulenza</a>
@@ -99,7 +99,7 @@
         <h1 id="h-hero" tabindex="-1">Cerca la tua casa all'asta. Ti diciamo subito cosa sapere.</h1>
         <div class="hero__lead">
           <p><strong>Gratis, in tutta Italia:</strong> compila i campi e trova prezzo, data di vendita, descrizione e dati della procedura di ogni asta.</p>
-          <p><strong>Solo se vuoi approfondire:</strong> la <a href="#prezzi">Scheda Analisi</a>, con rischi e costi dell'asta che ti interessa. Le prime 2 sono gratuite, poi si acquista.</p>
+          <p><strong>Solo se vuoi approfondire:</strong> il <a href="#prezzi">{{PRODOTTO}}</a>, con rischi e costi dell'asta che ti interessa. I primi 2 sono gratuiti, poi si acquista.</p>
         </div>
         <div class="btn-row"><a class="btn btn--secondary" href="#come">Scopri come funziona</a></div>
         <dl class="numeri">
@@ -174,7 +174,7 @@
       <div class="come-rib" id="rib-come">
         <p><strong>Come le scegliamo:</strong> guardiamo un solo dato, la differenza tra il valore di stima e l'offerta minima.</p>
         <p>L'offerta minima è la cifra più bassa con cui puoi partecipare alla gara.</p>
-        <p>Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nella <a href="#prezzi">Scheda Analisi</a> o in <a href="#consulenza">consulenza</a>.</p>
+        <p>Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nel <a href="#prezzi">{{PRODOTTO}}</a> o in <a href="#consulenza">consulenza</a>.</p>
       </div>
       <p class="nota-rib muted" id="rib-tetto">Mostriamo solo le aste con un ribasso fino al 60%.</p>
       <div class="carte" data-ui id="rib-carte" aria-live="polite"></div>
@@ -201,7 +201,7 @@
           </li>
           <li class="mo-pc__step">
             <h3>2. Leggi l'essenziale</h3>
-            <p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>
+            <p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nel {{PRODOTTO}}.</p>
             <figure class="mo-pc__visual mo-pc__visual--lit">
               <div class="mock" role="img" aria-label="La pagina di un'asta con offerta minima, data di vendita e termine delle offerte">
                 <i style="font-style:normal;font-size:13px;color:var(--muted-card)">Offerta minima</i>
@@ -245,21 +245,21 @@
     </div>
   </section>
 
-  <!-- Schede Analisi e prezzi (testi approvati da Daniele il 21/12/2026). I prezzi sono quelli del listino di pagamento.html. -->
+  <!-- Il prodotto a pagamento e i prezzi (testi del 21/12/2026, nome e contenuti aggiornati il 29/12/2026). I prezzi sono quelli del listino di pagamento.html. -->
   <section id="prezzi" data-day="perla" data-night="notte" aria-labelledby="h-prezzi" style="--h:1">
     <div class="wrap">
       <div class="testa">
-        <h2 id="h-prezzi">La Scheda Analisi: quello che ti serve per decidere</h2>
-        <p class="muted measure">Le informazioni sull'asta sono gratuite. La Scheda Analisi <span data-se="costoTotale" hidden>ti dice se conviene offrire e quanto: costo totale stimato, </span><span data-senza="costoTotale">ti dà quello che serve per decidere: </span>rischi<span data-se="paginaPerizia" hidden> con il rimando alla perizia</span>, confronto con la zona<span data-se="planimetria" hidden>, planimetria quando c'è</span> e cosa controllare prima dell'offerta.</p>
+        <h2 id="h-prezzi">Il {{PRODOTTO}}: quello che ti serve per decidere</h2>
+        <p class="muted measure">Le informazioni sull'asta sono gratuite. Il {{PRODOTTO}} ti dà quello che serve per decidere: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti<span data-se="costoTotale" hidden>, il costo totale stimato</span><span data-se="planimetria" hidden>, la planimetria quando c'è</span>, come si partecipa e che cosa controllare prima dell'offerta.</p>
       </div>
-      <p class="prezzi-gratis"><strong>Le prime 2 Schede Analisi sono gratuite.</strong></p>
+      <p class="prezzi-gratis"><strong>I primi 2 {{PRODOTTI}} sono gratuiti.</strong></p>
       <ul class="prezzi">
-        <li><span>1 Scheda Analisi</span><strong>9 €</strong></li>
-        <li><span>3 Schede Analisi</span><strong>15 €</strong></li>
-        <li><span>10 Schede Analisi</span><strong>19 €</strong></li>
+        <li><span>1 {{PRODOTTO}}</span><strong>9 €</strong></li>
+        <li><span>3 {{PRODOTTI}}</span><strong>15 €</strong></li>
+        <li><span>10 {{PRODOTTI}}</span><strong>19 €</strong></li>
         <li><span>Abbonamento</span><strong>29 € al mese</strong><small>fino a 50 al mese</small></li>
       </ul>
-      <p class="muted">Prezzi IVA inclusa, Schede valide 12 mesi. Hai un codice? Lo inserisci al pagamento.</p>
+      <p class="muted">Prezzi IVA inclusa. I {{PRODOTTI}} acquistati valgono 12 mesi. Hai un codice? Lo inserisci al pagamento.</p>
       <div class="btn-row"><a class="btn btn--primary" href="pagamento.html">Acquista</a></div>
     </div>
   </section>
@@ -314,11 +314,11 @@
     <div class="wrap">
       <div class="faq-testa"><h2 id="h-faq">Domande frequenti</h2></div>
       <ul class="faq-lista">
-        <li><h3>Cosa è gratuito?</h3><p>Le informazioni sull'asta (dati della vendita, descrizione, foto, dati della procedura) sono sempre gratuite. Occupazione, conformità, rischi<span data-se="planimetria" hidden>, costi e planimetria</span><span data-senza="planimetria"> e costi</span> sono nella Scheda Analisi. Per i nostri clienti la ricerca e le schede delle aste sono gratuite per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di Schede Analisi ai prezzi indicati. Le prime due Schede Analisi sono sempre gratuite.</p></li>
+        <li><h3>Cosa è gratuito?</h3><p>Le informazioni sull'asta (dati della vendita, descrizione, foto, dati della procedura) sono sempre gratuite. Occupazione, conformità, rischi<span data-se="planimetria" hidden>, costi e planimetria</span><span data-senza="planimetria"> e costi</span> sono nel {{PRODOTTO}}. Per i nostri clienti la ricerca e i {{PRODOTTI}} sono gratuiti per tutto il percorso, fino all'aggiudicazione. Anche la prima consulenza con noi su un'asta è sempre gratuita. Per chi non è nostro cliente sono disponibili pacchetti di {{PRODOTTI}} ai prezzi indicati. I primi due {{PRODOTTI}} sono sempre gratuiti.</p></li>
         <li><h3>Cosa comprende il servizio di accompagnamento?</h3><p>Tutto quello che serve, dall'inizio alla fine: la ricerca e la selezione dell'immobile, l'analisi di perizia e costi, la compilazione della domanda di partecipazione, il supporto il giorno dell'asta e l'assistenza dopo la vendita, fino alla consegna delle chiavi.</p></li>
         <li><h3>Cosa succede dopo la richiesta di consulenza?</h3><p>Ti ricontatteremo nel più breve tempo possibile per fissare la prima consulenza, sempre gratuita, e capire cosa cerchi. Nessun impegno finché non decidi di procedere.</p></li>
         <li><h3>In quali zone lavorate?</h3><p>Le aste di tutta Italia, in tutti i tribunali.</p></li>
-        <li><h3>I dati delle aste sono affidabili?</h3><p>Sono aggiornati ogni notte. Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia. Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul Portale delle Vendite Pubbliche.</p></li>
+        <li><h3>I dati delle aste sono affidabili?</h3><p>Sono aggiornati ogni notte. Nel {{PRODOTTO}}, occupazione e conformità sono quelle indicate in perizia. Le informazioni sono elaborate con l'ausilio dell'intelligenza artificiale e possono contenere errori. Prima di presentare un'offerta verifica sempre la documentazione ufficiale dell'asta sul Portale delle Vendite Pubbliche.</p></li>
       </ul>
     </div>
   </section>
@@ -366,7 +366,7 @@
       <div class="galleria" id="sc-galleria" aria-label="Foto dell'immobile"></div>
       <div class="colonne" id="sc-colonne">
         <!-- Pagina della singola asta (Daniele, 28/12/2026): stesso ordine su computer e telefono. Prima le informazioni
-             gratuite, poi che cosa aggiunge la Scheda Analisi (unico rimando dentro la pagina), poi la consulenza. -->
+             gratuite, poi il riquadro del prodotto a pagamento (unico rimando dentro la pagina), poi la consulenza. -->
         <section class="box gratis" id="sc-gratis" aria-labelledby="h-gratis">
           <h2 id="h-gratis">Informazioni gratuite</h2>
           <div class="evidenza" id="sc-evidenza"></div>
@@ -385,11 +385,11 @@
         </section>
         <aside class="laterale" aria-label="Analisi e consulenza">
           <section class="box scheda-analisi" id="sc-analisi" aria-labelledby="h-analisi">
-            <h2 id="h-analisi">Che cosa aggiunge la Scheda Analisi</h2>
+            <h2 id="h-analisi">Che cosa puoi ottenere acquistando il {{PRODOTTO}}</h2>
             <ul id="sc-voci"></ul>
-            <a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi la Scheda Analisi</a>
+            <a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi il {{PRODOTTO}}</a>
             <a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>
-            <p class="m">Le prime 2 sono gratuite, poi da 9 €. Arriva per email in PDF.</p>
+            <p class="m">I primi 2 sono gratuiti, poi da 9 €. Arriva per email in PDF.</p>
           </section>
           <section class="box consulenza-box" id="sc-consulenza" aria-labelledby="h-cons">
             <h2 id="h-cons">Consulenza gratuita</h2>
@@ -462,7 +462,7 @@
 
 
 <script src="funzioni-scheda.js?v=b9a480a8"></script>
-<script src="app.js?v=cdcf7762"></script>
+<script src="app.js?v=f26fe5e2"></script>
 <script type="module" src="assets/kit/motion/motion.js?v=37f5401f"></script>
 <script type="module" src="assets/kit/moments/moments.js"></script>
 </body>

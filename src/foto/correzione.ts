@@ -9,16 +9,44 @@ import type { StatoFoto } from "../sito/foto.js";
 /** Quante foto per asta si controllano: le 8 della galleria più 4 di riserva, per chi prende il posto di una esclusa. */
 export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
 
-/** L'interruttore in pvp_config («correzione_foto»): acceso solo con il valore esatto «accesa». Assente = spento. */
+/** Un interruttore in pvp_config: acceso solo con il valore esatto «accesa». Assente = spento. */
 export function interruttoreAcceso(valore: unknown): boolean {
   return valore === "accesa";
 }
 
 /**
- * Aste da passare per prime (Daniele, 29/12, punto C3): le 57 con immagini Google o viste dall'alto già online,
- * più le 6 con foto uscite online il 28/12 senza controllo.
- * La #143 le esclude dalle aste nuove, ma le gallerie già online non si rigenerano: si rifanno con il ripasso appena
- * tutte le loro foto sono controllate, così restano il meno possibile con quelle immagini (o senza foto).
+ * Due lavori, due interruttori, entrambi nati spenti con la migrazione 0035 (Daniele, 29/12/2026):
+ *  - A «correzione_foto_nuove»: corregge e pubblica le foto già scaricate delle aste SENZA foto online;
+ *  - B «ripasso_gallerie»: corregge e rifà le gallerie GIÀ online. Le foto presenti nel sito non si toccano finché
+ *    Daniele non dà un ok a parte: con acceso solo A il ripasso non parte mai.
+ */
+export const CHIAVI_INTERRUTTORI = { nuove: "correzione_foto_nuove", ripasso: "ripasso_gallerie" } as const;
+export interface Interruttori { nuove: boolean; ripasso: boolean }
+export const INTERRUTTORI_SQL = `select chiave, valore from pvp_config where chiave in ('${CHIAVI_INTERRUTTORI.nuove}', '${CHIAVI_INTERRUTTORI.ripasso}')`;
+export function leggiInterruttori(righe: { chiave: string; valore: unknown }[]): Interruttori {
+  const v = (k: string) => interruttoreAcceso(righe.find((r) => r.chiave === k)?.valore);
+  return { nuove: v(CHIAVI_INTERRUTTORI.nuove), ripasso: v(CHIAVI_INTERRUTTORI.ripasso) };
+}
+
+/** Un'asta entra nella coda della correzione: senza foto online solo con A, con foto online solo con B. */
+export function inCoda(conFotoOnline: boolean, i: Interruttori): boolean {
+  return conFotoOnline ? i.ripasso : i.nuove;
+}
+
+/**
+ * Le aste con foto online, dall'indice pubblico del sito (dati/indice.json: «foto» è il numero di foto online).
+ * Indice illeggibile → errore: senza sapere quali aste hanno foto online la coda non si fa.
+ */
+export function asteConFotoOnline(indice: unknown): number[] {
+  const aste = (indice as { aste?: unknown })?.aste;
+  if (!Array.isArray(aste) || !aste.length) throw new Error("indice del sito senza aste: non so quali hanno foto online");
+  return aste.filter((a) => Number(a?.foto) > 0).map((a) => Number(a.id));
+}
+
+/**
+ * Aste da passare per prime nel RIPASSO (interruttore B, Daniele 29/12): le 57 con immagini Google o viste dall'alto
+ * già online, le 6 con foto uscite online il 28/12 e le 82 della notte del 29/12 senza controllo. Sono tutte gallerie
+ * già online: con acceso solo A non entrano in coda; restano qui per quando Daniele accende B.
  */
 export const ELENCHI_ASTE_PRIMA = [
   "elenchi/2026-12-28_aste-con-immagini-google-online.txt",
@@ -29,8 +57,9 @@ export const ELENCHI_ASTE_PRIMA = [
 ];
 
 /**
- * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8): prima le aste di ELENCHI_ASTE_PRIMA
- * ($2), poi gli appartamenti con la vendita più vicina, poi il resto, terreni per ultimi. Solo aste in vendita e solo
+ * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8; 29/12): con B acceso prima le aste di
+ * ELENCHI_ASTE_PRIMA ($2), poi gli appartamenti con la vendita più vicina, poi il resto, terreni per ultimi.
+ * $3 = aste con foto online (asteConFotoOnline), $4 = interruttore A, $5 = interruttore B (inCoda). Solo aste in vendita e solo
  * le prime 12 foto PVP di ogni asta. Le foto di una stessa asta restano vicine, così la galleria si completa nello
  * stesso giro.
  */
@@ -44,7 +73,8 @@ export const CODA_SQL = `
      and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
      and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = 'pvp'
            and j.drive_file_id is not null and j.ordine < i.ordine) < ${FOTO_DA_CONTROLLARE_PER_ASTA}
-   order by (a.id_annuncio = any($2::bigint[])) desc,
+     and case when a.id_annuncio = any($3::bigint[]) then $5::boolean else $4::boolean end
+   order by (a.id_annuncio = any($2::bigint[]) and $5::boolean) desc,
             case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end,
             a.data_ora_vendita, i.id_annuncio, i.ordine
    limit $1`;

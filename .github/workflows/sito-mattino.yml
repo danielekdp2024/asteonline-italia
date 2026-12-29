@@ -2,7 +2,9 @@
 # Mac mini (05:15) escono la mattina stessa, senza aspettare il giro della notte dopo. Prima rifà le gallerie già
 # online le cui foto sono state tutte controllate (ripasso, punto 8): le nuove prendono il posto delle vecchie solo a
 # caricamento riuscito. Con SITO_SENZA_FOTO=true si ferma prima di toccare le foto.
-# A correzione SPENTA (pvp_config.correzione_foto, migrazione 0035) non fa nulla.
+# Due interruttori (pvp_config, migrazione 0035, Daniele 29/12/2026): A «correzione_foto_nuove» pubblica le foto
+# approvate delle aste SENZA foto online; B «ripasso_gallerie» rifà le gallerie GIÀ online. Con acceso solo A il ripasso
+# non parte mai e le foto presenti nel sito non si toccano. Tutti e due spenti: non fa nulla.
 name: Sito del mattino (foto corrette)
 on:
   schedule:
@@ -37,37 +39,44 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Interruttore della correzione
+      - name: Interruttori della correzione
         id: interruttore
-        run: echo "stato=$(npx tsx src/foto/correzione-interruttore.ts)" >> "$GITHUB_OUTPUT"
+        run: npx tsx src/foto/correzione-interruttore.ts >> "$GITHUB_OUTPUT"
       - name: Correzione spenta
-        if: steps.interruttore.outputs.stato != 'accesa'
-        run: echo "Correzione foto spenta, nessuna esportazione in più"
+        if: steps.interruttore.outputs.nuove != 'accesa' && steps.interruttore.outputs.ripasso != 'accesa'
+        run: echo "Correzione foto spenta (A e B), nessuna esportazione in più"
       # Foto sospese (SITO_SENZA_FOTO=true): il giro si ferma PRIMA di toccare qualsiasi foto. Prima toglieva le foto
       # vecchie e poi esportava con --senza-foto: gallerie vuote (Daniele, 29/12/2026, punto C1).
       - name: Foto sospese
-        if: steps.interruttore.outputs.stato == 'accesa' && vars.SITO_SENZA_FOTO == 'true'
+        if: (steps.interruttore.outputs.nuove == 'accesa' || steps.interruttore.outputs.ripasso == 'accesa') && vars.SITO_SENZA_FOTO == 'true'
         run: |
           echo "::error::SITO_SENZA_FOTO è «true»: ripasso ed esportazione del mattino fermati, nessuna foto tolta né caricata"
           exit 1
-      - name: Gallerie da rifare (ripasso delle foto online)
-        if: steps.interruttore.outputs.stato == 'accesa'
+      - name: Gallerie da rifare (ripasso delle foto online, solo B)
+        if: steps.interruttore.outputs.ripasso == 'accesa'
         run: npx tsx src/sito/gallerie-da-rifare.ts --scrivi gallerie.txt --quante ${{ vars.GALLERIE_PER_GIRO || 300 }}
       # Le foto vecchie di un'asta si tolgono solo dopo che le copie nuove sono sul server (punto C2): lo fa
       # l'esportazione stessa (--rifai). In rifatte.txt solo le aste rifatte davvero; se il caricamento si interrompe il
       # file non c'è e nessuna asta viene segnata, così domani si rifanno.
       - name: Esporta e carica
-        if: steps.interruttore.outputs.stato == 'accesa'
+        if: steps.interruttore.outputs.nuove == 'accesa' || steps.interruttore.outputs.ripasso == 'accesa'
         env:
+          RIPASSO_GALLERIE: ${{ steps.interruttore.outputs.ripasso }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           FOTO_PER_NOTTE: ${{ vars.FOTO_PER_NOTTE }}
           FOTO_VERIFICA_PER_NOTTE: ${{ vars.FOTO_VERIFICA_PER_NOTTE }}
           SITO_CALO_MASSIMO: ${{ vars.SITO_CALO_MASSIMO }}
-        run: npm run sito:esporta -- --pubblica --rifai gallerie.txt --rifatte rifatte.txt
+        # solo A: si pubblicano le approvate delle aste senza foto online, nessuna galleria online cambia
+        run: |
+          if [ "$RIPASSO_GALLERIE" = "accesa" ]; then
+            npm run sito:esporta -- --pubblica --rifai gallerie.txt --rifatte rifatte.txt
+          else
+            npm run sito:esporta -- --pubblica
+          fi
       - name: Gallerie segnate come rifatte
-        if: steps.interruttore.outputs.stato == 'accesa' && hashFiles('rifatte.txt') != ''
+        if: steps.interruttore.outputs.ripasso == 'accesa' && hashFiles('rifatte.txt') != ''
         run: npx tsx src/sito/gallerie-da-rifare.ts --segna rifatte.txt
       - name: Avviso via email
         if: always() && (hashFiles('avviso-sito.md') != '')

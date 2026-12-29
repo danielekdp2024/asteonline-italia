@@ -4,7 +4,7 @@
 -- mancano e non prepara foto nuove: nessuna foto non controllata va online neanche dopo il ritorno indietro.
 -- Prima spegnere la correzione (il giro delle 05:15 si ferma da solo se la riga dell'interruttore non c'è).
 begin;
-delete from pvp_config where chiave = 'correzione_foto';
+delete from pvp_config where chiave in ('correzione_foto_nuove', 'ripasso_gallerie');
 drop table if exists gallerie_corrette;
 drop index if exists immagini_da_controllare;
 alter table immagini

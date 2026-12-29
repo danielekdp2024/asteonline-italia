@@ -4,7 +4,7 @@
 --
 -- Cosa cambia per il sito appena applicata: niente finché la correzione è spenta. Con la #141 unita l'esportazione
 -- prepara solo le foto «approvate»; prima della correzione nessuna lo è, quindi nessuna foto NUOVA va online
--- (quelle già online restano finché il ripasso non rifà la loro galleria).
+-- (quelle già online restano identiche: le tocca solo il ripasso, interruttore B, con un ok a parte).
 alter table immagini
   add column if not exists stato text not null default 'da_controllare'
     check (stato in ('da_controllare', 'corretta', 'da_guardare', 'approvata', 'esclusa')),
@@ -26,6 +26,8 @@ create table if not exists gallerie_corrette (
 );
 alter table gallerie_corrette enable row level security;
 
--- Interruttore della correzione automatica: nasce SPENTO. Lo accende solo Daniele:
---   update pvp_config set valore = '"accesa"' where chiave = 'correzione_foto';
-insert into pvp_config (chiave, valore) values ('correzione_foto', '"spenta"') on conflict (chiave) do nothing;
+-- Due interruttori, entrambi nati SPENTI (Daniele, 29/12/2026). Li accende solo Daniele, uno alla volta:
+--   A, foto scaricate di aste SENZA foto online:  update pvp_config set valore = '"accesa"' where chiave = 'correzione_foto_nuove';
+--   B, ripasso delle gallerie GIÀ online (ok a parte): update pvp_config set valore = '"accesa"' where chiave = 'ripasso_gallerie';
+insert into pvp_config (chiave, valore) values ('correzione_foto_nuove', '"spenta"'), ('ripasso_gallerie', '"spenta"')
+  on conflict (chiave) do nothing;

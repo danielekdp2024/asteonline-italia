@@ -1,8 +1,10 @@
 /**
  * Giro della correzione automatica delle foto, sul Mac mini (launchd, 05:15). Regole foto di Daniele, 28/12/2026.
  *
- * Interruttore: riga «correzione_foto» di pvp_config, nata «spenta» con la migrazione 0035. Spento → il giro scrive una
- * riga nel log ed esce senza fare nulla. Lo accende solo Daniele.
+ * Interruttori (pvp_config, nati spenti con la migrazione 0035, li accende solo Daniele; Daniele 29/12/2026):
+ *  - A «correzione_foto_nuove»: in coda solo le aste SENZA foto online (indice pubblico del sito);
+ *  - B «ripasso_gallerie»: in coda le aste con foto online, per il ripasso (ok a parte).
+ * Tutti e due spenti → il giro scrive una riga nel log ed esce senza fare nulla. --prova vale come solo A.
  *
  * A ogni lotto (predefinito 300 foto, in ordine: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi):
  *  1. scarica gli originali da Drive in ~/Library/Application Support/AsteControlloFoto/giro/<data>/lotto-<n>/;
@@ -29,7 +31,9 @@ import { connettiPostgres } from "../db/repo.js";
 import { leggiFotoEscluse } from "../sito/foto.js";
 import { Drive } from "../storage/drive.js";
 import { astePrima } from "../sito/gallerie-da-rifare.js";
-import { CODA_SQL, decisione, interruttoreAcceso, motivoFermo, nomeFile, oltre, tettoRimasto, type Esito } from "./correzione.js";
+import { asteConFotoOnline, CODA_SQL, decisione, inCoda, INTERRUTTORI_SQL, leggiInterruttori, motivoFermo, nomeFile, oltre, tettoRimasto, type Esito } from "./correzione.js";
+
+const SITO = process.env.SITO_URL ?? "https://www.asteonlineitalia.it";
 
 const BASE = join(homedir(), "Library/Application Support/AsteControlloFoto/giro");
 const SCRIPT = new URL("../../scripts/controllo-foto/correzione/prova_v4.sh", import.meta.url).pathname;
@@ -53,12 +57,18 @@ async function main() {
   if (process.argv.includes("--resoconto")) return resoconto();
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
   try {
-    const [cfg] = await conn.q<{ valore: unknown }>("select valore from pvp_config where chiave = 'correzione_foto'");
-    const acceso = interruttoreAcceso(cfg?.valore);
-    if (!acceso && !prova) {
-      console.log(`${new Date().toISOString()} correzione foto SPENTA (pvp_config.correzione_foto = ${JSON.stringify(cfg?.valore ?? null)}): nulla da fare`);
+    const letti = leggiInterruttori(await conn.q<{ chiave: string; valore: unknown }>(INTERRUTTORI_SQL));
+    const interruttori = prova ? { nuove: true, ripasso: false } : letti;
+    if (!interruttori.nuove && !interruttori.ripasso) {
+      console.log(`${new Date().toISOString()} correzione foto SPENTA (A foto nuove e B ripasso spenti): nulla da fare`);
       return;
     }
+    // quali aste hanno già foto online: dall'indice pubblico. Se non si legge, ci si ferma (Daniele, 29/12: le foto
+    // presenti nel sito non si toccano finché non c'è l'ok al ripasso)
+    const risposta = await fetch(`${SITO}/dati/indice.json`, { headers: { "user-agent": "correzione-foto" } });
+    if (!risposta.ok) throw new Error(`indice del sito non letto (${risposta.status}): non so quali aste hanno foto online`);
+    const online = asteConFotoOnline(await risposta.json());
+    console.log(`🔀 A foto nuove ${interruttori.nuove ? "accesa" : "spenta"}, B ripasso ${interruttori.ripasso ? "acceso" : "spento"}; ${online.length} aste con foto online`);
     const [col] = await conn.q<{ n: number }>(
       "select count(*)::int n from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta', 'ritagli_corretti', 'controllo')",
     );
@@ -84,7 +94,9 @@ async function main() {
       const resto = prova ? 1 : tettoRimasto({ spesaOggi: spesa.giorni[giorno] ?? 0, spesaTotale: spesa.totale, tettoGiorno, tettoTotale });
       if (resto < 0.05) { console.log(`💰 tetto di spesa raggiunto (oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $): mi fermo`); break; }
       if (!prova && oltre(fino)) { console.log(`🕐 passate le ${fino}: il resto al prossimo giro`); break; }
-      const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima()])).filter((r) => !escluse.has(r.drive_file_id));
+      const conOnline = new Set(online);
+      const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima(), online, interruttori.nuove, interruttori.ripasso]))
+        .filter((r) => !escluse.has(r.drive_file_id) && inCoda(conOnline.has(Number(r.id_annuncio)), interruttori));
       if (!righe.length) { console.log("✅ nessuna foto da controllare"); break; }
 
       const dir = join(BASE, giorno, `${prova ? "prova" : "lotto"}-${n}`);
@@ -183,7 +195,7 @@ async function resoconto() {
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
   try {
     const giorno = oggi();
-    const [cfg] = await conn.q<{ valore: unknown }>("select valore from pvp_config where chiave = 'correzione_foto'");
+    const interruttori = leggiInterruttori(await conn.q<{ chiave: string; valore: unknown }>(INTERRUTTORI_SQL));
     const st = await conn.q<{ stato: string; n: number }>(
       `select stato, count(*)::int n from immagini where controllata_il >= (date_trunc('day', now() at time zone 'Europe/Rome') at time zone 'Europe/Rome') group by 1 order by 1`);
     const coda = await conn.q<{ categoria: string; n: number }>(
@@ -199,7 +211,7 @@ async function resoconto() {
     } catch { /* gh non disponibile: si scrive «non verificata» */ }
     const r = [
       `# Resoconto foto del ${giorno}`, "",
-      `- Interruttore: **${interruttoreAcceso(cfg?.valore) ? "acceso" : "spento"}**`,
+      `- Interruttori: A foto nuove **${interruttori.nuove ? "acceso" : "spento"}**, B ripasso delle gallerie online **${interruttori.ripasso ? "acceso" : "spento"}**`,
       `- Controllate oggi: ${st.map((s) => `${s.stato} ${s.n}`).join(", ") || "nessuna"}`,
       `- Esportazione delle 08:00: ${esporta}`,
       `- Spesa: oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $ (tetto ${num(process.env.FOTO_CORREZIONE_TETTO_TOTALE, 50)} $)`,

@@ -204,3 +204,23 @@ describe("giro del mattino con le foto sospese (punto C1)", () => {
     expect(s).toContain('if (fileRifai && senzaFoto) throw');
   });
 });
+
+describe("giro del mattino con due interruttori (Daniele, 29/12)", () => {
+  const yml = readFileSync(".github/workflows/sito-mattino.yml", "utf8").split("\n").filter((r) => !/^\s*#/.test(r)).join("\n");
+  const passo = (nome: string) => yml.slice(yml.indexOf(`- name: ${nome}`), yml.indexOf("- name:", yml.indexOf(`- name: ${nome}`) + 5));
+  it("il ripasso delle gallerie online parte solo con B", () => {
+    expect(passo("Gallerie da rifare")).toContain("if: steps.interruttore.outputs.ripasso == 'accesa'");
+    expect(passo("Gallerie segnate come rifatte")).toContain("if: steps.interruttore.outputs.ripasso == 'accesa'");
+    const esporta = passo("Esporta e carica");
+    expect(esporta).toContain("RIPASSO_GALLERIE: ${{ steps.interruttore.outputs.ripasso }}");
+    // --rifai solo nel ramo con B acceso; con solo A l'esportazione è quella normale
+    expect(esporta.indexOf('if [ "$RIPASSO_GALLERIE" = "accesa" ]')).toBeLessThan(esporta.indexOf("--rifai"));
+    expect(esporta.indexOf("--rifai")).toBeLessThan(esporta.indexOf("else"));
+    expect(esporta.slice(esporta.indexOf("else"))).not.toContain("--rifai");
+    expect(yml).not.toContain("outputs.stato");
+  });
+  it("l'esportazione rifiuta --rifai senza RIPASSO_GALLERIE=accesa", () => {
+    const s = readFileSync("src/sito/esporta.ts", "utf8");
+    expect(s).toContain('if (fileRifai && process.env.RIPASSO_GALLERIE !== "accesa") throw');
+  });
+});

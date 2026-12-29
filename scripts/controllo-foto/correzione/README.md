@@ -31,14 +31,23 @@ Le foto uguali si correggono una volta sola e il risultato si riusa.
 
 Se il Mac è spento il giro non parte: le foto restano «da_controllare», fuori dal sito, fino al giorno dopo.
 
-## Interruttore (nasce SPENTO)
-È la riga `correzione_foto` di `pvp_config`. A interruttore spento, sia il giro del Mac sia l'esportazione del
-mattino non fanno nulla. Lo accende solo Daniele:
+## Due interruttori (nascono SPENTI)
+Le foto già presenti nel sito non si toccano (Daniele, 29/12/2026): per questo i lavori sono due, con due righe di
+`pvp_config`, e li accende solo Daniele, uno alla volta.
+- **A, `correzione_foto_nuove`**: corregge le foto già scaricate delle aste che non hanno foto online. La coda è fatta
+  prima di appartamenti con la vendita più vicina, poi il resto, terreni per ultimi. Le aste con foto online, lette
+  dall'indice pubblico del sito, restano fuori. Il mattino si pubblicano le approvate; il ripasso non parte.
+- **B, `ripasso_gallerie`**: corregge e rifà le gallerie già online, prima quelle di `ELENCHI_ASTE_PRIMA`: le 57 con
+  immagini Google, le 6 del 28/12 e le 82 della notte del 29/12. Serve un ok a parte.
 
-    update pvp_config set valore = '"accesa"' where chiave = 'correzione_foto';
+Comandi:
 
-Per spegnerlo si usa `'"spenta"'`. Senza accenderlo, `npx tsx src/foto/correzione-giro.ts --prova 20` fa un lotto
-di prova senza scrivere né su Drive né nel database.
+    update pvp_config set valore = '"accesa"' where chiave = 'correzione_foto_nuove';   -- A
+    update pvp_config set valore = '"accesa"' where chiave = 'ripasso_gallerie';        -- B, solo con l'ok a parte
+
+Per spegnere si usa `'"spenta"'`. Con A e B spenti, né il giro del Mac né l'esportazione del mattino fanno nulla.
+Senza accendere nulla, `npx tsx src/foto/correzione-giro.ts --prova 20` fa un lotto di prova come con solo A, senza
+scrivere né su Drive né nel database.
 
 ## Tetti di spesa
 Sono variabili del `.env` del Mac:
@@ -56,12 +65,12 @@ ferma e lo scrive nel resoconto.
    i loro venv. Ci sono già dalla prova.
 3. `cp scripts/controllo-foto/correzione/it.asteonline.correzione-foto*.plist ~/Library/LaunchAgents/`, poi
    `launchctl load` su tutti e due.
-4. Accendere l'interruttore.
+4. Accendere l'interruttore A (`correzione_foto_nuove`). B resta spento fino all'ok a parte.
 5. **Togliere la variabile `SITO_SENZA_FOTO`** del repository, se è impostata: altrimenti né il giro notturno né
    quello del mattino caricano le foto approvate.
 
 ## Tornare indietro
-- Spegnere l'interruttore. Il giro del Mac e l'esportazione del mattino si fermano subito.
+- Spegnere A (e B, se acceso). Il giro del Mac e l'esportazione del mattino si fermano subito.
 - Togliere le colonne con `supabase/indietro/0035_stato_foto_indietro.sql`. Il sito non pubblica comunque foto non
   controllate, perché l'esportazione vede che le colonne mancano e non prepara foto nuove. Le copie corrette restano
   su Drive, gli originali non sono mai stati toccati.

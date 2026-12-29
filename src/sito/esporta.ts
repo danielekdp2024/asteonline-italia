@@ -117,6 +117,8 @@ async function main() {
   // con le foto sospese il ripasso non parte: toglierebbe le foto vecchie senza mettere le nuove (Daniele, 29/12, C1)
   if (fileRifai && senzaFoto) throw new Error("--rifai con --senza-foto: il ripasso delle gallerie non si fa con le foto sospese");
   if (fileRifai && !fileRifatte) throw new Error("--rifai richiede --rifatte <file>");
+  // il ripasso tocca le gallerie già online: solo con l'interruttore B acceso (Daniele, 29/12/2026)
+  if (fileRifai && process.env.RIPASSO_GALLERIE !== "accesa") throw new Error("--rifai senza RIPASSO_GALLERIE=accesa: le gallerie online non si toccano");
   const rifai = new Set(fileRifai ? leggiElenco(readFileSync(fileRifai, "utf8")) : []);
   const rifacimento: Rifacimento = { conFoto: new Set(), vuote: new Set() };
   const pub = process.argv.includes("--pubblica") ? await Pubblicazione.apri() : null;

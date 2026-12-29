@@ -59,3 +59,13 @@ export function leggiFotoEscluse(testo: string): Set<string> {
 export function senzaEscluse(fileIds: string[], escluse: Set<string>): string[] {
   return fileIds.filter((f) => !escluse.has(f));
 }
+
+/**
+ * Le foto della galleria di un'asta, al massimo `quante`. Per un'asta già online sono le stesse di prima, nello stesso
+ * numero: le foto presenti nel sito non si tolgono, non si sostituiscono e non cambia il loro numero nella scheda
+ * (Daniele, 29/12/2026), anche se tra loro c'è una foto dell'elenco delle escluse; si correggono alla fine, con un ok
+ * a parte. Per un'asta nuova le escluse restano fuori.
+ */
+export function fotoGalleria(fileIds: string[], escluse: Set<string>, online: boolean, quante: number): string[] {
+  return (online ? fileIds : senzaEscluse(fileIds, escluse)).slice(0, quante);
+}

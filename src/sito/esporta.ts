@@ -35,7 +35,7 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
-import { fotoLocali, leggiFotoEscluse, preparaFoto, senzaEscluse } from "./foto.js";
+import { fotoGalleria, fotoLocali, leggiFotoEscluse, preparaFoto } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -185,11 +185,12 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
-    // foto escluse una per una (immagini Google e viste dall'alto, 28/12): le altre foto dell'asta restano
-    const foto = senzaEscluse(r.foto ?? [], FOTO_ESCLUSE).slice(0, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     const online = fotoOnline.has(id) && !r.foto_esterne;
+    // foto escluse una per una (immagini Google e viste dall'alto, 28/12) solo per le aste nuove: le gallerie già
+    // online restano identiche, numero di foto compreso (Daniele, 29/12: le foto presenti nel sito non si toccano)
+    const foto = fotoGalleria(r.foto ?? [], FOTO_ESCLUSE, online, FOTO_PER_ASTA);
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
     const dirFoto = join(USCITA, "foto", String(id));
     let preparate: number | null = null; // foto pronte in locale per il caricamento

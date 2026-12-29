@@ -432,11 +432,25 @@ describe("scripts/controllo-ambiente.sh per l'ambiente «prova»", () => {
 
 describe("workflow «Sito di prova»", () => {
   const y = readFileSync(".github/workflows/prova.yml", "utf8");
-  it("parte solo dal ramo «prova» o a mano, mai a orario; un solo lavoro, nell'ambiente «prova»", () => {
+  it("parte solo dal ramo «prova» o a mano, mai a orario; due lavori, tutti e due nell'ambiente «prova»", () => {
     expect(y).toMatch(/^on:\n  push:\n    branches: \[prova\]\n  workflow_dispatch:/m);
     expect(y.replace(/#.*$/gm, "")).not.toMatch(/schedule|cron|main/);
-    expect([...y.matchAll(/^    environment: (\S+)$/gm)].map((m) => m[1])).toEqual(["prova"]);
+    expect([...y.matchAll(/^    environment: (\S+)$/gm)].map((m) => m[1])).toEqual(["prova", "prova"]);
     expect(y).toMatch(/RAMO: \$\{\{ github\.ref_name \}\}/);
+  });
+  it("la sola verifica parte solo a mano, è la scelta predefinita e non scrive nulla (Daniele, 29/12/2026)", () => {
+    expect(y).toMatch(/options: \[verifica, pubblica\]\n        default: verifica/);
+    const verifica = y.slice(y.indexOf("\n  verifica:"), y.indexOf("\n  prova:"));
+    expect(verifica).toContain("if: github.event_name == 'workflow_dispatch' && inputs.azione == 'verifica'");
+    expect(verifica).toContain("run: bash scripts/controllo-ambiente.sh prova database ftp");
+    expect(verifica).toContain("run: npm run db:ambiente -- prova\n");
+    expect(verifica).toContain("run: npm run prova:accessi");
+    expect(verifica).not.toMatch(/--prepara|db:migra|prova:pubblica|prova:riempi|sito:esporta|ritorno|PROVA_PASSWORD/);
+    // la pubblicazione: con un aggiornamento del ramo, oppure a mano solo scegliendo «pubblica»
+    expect(y.slice(y.indexOf("\n  prova:"))).toContain("if: github.event_name == 'push' || inputs.azione == 'pubblica'");
+    const script = readFileSync("scripts/verifica-accessi-prova.ts", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(script).not.toMatch(/upload|remove|rename|ensureDir|clearWorkingDir|\.send\(|\$\{\s*(?:FTP_UTENTE|FTP_PASSWORD|FTP_HOST|e\b|String\(e)/);
+    expect(script).toContain('AMBIENTE !== "prova"');
   });
   it("comincia con il controllo dell'ambiente, e controlla il database prima di scriverci", () => {
     const passi = [...y.matchAll(/^      - (?:name: (.*)|uses: (\S+)|run: (.*))$/gm)].map((m) => m[1] ?? m[2] ?? m[3]);

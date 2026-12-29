@@ -9,10 +9,18 @@ name: Sito di prova
 #   variabili  AMBIENTE=prova, FTP_CARTELLA, SITO_URL, PROVA_UTENTE, HTPASSWD_PERCORSO
 # Se ne manca uno il lavoro si ferma con il suo nome: non usa mai i valori di produzione (scripts/controllo-ambiente.sh,
 # src/sito/prova.ts, src/ambiente-db.ts).
+# A mano (29/12/2026): «verifica» controlla soltanto che database e FTP dell'ambiente «prova» rispondano, senza caricare,
+# modificare o pubblicare nulla; «pubblica» fa quello che fa un aggiornamento del ramo. Senza scelta vale «verifica».
 on:
   push:
     branches: [prova]
   workflow_dispatch:
+    inputs:
+      azione:
+        description: "verifica = solo controllo di database e FTP, non carica nulla; pubblica = pubblica il sito di prova"
+        type: choice
+        options: [verifica, pubblica]
+        default: verifica
 
 permissions:
   contents: read
@@ -22,7 +30,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Sola verifica degli accessi: parte solo a mano. Legge il database (deve dichiarare «prova») ed entra in FTP elencando
+  # la cartella. Nessuna scrittura. Nel registro solo conteggi, nessun valore.
+  verifica:
+    if: github.event_name == 'workflow_dispatch' && inputs.azione == 'verifica'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: prova
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo dell'ambiente
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          RAMO: ${{ github.ref_name }}
+          HA_DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          HA_FTP_HOST: ${{ secrets.FTP_HOST != '' }}
+          HA_FTP_UTENTE: ${{ secrets.FTP_UTENTE != '' }}
+          HA_FTP_PASSWORD: ${{ secrets.FTP_PASSWORD != '' }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: bash scripts/controllo-ambiente.sh prova database ftp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Database di prova, sola lettura
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:ambiente -- prova
+      - name: FTP di prova, solo elenco della cartella
+        env:
+          AMBIENTE: ${{ vars.AMBIENTE }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_UTENTE: ${{ secrets.FTP_UTENTE }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_CARTELLA: ${{ vars.FTP_CARTELLA }}
+        run: npm run prova:accessi
+
   prova:
+    # con un aggiornamento del ramo, oppure a mano scegliendo «pubblica»
+    if: github.event_name == 'push' || inputs.azione == 'pubblica'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Database e FTP stanno nell'ambiente «prova» di GitHub, usabile solo dal ramo «prova» (scripts/controllo-ambiente.sh)

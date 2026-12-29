@@ -66,23 +66,49 @@ export interface FotoAsta {
   ritagli_corretti?: string[] | null;
 }
 
-/** Foto PVP di un'asta che la correzione controlla (le prime 12, nell'ordine del PVP: CODA_SQL in foto/correzione.ts). */
+/** Foto PVP di un'asta che la correzione può controllare al massimo (8 della galleria + 4 di riserva). */
 export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
+
+/**
+ * Quante foto servono a un'asta e quante di riserva (Daniele, 29/12/2026 sera, punto 4 «spesa»): 8 con 4 di riserva;
+ * terreni e box 3 con 1 di riserva. Una foto di riserva si controlla solo al posto di una delle prime che non è
+ * approvata (da guardare o esclusa): con le prime 8 approvate le altre 4 non costano nulla.
+ */
+export const CATEGORIE_POCHE_FOTO: readonly string[] = ["terreni", "box"];
+export interface FotoPerCategoria { obiettivo: number; riserva: number }
+export function fotoPerCategoria(categoria: string | null | undefined): FotoPerCategoria {
+  return categoria && CATEGORIE_POCHE_FOTO.includes(categoria) ? { obiettivo: 3, riserva: 1 } : { obiettivo: 8, riserva: 4 };
+}
 
 /** Stati che sono un esito del controllo: «da_controllare» e «corretta» (lavoro a metà) non lo sono. */
 const ESITI: ReadonlySet<StatoFoto> = new Set<StatoFoto>(["approvata", "da_guardare", "esclusa"]);
+/** Esiti che lasciano un posto vuoto in galleria: lo prende una foto di riserva. */
+const SCARTI: ReadonlySet<StatoFoto> = new Set<StatoFoto>(["da_guardare", "esclusa"]);
 
 /**
- * Il controllo dell'asta è finito: ognuna delle sue foto da controllare (le prime 12) ha un esito. Finché non lo è,
+ * Per ogni foto dell'asta (nell'ordine del PVP): va controllata? La k-esima (da 0) serve se k < obiettivo + scartate
+ * prima di lei, senza superare obiettivo + riserva. Stessa regola di CODA_SQL (foto/correzione.ts).
+ */
+export function fotoNecessarie(foto: FotoAsta[] | null, q: FotoPerCategoria = { obiettivo: 8, riserva: 4 }): boolean[] {
+  let scartate = 0;
+  return (foto ?? []).map((f, k) => {
+    const serve = k < q.obiettivo + Math.min(q.riserva, scartate);
+    if (serve && f.stato && SCARTI.has(f.stato)) scartate++;
+    return serve;
+  });
+}
+
+/**
+ * Il controllo dell'asta è finito: ognuna delle foto che servono (fotoNecessarie) ha un esito. Finché non lo è,
  * l'asta nuova non si pubblica (Daniele, 29/12/2026, correzione A1): con una galleria a metà l'asta risulterebbe
  * online, uscirebbe dalla coda della fase A e le altre foto non entrerebbero più. Succede quando un lotto si ferma a
  * metà asta per il tetto di spesa, l'orario o un errore dell'API (la foto torna «da_controllare»).
  */
-export function controlloFinito(foto: FotoAsta[] | null): boolean {
-  const daControllare = (foto ?? []).slice(0, FOTO_DA_CONTROLLARE_PER_ASTA);
+export function controlloFinito(foto: FotoAsta[] | null, q: FotoPerCategoria = { obiettivo: 8, riserva: 4 }): boolean {
+  const serve = fotoNecessarie(foto, q);
+  const daControllare = (foto ?? []).filter((_, k) => serve[k]);
   return daControllare.length > 0 && daControllare.every((f) => !!f.stato && ESITI.has(f.stato));
 }
-
 /** Le copie corrette delle foto approvate, nell'ordine del PVP, con i ritagli al posto della loro pagina. */
 function copieApprovate(foto: FotoAsta[], escluse: Set<string>, quante: number): string[] {
   return foto
@@ -104,9 +130,12 @@ export function sceltaGalleria(
   foto: FotoAsta[] | null,
   escluse: Set<string>,
   quante: number,
+  categoria?: string | null,
 ): { tutte: string[]; daPreparare: string[]; approvate: number; finito: boolean } {
-  const copie = copieApprovate(foto ?? [], escluse, quante);
-  const finito = controlloFinito(foto);
+  // asta nuova: al massimo le foto che servono alla sua categoria (terreni e box 3, Daniele 29/12 sera)
+  const q = fotoPerCategoria(categoria);
+  const copie = copieApprovate(foto ?? [], escluse, Math.min(quante, q.obiettivo));
+  const finito = controlloFinito(foto, q);
   return {
     // asta già online: le stesse foto di prima, senza esclusioni né stati (Daniele, 29/12: non si toccano)
     tutte: fotoGalleria((foto ?? []).map((f) => f.drive_file_id), escluse, true, quante),

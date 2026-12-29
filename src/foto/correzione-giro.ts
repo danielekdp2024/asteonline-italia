@@ -11,7 +11,7 @@
  *  2. lancia scripts/controllo-foto/correzione/prova_v4.sh (Haiku, Apple Vision, LaMa, ricontrollo, perizia);
  *  3. carica su Drive le copie corrette delle approvate (cartella «foto corrette»; l'originale non si tocca);
  *  4. scrive nel database stato, copia corretta, ritagli ed esito del controllo.
- * Si ferma a fine coda, al tetto di spesa (giorno e totale) o all'ora limite. Se il Mac è spento le foto restano
+ * Si ferma a fine coda, al tetto di spesa (giorno e mese) o all'ora limite. Se il Mac è spento le foto restano
  * «da_controllare» e nessuna va online: aspettano il giro dopo.
  *
  *   tsx src/foto/correzione-giro.ts                 → giro (solo se l'interruttore è acceso)
@@ -19,8 +19,8 @@
  *                                                     nel database, anche a interruttore spento
  *   tsx src/foto/correzione-giro.ts --resoconto     → resoconto del mattino (launchd, 08:45), dopo l'esportazione delle 08:00
  *
- * Variabili (facoltative): FOTO_CORREZIONE_LOTTO=300, FOTO_CORREZIONE_TETTO_GIORNO=6 ($), FOTO_CORREZIONE_TETTO_TOTALE=50 ($),
- * FOTO_CORREZIONE_FINO_ALLE=23:30. La chiave dell'API e le credenziali vengono da .env (dotenv): mai lette a mano.
+ * Variabili (facoltative): FOTO_CORREZIONE_LOTTO=300, FOTO_CORREZIONE_TETTO_GIORNO=6 ($), FOTO_CORREZIONE_TETTO_MESE=50 ($, mese di calendario),
+ * FOTO_CORREZIONE_FINO_ALLE=23:30, FOTO_CORREZIONE_BATCH=1 (controlli con la Message Batches API, metà prezzo; 0 = chiamate singole). La chiave dell'API e le credenziali vengono da .env (dotenv): mai lette a mano.
  */
 import "dotenv/config";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -42,7 +42,9 @@ const oggi = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" })
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
 
 type Riga = { id: string; id_annuncio: string; ordine: number; drive_file_id: string; provincia: string; categoria: string; vendita: string };
-type Spesa = { totale: number; giorni: Record<string, number> };
+type Spesa = { totale: number; giorni: Record<string, number>; mesi?: Record<string, number> };
+/** Spesa del mese: dal registro dei mesi; per i giorni registrati prima del tetto mensile, la somma dei giorni del mese. */
+const spesaMese = (s: Spesa, giorno: string) => s.mesi?.[giorno.slice(0, 7)] ?? Object.entries(s.giorni).filter(([g]) => g.startsWith(giorno.slice(0, 7))).reduce((a, [, v]) => a + v, 0);
 
 function leggiSpesa(): Spesa {
   return existsSync(SPESA) ? JSON.parse(readFileSync(SPESA, "utf8")) : { totale: 0, giorni: {} };
@@ -86,13 +88,13 @@ async function main() {
 
     const lotto = prova ? num(process.argv[process.argv.indexOf("--prova") + 1], 20) : num(process.env.FOTO_CORREZIONE_LOTTO, 300);
     const tettoGiorno = num(process.env.FOTO_CORREZIONE_TETTO_GIORNO, 6);
-    const tettoTotale = num(process.env.FOTO_CORREZIONE_TETTO_TOTALE, 50);
+    const tettoMese = num(process.env.FOTO_CORREZIONE_TETTO_MESE, 50);
     const fino = process.env.FOTO_CORREZIONE_FINO_ALLE ?? "23:30";
     const giorno = oggi();
     for (let n = 1; ; n++) {
       const spesa = leggiSpesa();
-      const resto = prova ? 1 : tettoRimasto({ spesaOggi: spesa.giorni[giorno] ?? 0, spesaTotale: spesa.totale, tettoGiorno, tettoTotale });
-      if (resto < 0.05) { console.log(`💰 tetto di spesa raggiunto (oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $): mi fermo`); break; }
+      const resto = prova ? 1 : tettoRimasto({ spesaOggi: spesa.giorni[giorno] ?? 0, spesaMese: spesaMese(spesa, giorno), tettoGiorno, tettoMese });
+      if (resto < 0.05) { console.log(`💰 tetto di spesa raggiunto (oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, questo mese ${spesaMese(spesa, giorno).toFixed(2)} $): mi fermo`); break; }
       if (!prova && oltre(fino)) { console.log(`🕐 passate le ${fino}: il resto al prossimo giro`); break; }
       const conOnline = new Set(online);
       const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima(), online, interruttori.nuove, interruttori.ripasso]))
@@ -114,10 +116,12 @@ async function main() {
       }
       writeFileSync(join(dir, "lista.json"), JSON.stringify(lista));
       const t0 = Date.now();
-      const giro = spawnSync("zsh", [SCRIPT, dir, resto.toFixed(3)], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1" } });
+      const giro = spawnSync("zsh", [SCRIPT, dir, resto.toFixed(3)], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1", FOTO_CORREZIONE_BATCH: process.env.FOTO_CORREZIONE_BATCH ?? "1" } });
       const sp = existsSync(join(dir, "spesa.json")) ? JSON.parse(readFileSync(join(dir, "spesa.json"), "utf8")).dollari : 0;
       if (!prova) {
         const s = leggiSpesa();
+        const mese = giorno.slice(0, 7);
+        s.mesi = { ...(s.mesi ?? {}), [mese]: spesaMese(s, giorno) + sp };
         s.totale += sp; s.giorni[giorno] = (s.giorni[giorno] ?? 0) + sp;
         mkdirSync(BASE, { recursive: true });
         writeFileSync(SPESA, JSON.stringify(s));
@@ -214,7 +218,7 @@ async function resoconto() {
       `- Interruttori: A foto nuove **${interruttori.nuove ? "acceso" : "spento"}**, B ripasso delle gallerie online **${interruttori.ripasso ? "acceso" : "spento"}**`,
       `- Controllate oggi: ${st.map((s) => `${s.stato} ${s.n}`).join(", ") || "nessuna"}`,
       `- Esportazione delle 08:00: ${esporta}`,
-      `- Spesa: oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $ (tetto ${num(process.env.FOTO_CORREZIONE_TETTO_TOTALE, 50)} $)`,
+      `- Spesa: oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, questo mese ${spesaMese(spesa, giorno).toFixed(2)} $ (tetto ${num(process.env.FOTO_CORREZIONE_TETTO_MESE, 50)} $ al mese), in tutto ${spesa.totale.toFixed(2)} $`,
       `- In coda: ${coda.map((c) => `${c.categoria} ${c.n}`).join(", ") || "nessuna"}`, "",
       `## Da guardare (${guardare.length})`, "Nessuna va online finché Daniele non decide.", "",
       ...guardare.map((g) => `- [${g.id_annuncio}/${String(g.ordine).padStart(2, "0")}](${g.drive_link ?? ""}) · scheda https://www.asteonlineitalia.it/#asta/${g.id_annuncio} · ${Array.isArray(g.problemi) ? g.problemi.join("; ") : ""}`),

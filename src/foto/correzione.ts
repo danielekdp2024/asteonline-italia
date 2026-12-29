@@ -3,13 +3,18 @@
  * Il giro vero è in correzione-giro.ts (Mac mini, 05:15); la correzione delle immagini è negli script Python e Haiku di
  * scripts/controllo-foto/correzione/ (prova_v4.sh).
  */
-import { ASTA_IN_VENDITA } from "../db/repo.js";
+import { ASTA_IN_VENDITA, TERMINE_CREDIBILE } from "../db/repo.js";
 import type { StatoFoto } from "../sito/foto.js";
 
-/** Quante foto per asta si controllano: le 8 della galleria più 4 di riserva, per chi prende il posto di una esclusa. */
 /** Le prime 12 foto PVP di ogni asta: una sola costante, in sito/foto.ts (serve anche all'esportazione). */
 export { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
-import { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
+import { CATEGORIE_POCHE_FOTO, fotoPerCategoria } from "../sito/foto.js";
+
+/** Le aste con il termine delle offerte entro questi giorni non entrano in coda (Daniele, 29/12/2026 sera, punto 4). */
+export const GIORNI_TERMINE = 3;
+const poche = `a.categoria in (${CATEGORIE_POCHE_FOTO.map((c) => `'${c}'`).join(", ")})`;
+const OBIETTIVO_SQL = `(case when ${poche} then ${fotoPerCategoria("terreni").obiettivo} else ${fotoPerCategoria(null).obiettivo} end)`;
+const RISERVA_SQL = `(case when ${poche} then ${fotoPerCategoria("terreni").riserva} else ${fotoPerCategoria(null).riserva} end)`;
 
 /** Un interruttore in pvp_config: acceso solo con il valore esatto «accesa». Assente = spento. */
 export function interruttoreAcceso(valore: unknown): boolean {
@@ -61,8 +66,8 @@ export const ELENCHI_ASTE_PRIMA = [
 /**
  * Coda delle foto da controllare, nell'ordine deciso da Daniele (28/12, punto 8; 29/12): con B acceso prima le aste di
  * ELENCHI_ASTE_PRIMA ($2), poi gli appartamenti con la vendita più vicina, poi il resto, terreni per ultimi.
- * $3 = aste con foto online (asteConFotoOnline), $4 = interruttore A, $5 = interruttore B (inCoda). Solo aste in vendita e solo
- * le prime 12 foto PVP di ogni asta. Le foto di una stessa asta restano vicine, così la galleria si completa nello
+ * $3 = aste con foto online (asteConFotoOnline), $4 = interruttore A, $5 = interruttore B (inCoda). Solo aste in vendita, con il termine
+ * delle offerte oltre GIORNI_TERMINE giorni, e solo le foto PVP che servono (8 + 4 di riserva; terreni e box 3 + 1). Le foto di una stessa asta restano vicine, così la galleria si completa nello
  * stesso giro.
  */
 export const CODA_SQL = `
@@ -73,8 +78,14 @@ export const CODA_SQL = `
      and ${ASTA_IN_VENDITA} and a.dettaglio_completo
      and a.categoria not in ('beni_mobili', 'crediti_societa')
      and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
+     -- solo le foto che servono (fotoNecessarie in sito/foto.ts): 8 con 4 di riserva, terreni e box 3 con 1; una foto di
+     -- riserva entra solo al posto di una delle prime da guardare o esclusa (Daniele, 29/12/2026 sera, punto 4)
      and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = 'pvp'
-           and j.drive_file_id is not null and j.ordine < i.ordine) < ${FOTO_DA_CONTROLLARE_PER_ASTA}
+           and j.drive_file_id is not null and j.ordine < i.ordine)
+         < ${OBIETTIVO_SQL} + least(${RISERVA_SQL}, (select count(*) from immagini j where j.id_annuncio = i.id_annuncio
+           and j.fonte = 'pvp' and j.drive_file_id is not null and j.ordine < i.ordine and j.stato in ('da_guardare', 'esclusa')))
+     -- niente spesa per le aste con il termine delle offerte entro ${GIORNI_TERMINE} giorni (senza termine vale la data della vendita)
+     and coalesce(${TERMINE_CREDIBILE}, a.data_ora_vendita) > (now() at time zone 'Europe/Rome') + interval '${GIORNI_TERMINE} days'
      and case when a.id_annuncio = any($3::bigint[]) then $5::boolean else $4::boolean end
    order by (a.id_annuncio = any($2::bigint[]) and $5::boolean) desc,
             case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end,
@@ -143,9 +154,9 @@ export function motivoFermo(fermo: { motivo?: string } | null): "credito" | "tet
   return /errore del conto/.test(fermo.motivo) ? "credito" : "tetto";
 }
 
-/** Tetti di spesa: per giorno e in tutto per il primo ripasso (Daniele: circa 45 $ approvati, tetto 50 $). */
-export function tettoRimasto(o: { spesaOggi: number; spesaTotale: number; tettoGiorno: number; tettoTotale: number }): number {
-  return Math.max(0, Math.min(o.tettoGiorno - o.spesaOggi, o.tettoTotale - o.spesaTotale));
+/** Tetti di spesa: per giorno e per mese (Daniele, 29/12/2026 sera: tetto mensile al posto di quello totale). */
+export function tettoRimasto(o: { spesaOggi: number; spesaMese: number; tettoGiorno: number; tettoMese: number }): number {
+  return Math.max(0, Math.min(o.tettoGiorno - o.spesaOggi, o.tettoMese - o.spesaMese));
 }
 
 /**

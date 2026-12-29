@@ -10,7 +10,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { fotoDichiarate } from "../src/sito/dati.js";
 import { decisione, type Esito } from "../src/foto/correzione.js";
-import { controlloFinito, fotoDaDichiarare, preparaFoto, sceltaGalleria, type FotoAsta } from "../src/sito/foto.js";
+import { controlloFinito, fotoDaDichiarare, fotoNecessarie, fotoPerCategoria, preparaFoto, sceltaGalleria, type FotoAsta } from "../src/sito/foto.js";
 
 const colore = (r: number, g: number, b: number) =>
   sharp({ create: { width: 64, height: 48, channels: 3, background: { r, g, b } } }).jpeg().toBuffer();
@@ -80,7 +80,7 @@ describe("esportazione: solo foto approvate", () => {
 
   it("esporta.ts usa davvero la scelta: legge stato e copia corretta e non pubblica gli originali", () => {
     const src = readFileSync("src/sito/esporta.ts", "utf8");
-    expect(src).toContain("sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA)");
+    expect(src).toContain("sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA, r.categoria)");
     expect(src).toContain("online ? scelta.tutte : scelta.daPreparare");
     // «online» si decide prima della scelta dei file, e per le aste online nessuna foto si prepara
     expect(src.indexOf("const online = fotoOnline.has(id)")).toBeLessThan(src.indexOf("online ? scelta.tutte"));
@@ -140,7 +140,7 @@ describe("gallerie a metà (Daniele, 29/12/2026, correzione A1)", () => {
     expect(s.daPreparare).toEqual(["corr-1", "corr-2", "corr-3"]);
   });
 
-  it("contano solo le prime 12 foto, quelle che la correzione controlla; «corretta» non è un esito", () => {
+  it("contano solo le foto che servono (al massimo 12); «corretta» non è un esito", () => {
     const quindici: FotoAsta[] = Array.from({ length: 15 }, (_, i) => ({
       drive_file_id: `f${i}`, stato: i < 12 ? "approvata" : "da_controllare", drive_file_id_corretta: `c${i}`,
     }));
@@ -148,6 +148,33 @@ describe("gallerie a metà (Daniele, 29/12/2026, correzione A1)", () => {
     expect(controlloFinito([{ drive_file_id: "x", stato: "corretta" }])).toBe(false);
     expect(controlloFinito([{ drive_file_id: "x" }])).toBe(false);
     expect(controlloFinito([])).toBe(false);
+  });
+
+  it("riserva (Daniele, 29/12 sera): con le prime 8 approvate le 4 di riserva non servono; una esclusa ne chiama una", () => {
+    const f = (stati: (FotoAsta["stato"])[]): FotoAsta[] => stati.map((st, i) => ({ drive_file_id: `o${i}`, stato: st, drive_file_id_corretta: st === "approvata" ? `c${i}` : null }));
+    const otto = f([...Array(8).fill("approvata"), ...Array(4).fill("da_controllare")]);
+    expect(fotoNecessarie(otto)).toEqual([...Array(8).fill(true), ...Array(4).fill(false)]);
+    expect(controlloFinito(otto)).toBe(true);
+    expect(sceltaGalleria(otto, new Set(), 8).daPreparare).toHaveLength(8);
+    const conEsclusa = f(["esclusa", ...Array(7).fill("approvata"), "da_controllare", "da_controllare"]);
+    expect(controlloFinito(conEsclusa)).toBe(false); // la nona prende il posto della prima: va controllata
+    conEsclusa[8].stato = "approvata"; conEsclusa[8].drive_file_id_corretta = "c8";
+    expect(controlloFinito(conEsclusa)).toBe(true);
+    expect(sceltaGalleria(conEsclusa, new Set(), 8).daPreparare).toHaveLength(8);
+    const tutteScartate = f(Array(14).fill("da_guardare"));
+    expect(fotoNecessarie(tutteScartate).filter(Boolean)).toHaveLength(12); // mai oltre 8 + 4
+  });
+
+  it("terreni e box: 3 foto con 1 di riserva, galleria nuova di 3 al massimo; le gallerie online non cambiano", () => {
+    expect(fotoPerCategoria("terreni")).toEqual({ obiettivo: 3, riserva: 1 });
+    expect(fotoPerCategoria("box")).toEqual({ obiettivo: 3, riserva: 1 });
+    expect(fotoPerCategoria("residenziale")).toEqual({ obiettivo: 8, riserva: 4 });
+    const sei: FotoAsta[] = Array.from({ length: 6 }, (_, i) => ({ drive_file_id: `t${i}`, stato: i < 3 ? "approvata" : "da_controllare", drive_file_id_corretta: i < 3 ? `ct${i}` : null }));
+    const s = sceltaGalleria(sei, new Set(), 8, "terreni");
+    expect(s.finito).toBe(true);
+    expect(s.daPreparare).toEqual(["ct0", "ct1", "ct2"]);
+    expect(s.tutte).toHaveLength(6); // asta già online: le stesse foto di prima
+    expect(sceltaGalleria(sei, new Set(), 8, "residenziale").finito).toBe(false);
   });
 
   it("il ripasso (B) non svuota una galleria online a controllo non finito, e la lista lo esclude già", () => {

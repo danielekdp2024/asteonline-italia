@@ -49,13 +49,25 @@ Per spegnere si usa `'"spenta"'`. Con A e B spenti, né il giro del Mac né l'es
 Senza accendere nulla, `npx tsx src/foto/correzione-giro.ts --prova 20` fa un lotto di prova come con solo A, senza
 scrivere né su Drive né nel database.
 
-## Tetti di spesa
+## Tetti di spesa e regole per spendere meno (Daniele, 29/12/2026 sera)
 Sono variabili del `.env` del Mac:
 - `FOTO_CORREZIONE_TETTO_GIORNO`: predefinito 6 $;
-- `FOTO_CORREZIONE_TETTO_TOTALE`: predefinito 50 $, il tetto approvato per il primo ripasso.
+- `FOTO_CORREZIONE_TETTO_MESE`: predefinito 50 $ per mese di calendario. Sostituisce il vecchio tetto totale
+  (`FOTO_CORREZIONE_TETTO_TOTALE` non si usa più);
+- `FOTO_CORREZIONE_BATCH`: predefinito 1. I controlli e i ricontrolli di Haiku passano per la Message Batches API,
+  che costa la metà. Un lotto finisce di solito in pochi minuti; dopo `FOTO_BATCH_ATTESA_MAX_MIN` (predefinito 360)
+  si annulla e le foto restano «da controllare». Con 0 si torna alle chiamate singole.
 
-Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`. A tetto raggiunto il giro si
-ferma e lo scrive nel resoconto.
+Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`, per giorno e per mese. A tetto
+raggiunto il giro si ferma e lo scrive nel resoconto.
+
+Quante foto si controllano:
+- 8 per asta, più 4 di riserva. Una foto di riserva si controlla solo al posto di una delle prime che è da guardare o
+  esclusa;
+- terreni e box: 3, più 1 di riserva. La loro galleria nuova ha al massimo 3 foto;
+- le aste con il termine delle offerte entro 3 giorni non entrano in coda (senza termine vale la data della vendita).
+
+Le gallerie già online non cambiano: valgono le regole del 29/12.
 
 ## Installazione sul Mac mini (dopo l'ok alla PR e alla migrazione)
 1. Compilare lo strumento di Apple Vision:

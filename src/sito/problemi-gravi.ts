@@ -53,5 +53,24 @@ export function problemiGravi(sc: unknown): ProblemaGrave[] {
       }
     }
   }
-  return ORDINE.filter((k) => trovati.has(k));
+  const chiavi = ORDINE.filter((k) => trovati.has(k));
+  if (chiavi.length === 1 && chiavi[0] === "ripristino" && ripristinoRegolarizzabile(sc as Record<string, unknown>)) return [];
+  return chiavi;
+}
+
+// Ripristino regolarizzabile (proposta di Daniele del 29/12/2026, da decidere dopo il 7/1/2027): stessa regola del servizio
+// (servizio/problemi_gravi.py, `ripristino_regolarizzabile`). Il ripristino NON è un problema grave quando è l'unico problema
+// trovato, la perizia lo dice regolarizzabile (o sanabile) e ne indica i costi. Resta grave in tutti gli altri casi.
+const RX_REGOLARIZZABILE = /(?<![\p{L}\p{N}_])(?:sanabil[ei]|regolarizzabil[ei])(?![\p{L}\p{N}_])/iu;
+const RX_NON_REGOLARIZZABILE =
+  /(?<![\p{L}\p{N}_])non\s+(?:[\p{L}\p{N}_]+\s+){0,3}(?:sanabil[ei]|regolarizzabil[ei])(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?:insanabil[ei]|in\s+via\s+teorica)(?![\p{L}\p{N}_])/iu;
+
+export function ripristinoRegolarizzabile(sc: Record<string, unknown> | null | undefined): boolean {
+  if (!sc || typeof sc !== "object") return false;
+  const euro = Number(sc.costo_regolarizzazione_euro);
+  const costi = sc.costi_regolarizzazione;
+  const conCosti = (Number.isFinite(euro) && euro > 0) || (Array.isArray(costi) ? costi.length > 0 : String(costi ?? "").trim() !== "");
+  const note = ["abusi_nota", "conformita_urbanistica_nota", "conformita_catastale_nota"].map((k) => (typeof sc[k] === "string" ? sc[k] : "")).join(" ");
+  const tutti = testi(sc).join(" ");
+  return conCosti && RX_REGOLARIZZABILE.test(note) && !RX_NON_REGOLARIZZABILE.test(tutti) && !RX.non_sanabile.test(tutti);
 }

@@ -15,7 +15,7 @@ const HA_PHP = spawnSync("php", ["-v"]).status === 0;
 const chiamate: string[] = [];
 let php: ChildProcess, finto: Server, porta = 0, radice = "";
 const interruttore = (acceso: boolean) =>
-  writeFileSync(join(radice, "funzioni-scheda.js"), readFileSync("sito/funzioni-scheda.js", "utf8").replace(/soloResidenziale:\s*false/, `soloResidenziale: ${acceso}`));
+  writeFileSync(join(radice, "funzioni-scheda.js"), readFileSync("sito/funzioni-scheda.js", "utf8").replace(/soloResidenziale:\s*(true|false)/, `soloResidenziale: ${acceso}`));
 
 describe.skipIf(!HA_PHP)("analizza.php: con l'interruttore acceso, niente richiesta per un immobile non residenziale", () => {
   beforeAll(async () => {

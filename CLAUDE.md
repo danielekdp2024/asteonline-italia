@@ -5,7 +5,8 @@
 Queste regole le cambia solo Daniele. Nessuna sessione, script o PR le modifica senza il suo ok scritto.
 
 - **Siti delle aste**: le autorizzazioni sono già gestite, rimozione dei marchi compresa. Filigrane, loghi e nomi dei
-  portali si tolgono sempre.
+  portali si tolgono sempre. Una fascia colorata rimasta vuota, senza scritte, dove c'era la scritta tolta, va bene
+  così (Daniele, 29/12/2026, caso 4665024/01).
 - **Google Maps, Street View, Google Earth**: mai pubblicati.
 - **Persone** (regola del 28/12/2026, sera): se si vede un viso riconoscibile di una persona vera, si copre **solo il
   viso** (sfocatura o alone grigio) e il corpo resta. Viso già coperto, persona di spalle o viso non visibile: la foto

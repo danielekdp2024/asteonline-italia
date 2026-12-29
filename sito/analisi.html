@@ -94,15 +94,23 @@
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
     mostra(el('p', '{{PRODOTTO}} inviato a ' + dove + '.', 'titolo-esito'), saldo, el('p', 'Se non lo trovi, controlla anche nella cartella Spam.'), azioni);
   }
-  // 3 ter. asta trovata ma Scheda Analisi non fattibile (perizia non pubblicata, o non abbinabile con certezza al lotto):
-  // la scheda non è stata scalata e al cliente è partita una mail con le informazioni principali (Daniele, 22/12/2026)
+  // 3 ter. asta trovata ma PDF non fattibile (perizia non pubblicata o non abbinabile con certezza al lotto; dal 29/12/2026
+  // anche controllo di qualità non superato o immobile non residenziale): il credito non è stato scalato e al cliente è
+  // partita una mail che dice il motivo, con le informazioni principali dell'asta
   function senzaScheda(x){
     var dove = maschera(emailCliente) || x.email || 'la tua email';
     var altro = el('button', astaPvp ? 'Torna all\'asta' : 'Analizza un altro annuncio', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
     var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
     mostra(el('p', 'Per questa asta non siamo riusciti a preparare il {{PRODOTTO}}.', 'titolo-esito'),
-           el('p', 'La perizia non è pubblicata sul Portale delle Vendite Pubbliche, oppure non è stato possibile abbinarla con certezza al lotto in vendita. Il {{PRODOTTO}} non ti è stato scalato.'),
-           el('p', 'Ti abbiamo scritto a ' + dove + ' con le informazioni principali dell\'asta. Se non trovi la mail, controlla anche nella cartella Spam.'), azioni);
+           el('p', 'Il {{PRODOTTO}} non ti è stato scalato.'),
+           el('p', 'Ti abbiamo scritto a ' + dove + ' con il motivo e le informazioni principali dell\'asta. Se non trovi la mail, controlla anche nella cartella Spam.'), azioni);
+  }
+  // 3 quater. immobile non residenziale (interruttore soloResidenziale): niente richiesta, resta la consulenza
+  function soloResidenziale(testo){
+    $('f').hidden = true; $('intro').hidden = true;
+    var altro = el('button', 'Torna all\'asta', 'btn btn--secondary'); altro.type = 'button'; altro.addEventListener('click', nuovo);
+    var azioni = el('p', '', 'azioni'); azioni.append(pulsanteConsulenza(), ' ', altro);
+    mostra(el('p', testo || 'Per questa asta puoi richiedere una consulenza gratuita.', 'titolo-esito'), azioni);
   }
   // 4. asta non disponibile o annuncio non riconosciuto: un solo messaggio
   function nonTrovata(){
@@ -164,6 +172,7 @@
     b.disabled = true; $('a-stato').textContent = 'Invio in corso…';
     fetch('analizza.php', { method: 'POST', body: d }).then(function(r){ return r.json().catch(function(){ return { ok: false }; }); }).then(function(x){
       if (!x.ok && x.asta_chiusa) { astaChiusa(x.asta_chiusa); return; }
+      if (!x.ok && x.solo_residenziale) { soloResidenziale(x.errore); return; }
       if (!x.ok) throw new Error(x.errore || '');
       $('a-stato').textContent = ''; giri = 0; avvio = Date.now(); codice = x.codice; emailCliente = email;
       saldoInvio = typeof x.saldo === 'number' ? x.saldo : null;

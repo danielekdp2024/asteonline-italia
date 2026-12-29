@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { fotoDichiarate } from "../src/sito/dati.js";
 import { preparaFoto, sceltaGalleria, type FotoAsta } from "../src/sito/foto.js";
 
 const colore = (r: number, g: number, b: number) =>
@@ -28,8 +29,22 @@ describe("esportazione: solo foto approvate", () => {
   it("per un'asta nuova si preparano solo le copie corrette delle approvate, nell'ordine del PVP", () => {
     const s = sceltaGalleria(foto, escluse, 8);
     expect(s.daPreparare).toEqual(["corretta-1", "corretta-3"]);
-    expect(s.tutte).not.toContain("orig-google-esclusa");
-    expect(s.tutte).not.toContain("orig-esclusa");
+  });
+
+  it("asta già online: galleria identica, numero di foto compreso, anche con escluse e foto «esclusa» (Daniele, 29/12)", () => {
+    const s = sceltaGalleria(foto, escluse, 8);
+    expect(s.tutte).toEqual(foto.map((f) => f.drive_file_id));
+    // come main: per un'asta online contano gli originali PVP, senza esclusioni né stati
+    const main = foto.map((f) => f.drive_file_id).slice(0, 8);
+    for (const contate of [null, 7, 3]) {
+      const n = (k: number) => fotoDichiarate(k, { online: true, manifestNoto: true, contate });
+      expect(n(s.tutte.length)).toBe(n(main.length));
+    }
+    // sole immagini Google o tutte «esclusa»: la galleria online non scende a 0
+    expect(sceltaGalleria([{ drive_file_id: "orig-google-esclusa", stato: "esclusa" }], escluse, 8).tutte).toEqual(["orig-google-esclusa"]);
+    // e oltre l'ottava foto si taglia come prima
+    const dieci = Array.from({ length: 10 }, (_, i) => ({ drive_file_id: `f${i}`, stato: "esclusa" as const }));
+    expect(sceltaGalleria(dieci, new Set(), 8).tutte).toEqual(dieci.slice(0, 8).map((f) => f.drive_file_id));
   });
 
   it("senza stato (migrazione non applicata) non si prepara nessuna foto", () => {
@@ -62,6 +77,9 @@ describe("esportazione: solo foto approvate", () => {
     const src = readFileSync("src/sito/esporta.ts", "utf8");
     expect(src).toContain("sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA)");
     expect(src).toContain("online ? scelta.tutte : scelta.daPreparare");
+    // «online» si decide prima della scelta dei file, e per le aste online nessuna foto si prepara
+    expect(src.indexOf("const online = fotoOnline.has(id)")).toBeLessThan(src.indexOf("online ? scelta.tutte"));
+    expect(src).toContain("if (archivio && foto.length && !online)");
     expect(src).toContain("drive_file_id_corretta");
     expect(src).not.toMatch(/preparaFoto\([^)]*r\.foto/);
   });

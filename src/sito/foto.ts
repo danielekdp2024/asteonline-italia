@@ -68,15 +68,16 @@ export interface FotoAsta {
 
 /**
  * Le foto dell'asta per la galleria, nell'ordine del PVP, al massimo `quante` (8 sul sito):
- *  - `tutte`: gli originali non esclusi, per contare le foto di un'asta già online (le sue foto sul server non si
- *    rigenerano);
+ *  - `tutte`: per un'asta già online, gli stessi originali di prima, nello stesso numero, comprese escluse e foto
+ *    «esclusa» (le foto presenti nel sito non si toccano, Daniele 29/12/2026: si correggono alla fine, con un ok a parte);
  *  - `daPreparare`: i file da preparare per un'asta nuova. Sono SOLO le copie corrette delle foto «approvate»
  *    (fotoPubblicabili): una foto da controllare, da guardare o esclusa non va mai online, e l'originale nemmeno.
  */
 export function sceltaGalleria(foto: FotoAsta[] | null, escluse: Set<string>, quante: number): { tutte: string[]; daPreparare: string[] } {
   const buone = (foto ?? []).filter((f) => !escluse.has(f.drive_file_id) && f.stato !== "esclusa");
   return {
-    tutte: buone.map((f) => f.drive_file_id).slice(0, quante),
+    // asta già online: le stesse foto di prima, senza esclusioni né stati (Daniele, 29/12: non si toccano)
+    tutte: fotoGalleria((foto ?? []).map((f) => f.drive_file_id), escluse, true, quante),
     daPreparare: buone
       .filter((f) => f.stato === "approvata")
       .flatMap((f) => (f.ritagli_corretti?.length ? f.ritagli_corretti : fotoPubblicabili([f]).map((x) => x.drive_file_id_corretta as string)))
@@ -97,4 +98,14 @@ export function leggiFotoEscluse(testo: string): Set<string> {
 /** Le foto di un'asta senza quelle escluse, nello stesso ordine: le altre foto della galleria restano. */
 export function senzaEscluse(fileIds: string[], escluse: Set<string>): string[] {
   return fileIds.filter((f) => !escluse.has(f));
+}
+
+/**
+ * Le foto della galleria di un'asta, al massimo `quante`. Per un'asta già online sono le stesse di prima, nello stesso
+ * numero: le foto presenti nel sito non si tolgono, non si sostituiscono e non cambia il loro numero nella scheda
+ * (Daniele, 29/12/2026), anche se tra loro c'è una foto dell'elenco delle escluse; si correggono alla fine, con un ok
+ * a parte. Per un'asta nuova le escluse restano fuori.
+ */
+export function fotoGalleria(fileIds: string[], escluse: Set<string>, online: boolean, quante: number): string[] {
+  return (online ? fileIds : senzaEscluse(fileIds, escluse)).slice(0, quante);
 }

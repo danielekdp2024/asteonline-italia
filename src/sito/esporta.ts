@@ -211,8 +211,9 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
-    // foto escluse una per una (immagini Google e viste dall'alto, 28/12): le altre foto dell'asta restano.
-    // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili).
+    // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili), senza le escluse
+    // (immagini Google e viste dall'alto, 28/12). Le gallerie già online restano identiche, numero di foto compreso
+    // (Daniele, 29/12: le foto presenti nel sito non si toccano): per loro conta `tutte`, senza esclusioni né stati.
     const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)

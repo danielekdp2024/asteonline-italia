@@ -19,7 +19,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod/v4";
 import { MODELLO_PERIZIE } from "./estrazione.js";
 
-export const VERSIONE_LETTURA_DOSSIER = 2;
+export const VERSIONE_LETTURA_DOSSIER = 3;
 
 /** Le modalità di vendita che il Dossier sa spiegare. «non indicata»: mai indovinare. */
 export const MODALITA = ["in presenza", "telematica sincrona", "telematica asincrona", "sincrona mista", "non indicata"] as const;
@@ -119,6 +119,11 @@ export const REGOLARIZZABILE = ["si", "no", "in parte", "non indicato"] as const
 export const STATI_OCCUPAZIONE = ["libero", "abitato dal debitore", "abitato senza titolo", "locazione opponibile", "locazione non opponibile",
   "altro titolo", "non indicato"] as const;
 
+export const CONDOMINIO = ["esiste", "non esiste", "non indicato"] as const;
+export const TIPI_VINCOLO = ["ipoteca", "pignoramento", "servitù a carico", "servitù a favore", "convenzione", "sequestro", "domanda giudiziale",
+  "diritto di terzi", "altro"] as const;
+export const EFFETTI_VINCOLO = ["viene cancellato", "resta", "non indicato"] as const;
+
 /** I FATTI: ogni importo, data, dato catastale, abuso, occupazione e vincolo con il documento, la pagina e la frase esatta
  *  da cui viene. Il servizio cerca la frase nel testo della pagina: ciò che non si trova non entra nel dossier. */
 export const LetturaFatti = z.object({
@@ -131,6 +136,7 @@ export const LetturaFatti = z.object({
     frase: z.string(),
     gia_sottratto_dalla_stima: z.boolean(),
     solo_se: z.string(),
+    da_verificare: z.string(),
   })),
   irregolarita: z.enum(IRREGOLARITA),
   irregolarita_cosa: z.string(),
@@ -171,20 +177,38 @@ export const LetturaFatti = z.object({
     pagina: z.number().int(),
     frase: z.string(),
   })),
+  condominio: z.enum(CONDOMINIO),
+  condominio_pagina: z.number().int(),
+  condominio_frase: z.string(),
   superficie_mq: z.number(),
   superficie_pagina: z.number().int(),
   superficie_frase: z.string(),
+  superfici: z.array(z.object({ cosa: z.string(), mq: z.number(), pagina: z.number().int(), frase: z.string() })),
+  stato_manutenzione: z.string(),
+  stato_pagina: z.number().int(),
+  stato_frase: z.string(),
+  titolo_edilizio: z.string(),
+  titolo_edilizio_pagina: z.number().int(),
+  titolo_edilizio_frase: z.string(),
   valore_stima_euro: z.number(),
   valore_stima_netto: z.boolean(),
   valore_stima_pagina: z.number().int(),
   valore_stima_frase: z.string(),
+  stime: z.array(z.object({ cosa: z.string(), valore_euro: z.number(), pagina: z.number().int(), frase: z.string() })),
   vincoli: z.array(z.object({
     descrizione: z.string(),
-    resta_dopo_la_vendita: z.boolean(),
+    tipo: z.enum(TIPI_VINCOLO),
     documento: z.enum(DOCUMENTI),
     pagina: z.number().int(),
     frase: z.string(),
+    effetto: z.enum(EFFETTI_VINCOLO),
+    effetto_documento: z.enum(DOCUMENTI),
+    effetto_pagina: z.number().int(),
+    effetto_frase: z.string(),
   })),
+  compenso_scaglioni: z.array(z.object({ fino_a_euro: z.number(), importo_euro: z.number() })),
+  compenso_pagina: z.number().int(),
+  compenso_frase: z.string(),
 });
 export type LetturaFatti = z.infer<typeof LetturaFatti>;
 
@@ -255,8 +279,10 @@ ${REGOLE_COMUNI}
 - Non riportare le clausole standard di ogni avviso (vendita nello stato di fatto e di diritto, a corpo e non a misura, assenza di garanzia per vizi, termini di legge per la sanatoria, spese di trasferimento, cancellazione delle formalità) né le regole per partecipare (modalità, cauzione, saldo): quelle stanno in un'altra pagina.
 - Non promettere mai quando l'immobile sarà libero.
 - Dopo i documenti trovi i FATTI VERIFICATI: importi, date, dati catastali, irregolarità, occupazione e vincoli già controllati sul testo. Gli importi e le date che scrivi devono essere SOLO quelli, identici. Non sommare, non arrotondare, non aggiungere cifre tue.
-- Usa le parole «abuso», «abusivo», «abusi» solo se nei FATTI VERIFICATI «irregolarita» è «abusi» (per cortile, tetto e altre parti comuni: solo se «parti_comuni_abusi» è true). Se è «difformita» scrivi «difformità». Impianti non a norma, certificazioni e attestato energetico mancanti NON sono abusi né difformità edilizie: sono lavori o documenti da fare.
+- Usa le parole «abuso», «abusivo», «abusi» solo se nei FATTI VERIFICATI «parola_abuso» è true: vuol dire che il documento usa proprio quella parola. Se è false, usa le parole del documento che trovi in «parole_del_documento» (per esempio «senza titolo abilitativo») oppure «difformità»: mai «abuso». Impianti non a norma, certificazioni e attestato energetico mancanti NON sono abusi né difformità edilizie: sono lavori o documenti da fare.
 - Non contraddire i FATTI VERIFICATI: se dicono che l'irregolarità è regolarizzabile, non scrivere che non lo è.
+- Vincoli: scrivi che un vincolo «viene cancellato» o «resta» solo se nei FATTI VERIFICATI il suo «effetto» lo dice. Se l'effetto è «non indicato» scrivi che è da verificare. Una «servitù a favore» è un vantaggio dell'immobile, non un peso: non metterla tra i rischi.
+- Un costo con «da_verificare» non è certo: scrivi che va verificato (per esempio «chiedi se passa a te»), non che lo paga chi compra.
 
 Che cosa compilare:
 - punti: da 3 a 5 punti, i più importanti per chi compra, dal più grave al meno grave. Non fare un punto sull'occupazione né sul contratto di locazione: li scrive il servizio. Ogni punto riguarda UNA cosa: una difformità edilizia o catastale, opere abusive nelle parti comuni, amianto o altri materiali da rimuovere, agibilità o titolo edilizio mancanti, stato degli impianti, spese condominiali o assenza del condominio, vincoli e servitù che restano, formalità non cancellabili, lavori urgenti. NON fare un punto sull'occupazione: va nei campi «occupazione_…».
@@ -299,8 +325,9 @@ Che cosa compilare:
   · gia_sottratto_dalla_stima: true se il perito ha già detratto questo importo dal valore di stima.
   · solo_se: vuoto se il costo è dovuto in ogni caso. Se il documento lo lega a una condizione («qualora l'aggiudicatario
     esegua lavori», «in caso di…»), scrivi la condizione in poche parole, per esempio «in caso di lavori». Non inventarla.
+  · da_verificare: vuoto se il documento dice che il costo è a carico di chi compra. Se il documento NON dice chi lo paga dopo la vendita (un debito o un finanziamento del debitore verso il condominio, rate residue di lavori già deliberati), scrivi in poche parole che cosa va verificato: «se passa a chi compra». Non decidere tu.
   · NON inserire: prezzo base, offerta minima, cauzione, valore di stima, imposte, compenso del delegato, riduzioni in percentuale, canoni di locazione.
-- irregolarita: lo stato edilizio e catastale dell'UNITÀ in vendita (non delle parti comuni) secondo i documenti. «abusi»: il documento parla di abuso, opere abusive, opere senza titolo o in assenza di titolo, sanatoria o condono. «difformita»: parla solo di difformità (edilizie, urbanistiche o catastali) rispetto ai titoli o alla planimetria. «conforme»: dichiara la conformità. «non indicato»: non ne parla. Impianti non a norma e certificazioni mancanti non contano.
+- irregolarita: lo stato edilizio e catastale dell'UNITÀ in vendita (non delle parti comuni) secondo i documenti. «abusi»: il documento usa la parola abuso (abusivo, abusi) oppure dice che un'opera è stata fatta senza titolo, senza alcun titolo abilitativo o in assenza di titolo. «difformita»: parla di difformità (edilizie, urbanistiche o catastali) rispetto ai titoli o alla planimetria, anche se regolarizzabili con una pratica in sanatoria. «conforme»: dichiara la conformità. «non indicato»: non ne parla. Impianti non a norma e certificazioni mancanti non contano.
 - irregolarita_cosa: che cosa, in poche parole (al massimo 12). Vuoto se conforme o non indicato.
 - regolarizzabile: «si» se il documento dice che è sanabile o regolarizzabile (anche con una pratica in sanatoria o con il ripristino), «no» se dice che non lo è, «in parte», «non indicato».
 - irregolarita_documento, irregolarita_pagina, irregolarita_frase: la prova. La frase deve contenere le parole su cui ti basi («regolarizzabili mediante permesso di costruire in sanatoria»).
@@ -308,14 +335,25 @@ Che cosa compilare:
 - occupazione_perizia e occupazione_avviso: che cosa dice CIASCUN documento, separatamente, su chi occupa l'immobile: «libero», «abitato dal debitore» (o dall'esecutato, con o senza famiglia), «abitato senza titolo», «locazione opponibile» (il documento dice che il contratto è opponibile alla procedura, o è registrato prima del pignoramento), «locazione non opponibile», «altro titolo» (comodato, assegnazione della casa coniugale, altro), «non indicato». Con pagina e frase per ciascuno.
 - locazione_*: solo se c'è un contratto di locazione. canone_euro: l'importo del canone come è scritto nel documento (0 se assente) e canone_periodo: «anno» se quell'importo è annuo, «mese» se è mensile (il periodo a cui si riferisce l'importo, non la cadenza dei pagamenti: «6.000 euro annui da pagare in rate mensili» è 6000 e «anno»); durata («4+4»), scadenza (data), disdetta_entro (la data entro cui va data la disdetta, se indicata), rinnovo (che cosa succede senza disdetta, in poche parole, se il documento lo dice), con documento, pagina e una frase che contiene canone o scadenza.
 - spese_arretrate_euro: le spese condominiali arretrate o insolute indicate; -1 se il documento non le indica; 0 solo se dice che non ce ne sono. Con documento, pagina e frase.
+- condominio: «non esiste» se la perizia dice che non c'è o non risulta un condominio (o un amministratore); «esiste» se ne parla come esistente; altrimenti «non indicato». Con pagina e frase della perizia.
 - catasto: i dati catastali delle unità in vendita in questo lotto: foglio, particella (o mappale), subalterno, categoria («A/3»), rendita in euro (0 se assente), con documento, pagina e una frase che contiene foglio, particella e subalterno. Copia i numeri esattamente.
-- superficie_mq: la superficie commerciale complessiva indicata in perizia (0 se assente), con pagina e frase della perizia.
+- superficie_mq: la superficie commerciale complessiva del lotto indicata in perizia (anche «superficie equivalente», «convenzionale» o «lorda» se è quella usata per la stima; 0 se assente), con pagina e frase della perizia. Cercala anche nelle tabelle delle superfici e in quella della stima.
+- superfici: se la perizia indica superfici separate per le parti del lotto (abitazione, box, cantina, area esterna), una voce per parte: cosa (una o due parole: «casa», «box», «cantina»), mq, pagina e frase. Altrimenti elenco vuoto.
+- stato_manutenzione: lo stato di manutenzione o di conservazione dell'immobile con le PAROLE della perizia, al massimo 4 parole («medio-basso», «buono», «da ristrutturare», «scarso»). Vuoto se la perizia non lo dice. Con pagina e frase.
+- titolo_edilizio: il titolo edilizio con cui è stato costruito l'immobile, come lo indica la perizia, al massimo 8 parole («Licenza edilizia del 1968», «Concessione edilizia n. 12 del 1984», «costruito prima del 1967»). Vuoto se la perizia non lo indica. Con pagina e frase (la frase deve contenere l'anno o il numero).
 - valore_stima_euro: il valore finale di stima del lotto indicato dal perito (0 se assente); valore_stima_netto: true se è già al netto di riduzioni e detrazioni; con pagina e frase della perizia.
-- vincoli: vincoli, servitù, diritti di terzi, convenzioni, sequestri, domande giudiziali, formalità: uno per voce. descrizione: al massimo 10 parole. resta_dopo_la_vendita: true solo se il documento dice che NON viene cancellato o resta a carico di chi compra; false per ipoteche e pignoramenti che vengono cancellati. Con documento, pagina e frase.`;
+- stime: SOLO se il perito stima separatamente più beni dello stesso lotto (per esempio appartamento e box) senza scriverne la somma: una voce per bene, con cosa (una o due parole), valore_euro, pagina e frase. In quel caso valore_stima_euro è la somma. Altrimenti elenco vuoto.
+- vincoli: vincoli, servitù, diritti di terzi, convenzioni, sequestri, domande giudiziali, formalità: uno per voce.
+  · descrizione: al massimo 10 parole. tipo: «ipoteca», «pignoramento», «servitù a carico» (pesa sull'immobile in vendita), «servitù a favore» (è un vantaggio dell'immobile in vendita: il documento dice «a favore del fabbricato», «a favore dell'immobile»), «convenzione» (urbanistica, di lottizzazione, edilizia), «sequestro», «domanda giudiziale», «diritto di terzi», «altro».
+  · documento, pagina, frase: dove il documento nomina il vincolo.
+  · effetto: che cosa succede con la vendita SECONDO IL DOCUMENTO. «viene cancellato» solo se perizia o avviso dicono che quel vincolo (o quel genere di formalità: ipoteche, pignoramenti) viene cancellato o che l'immobile è venduto libero da esso. «resta» solo se il documento dice che non viene cancellato, che resta a carico di chi compra o che è opponibile a chi compra. Se il documento non lo dice: «non indicato». Non applicare regole generali: conta solo ciò che è scritto.
+  · effetto_documento, effetto_pagina, effetto_frase: la frase ESATTA che dice l'effetto (spesso è nell'avviso: «l'immobile viene venduto libero da iscrizioni ipotecarie e da trascrizioni di pignoramenti»). Vuoti se l'effetto è «non indicato».
+- compenso_scaglioni: SOLO se l'avviso indica in euro il compenso del delegato (o del liquidatore) a carico di chi compra. Se indica un solo importo: una voce con fino_a_euro 0. Se indica importi diversi secondo il prezzo di aggiudicazione («€ 697,84 per aggiudicazioni sino ad € 100.000,00; € 1.046,76 sino ad € 500.000,00; € 1.395,68 oltre»): una voce per scaglione, con fino_a_euro il prezzo massimo dello scaglione (0 per l'ultimo, senza limite) e importo_euro l'importo. Non calcolare percentuali. Elenco vuoto se l'avviso non indica importi. compenso_pagina e compenso_frase: pagina e copia ESATTA del pezzo dell'avviso con gli importi (anche più lunga di 30 parole, se serve a contenerli tutti).`;
 
 export const SISTEMA_VERIFICA = `Ricontrolli dei dati su documenti di un'asta immobiliare italiana. Ricevi un elenco di voci, ognuna con un «id», una descrizione e il valore da ricontrollare. Per ogni voce cerca nei documenti il punto esatto che la conferma.
 - Rispondi con un esito per OGNI voce, con lo stesso «id».
 - trovato: true solo se il documento dice proprio quello, con lo stesso numero o la stessa data. Se il documento dice un valore diverso o non ne parla: false.
+- Se il valore di una voce è «da cercare», il dato non è stato trovato alla prima lettura: cercalo in tutti i documenti, anche nelle tabelle. trovato: true se il documento lo riporta, e in valore_letto scrivi il dato come è scritto (il numero, oppure al massimo 8 parole del documento). Se il documento non lo riporta: false.
 - documento e pagina: dove si trova (se ti viene data la pagina, guarda quella). Con il testo, la pagina è il numero del segno «[[pagina N]]». Con le immagini, usa il numero di pagina che ti viene indicato per ogni voce.
 - frase: copia ESATTA, parola per parola, del pezzo del documento (da 6 a 30 parole) che contiene il dato, senza nomi di persona. Vuota se non trovato.
 - valore_letto: il numero o la data come li leggi nel documento (per esempio «10.000,00» o «15/04/2027»). Se leggi un valore diverso da quello chiesto, scrivi quello che leggi. Vuoto se non c'è.

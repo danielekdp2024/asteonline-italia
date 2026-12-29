@@ -133,8 +133,15 @@ describe("letture AI dedicate al Dossier", () => {
     expect(SISTEMA_PARTECIPAZIONE).toContain("compenso_euro: SOLO se l'avviso indica in euro l'importo");
     expect(SISTEMA_PARTECIPAZIONE).toContain("«liquidatore»");
     const fatto = { voce: "Pratica in sanatoria", importo_euro: 2500, tipo: "regolarizzazione edilizia", documento: "perizia", pagina: 10,
-      frase: "regolarizzabili mediante permesso di costruire in sanatoria", gia_sottratto_dalla_stima: true, solo_se: "" };
+      frase: "regolarizzabili mediante permesso di costruire in sanatoria", gia_sottratto_dalla_stima: true, solo_se: "", da_verificare: "" };
     expect(LetturaFatti.shape.costi.element.parse(fatto).importo_euro).toBe(2500);
+    // 29/12: l'effetto di un vincolo ha la sua frase; servitù a favore e a carico sono tipi diversi
+    const vincolo = { descrizione: "Servitù a favore del fabbricato", tipo: "servitù a favore", documento: "perizia", pagina: 12, frase: "servitù a favore del fabbricato",
+      effetto: "non indicato", effetto_documento: "perizia", effetto_pagina: 0, effetto_frase: "" };
+    expect(LetturaFatti.shape.vincoli.element.parse(vincolo).tipo).toBe("servitù a favore");
+    expect(() => LetturaFatti.shape.vincoli.element.parse({ ...vincolo, effetto: "forse" })).toThrow();
+    expect(Object.keys(LetturaFatti.shape)).toEqual(expect.arrayContaining(["condominio", "superfici", "stato_manutenzione", "titolo_edilizio", "stime", "compenso_scaglioni"]));
+    expect(SISTEMA_VERIFICA).toContain("da cercare");
   });
 
   it("il ricontrollo: sul testo con le voci, sull'immagine con le pagine del PDF; senza voci non chiama l'AI", async () => {

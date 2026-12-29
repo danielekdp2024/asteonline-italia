@@ -66,6 +66,19 @@ export interface FotoAsta {
   ritagli_corretti?: string[] | null;
 }
 
+/**
+ * Foto di altri portali (interruttore D, Daniele 28/12/2026: prima il PVP, poi i siti di «Pubblicato anche in»,
+ * fermandosi al primo che ha le foto). Ordine dei portali, in SQL, per la colonna `fonte` di `immagini` con alias `t`.
+ */
+export const ordinePortali = (t: string) =>
+  `case ${t}.fonte when 'astegiudiziarie' then 0 when 'astalegale' then 1 when 'fallco' then 2 when 'asteannunci' then 3 else 9 end, ${t}.fonte`;
+
+/** La fonte delle foto di un'asta (alias `a`) per la galleria: il PVP se ha foto, altrimenti il primo portale. */
+export const FONTE_GALLERIA_SQL = `coalesce(
+    (select 'pvp' where exists (select 1 from immagini p where p.id_annuncio = a.id_annuncio and p.fonte = 'pvp' and p.drive_file_id is not null)),
+    (select q.fonte from immagini q where q.id_annuncio = a.id_annuncio and q.fonte <> 'pvp' and q.drive_file_id is not null
+      order by ${ordinePortali("q")} limit 1))`;
+
 /** Foto PVP di un'asta che la correzione controlla (le prime 12, nell'ordine del PVP: CODA_SQL in foto/correzione.ts). */
 export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
 

@@ -11,12 +11,12 @@ import { SUPABASE_FINTO } from "./supabase-finto.js";
 
 describe("due interruttori: A foto nuove, B ripasso delle gallerie online (Daniele, 29/12)", () => {
   it("si leggono separati; assenti o diversi da «accesa» = spenti", () => {
-    expect(leggiInterruttori([])).toEqual({ nuove: false, ripasso: false });
-    expect(leggiInterruttori([{ chiave: "correzione_foto_nuove", valore: "accesa" }])).toEqual({ nuove: true, ripasso: false });
-    expect(leggiInterruttori([{ chiave: "correzione_foto_nuove", valore: "accesa" }, { chiave: "ripasso_gallerie", valore: "Accesa" }])).toEqual({ nuove: true, ripasso: false });
-    expect(leggiInterruttori([{ chiave: "ripasso_gallerie", valore: "accesa" }])).toEqual({ nuove: false, ripasso: true });
+    expect(leggiInterruttori([])).toEqual({ nuove: false, ripasso: false, portali: false });
+    expect(leggiInterruttori([{ chiave: "correzione_foto_nuove", valore: "accesa" }])).toEqual({ nuove: true, ripasso: false, portali: false });
+    expect(leggiInterruttori([{ chiave: "correzione_foto_nuove", valore: "accesa" }, { chiave: "ripasso_gallerie", valore: "Accesa" }])).toEqual({ nuove: true, ripasso: false, portali: false });
+    expect(leggiInterruttori([{ chiave: "ripasso_gallerie", valore: "accesa" }])).toEqual({ nuove: false, ripasso: true, portali: false });
     // la vecchia chiave unica non accende nulla
-    expect(leggiInterruttori([{ chiave: "correzione_foto", valore: "accesa" }])).toEqual({ nuove: false, ripasso: false });
+    expect(leggiInterruttori([{ chiave: "correzione_foto", valore: "accesa" }])).toEqual({ nuove: false, ripasso: false, portali: false });
   });
   it("con acceso solo A entrano in coda solo le aste senza foto online", () => {
     const soloA = { nuove: true, ripasso: false };
@@ -127,13 +127,13 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
   it("le foto nascono «da_controllare» e l'interruttore nasce spento", async () => {
     const [s] = await q<{ n: number }>("select count(*)::int n from immagini where stato = 'da_controllare'");
     expect(s.n).toBe(17);
-    expect(leggiInterruttori(await q(INTERRUTTORI_SQL))).toEqual({ nuove: false, ripasso: false });
-    expect((await q(INTERRUTTORI_SQL)).length).toBe(2);
+    expect(leggiInterruttori(await q(INTERRUTTORI_SQL))).toEqual({ nuove: false, ripasso: false, portali: false });
+    expect((await q(INTERRUTTORI_SQL)).length).toBe(3); // A e B (0035) e D (0037), tutti spenti
     await expect(q("update immagini set stato = 'pubblicata' where id_annuncio = 1")).rejects.toThrow();
   });
 
   it("coda: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi; al massimo 12 foto per asta", async () => {
-    const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, [], [], true, false]);
+    const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, [], [], true, false, false]);
     const aste = [...new Set(r.map((x) => Number(x.id_annuncio)))];
     expect(aste).toEqual([4, 3, 2, 1]);
     expect(r.filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -142,15 +142,15 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
   it("solo A: le aste con foto online restano fuori dalla coda, anche se sono negli elenchi del ripasso", async () => {
     const aste = async (p: unknown[]) => [...new Set((await q<{ id_annuncio: string }>(CODA_SQL, p)).map((x) => Number(x.id_annuncio)))];
     // 1 e 4 hanno foto online: con solo A restano fuori, gli appartamenti senza foto online passano per primi
-    expect(await aste([100, [1], [1, 4], true, false])).toEqual([3, 2]);
+    expect(await aste([100, [1], [1, 4], true, false, false])).toEqual([3, 2]);
     // tutto spento: coda vuota
-    expect(await aste([100, [1], [1, 4], false, false])).toEqual([]);
+    expect(await aste([100, [1], [1, 4], false, false, false])).toEqual([]);
     // solo B: soltanto le aste con foto online, prima quelle degli elenchi
-    expect(await aste([100, [1], [1, 4], false, true])).toEqual([1, 4]);
+    expect(await aste([100, [1], [1, 4], false, true, false])).toEqual([1, 4]);
   });
 
   it("con B acceso le aste con immagini Google già online passano per prime (punto C3)", async () => {
-    const r = await q<{ id_annuncio: string }>(CODA_SQL, [100, [1], [1], true, true]);
+    const r = await q<{ id_annuncio: string }>(CODA_SQL, [100, [1], [1], true, true, false]);
     expect([...new Set(r.map((x) => Number(x.id_annuncio)))]).toEqual([1, 4, 3, 2]);
     expect(astePrima()).toHaveLength(145);
     expect(astePrima()).toContain(4673275);
@@ -170,6 +170,7 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
   });
 
   it("ritorno indietro: via colonne, tabella e interruttore; le foto restano", async () => {
+    await db.exec(readFileSync("supabase/indietro/0037_foto_altri_portali_indietro.sql", "utf8"));
     await db.exec(readFileSync("supabase/indietro/0035_stato_foto_indietro.sql", "utf8"));
     const col = await q<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta', 'ritagli_corretti', 'controllo', 'controllata_il')");

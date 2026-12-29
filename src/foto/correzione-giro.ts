@@ -58,7 +58,7 @@ async function main() {
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
   try {
     const letti = leggiInterruttori(await conn.q<{ chiave: string; valore: unknown }>(INTERRUTTORI_SQL));
-    const interruttori = prova ? { nuove: true, ripasso: false } : letti;
+    const interruttori = prova ? { nuove: true, ripasso: false, portali: letti.portali } : letti;
     if (!interruttori.nuove && !interruttori.ripasso) {
       console.log(`${new Date().toISOString()} correzione foto SPENTA (A foto nuove e B ripasso spenti): nulla da fare`);
       return;
@@ -75,7 +75,11 @@ async function main() {
     if (col.n < 4) throw new Error("migrazione 0035 non applicata: mancano le colonne dello stato delle foto");
 
     const drive = new Drive();
-    const escluse = leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8"));
+    // escluse una per una: immagini Google e viste dall'alto (28/12), segnaposto e immagini generiche dei portali (29/12)
+    const escluse = new Set([
+      ...leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8")),
+      ...leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-segnaposto.txt", import.meta.url), "utf8")),
+    ]);
     if (!prova) {
       // foto escluse una per una (immagini Google e viste dall'alto): «esclusa» senza passare dal controllo
       const r = await conn.q<{ id: string }>(
@@ -95,7 +99,7 @@ async function main() {
       if (resto < 0.05) { console.log(`💰 tetto di spesa raggiunto (oggi ${(spesa.giorni[giorno] ?? 0).toFixed(2)} $, in tutto ${spesa.totale.toFixed(2)} $): mi fermo`); break; }
       if (!prova && oltre(fino)) { console.log(`🕐 passate le ${fino}: il resto al prossimo giro`); break; }
       const conOnline = new Set(online);
-      const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima(), online, interruttori.nuove, interruttori.ripasso]))
+      const righe = (await conn.q<Riga>(CODA_SQL, [lotto, astePrima(), online, interruttori.nuove, interruttori.ripasso, !!(interruttori.nuove && interruttori.portali)]))
         .filter((r) => !escluse.has(r.drive_file_id) && inCoda(conOnline.has(Number(r.id_annuncio)), interruttori));
       if (!righe.length) { console.log("✅ nessuna foto da controllare"); break; }
 

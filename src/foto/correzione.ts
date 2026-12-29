@@ -9,7 +9,7 @@ import type { StatoFoto } from "../sito/foto.js";
 /** Quante foto per asta si controllano: le 8 della galleria più 4 di riserva, per chi prende il posto di una esclusa. */
 /** Le prime 12 foto PVP di ogni asta: una sola costante, in sito/foto.ts (serve anche all'esportazione). */
 export { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
-import { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
+import { FONTE_GALLERIA_SQL, FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
 
 /** Un interruttore in pvp_config: acceso solo con il valore esatto «accesa». Assente = spento. */
 export function interruttoreAcceso(valore: unknown): boolean {
@@ -22,12 +22,14 @@ export function interruttoreAcceso(valore: unknown): boolean {
  *  - B «ripasso_gallerie»: corregge e rifà le gallerie GIÀ online. Le foto presenti nel sito non si toccano finché
  *    Daniele non dà un ok a parte: con acceso solo A il ripasso non parte mai.
  */
-export const CHIAVI_INTERRUTTORI = { nuove: "correzione_foto_nuove", ripasso: "ripasso_gallerie" } as const;
-export interface Interruttori { nuove: boolean; ripasso: boolean }
-export const INTERRUTTORI_SQL = `select chiave, valore from pvp_config where chiave in ('${CHIAVI_INTERRUTTORI.nuove}', '${CHIAVI_INTERRUTTORI.ripasso}')`;
+/** D «foto_altri_portali» (migrazione 0037, Daniele 29/12): con A acceso, anche le foto di altri portali delle aste
+ *  senza foto PVP e senza foto online, nella stessa catena (da_controllare → v4 → solo approvate). Spento = solo PVP. */
+export const CHIAVI_INTERRUTTORI = { nuove: "correzione_foto_nuove", ripasso: "ripasso_gallerie", portali: "foto_altri_portali" } as const;
+export interface Interruttori { nuove: boolean; ripasso: boolean; portali?: boolean }
+export const INTERRUTTORI_SQL = `select chiave, valore from pvp_config where chiave in ('${CHIAVI_INTERRUTTORI.nuove}', '${CHIAVI_INTERRUTTORI.ripasso}', '${CHIAVI_INTERRUTTORI.portali}')`;
 export function leggiInterruttori(righe: { chiave: string; valore: unknown }[]): Interruttori {
   const v = (k: string) => interruttoreAcceso(righe.find((r) => r.chiave === k)?.valore);
-  return { nuove: v(CHIAVI_INTERRUTTORI.nuove), ripasso: v(CHIAVI_INTERRUTTORI.ripasso) };
+  return { nuove: v(CHIAVI_INTERRUTTORI.nuove), ripasso: v(CHIAVI_INTERRUTTORI.ripasso), portali: v(CHIAVI_INTERRUTTORI.portali) };
 }
 
 /** Un'asta entra nella coda della correzione: senza foto online solo con A, con foto online solo con B. */
@@ -69,11 +71,15 @@ export const CODA_SQL = `
   select i.id, i.id_annuncio, i.ordine, i.drive_file_id, coalesce(a.sigla_provincia, 'XX') provincia, a.categoria,
          to_char(a.data_ora_vendita, 'YYYY-MM-DD') vendita
     from immagini i join aste a on a.id_annuncio = i.id_annuncio
-   where i.stato = 'da_controllare' and i.fonte = 'pvp' and i.drive_file_id is not null
+   where i.stato = 'da_controllare' and i.drive_file_id is not null
+     -- la fonte della galleria: il PVP se ha foto; altrimenti, solo con D acceso ($6) e per aste senza foto online,
+     -- il primo portale con foto (Daniele, 28/12). Le gallerie online restano identiche.
+     and i.fonte = ${FONTE_GALLERIA_SQL}
+     and (i.fonte = 'pvp' or ($6::boolean and a.id_annuncio <> all($3::bigint[])))
      and ${ASTA_IN_VENDITA} and a.dettaglio_completo
      and a.categoria not in ('beni_mobili', 'crediti_societa')
      and a.data_ora_vendita >= (now() at time zone 'Europe/Rome')
-     and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = 'pvp'
+     and (select count(*) from immagini j where j.id_annuncio = i.id_annuncio and j.fonte = i.fonte
            and j.drive_file_id is not null and j.ordine < i.ordine) < ${FOTO_DA_CONTROLLARE_PER_ASTA}
      and case when a.id_annuncio = any($3::bigint[]) then $5::boolean else $4::boolean end
    order by (a.id_annuncio = any($2::bigint[]) and $5::boolean) desc,

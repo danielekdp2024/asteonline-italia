@@ -80,7 +80,8 @@ describe("esportazione: solo foto approvate", () => {
 
   it("esporta.ts usa davvero la scelta: legge stato e copia corretta e non pubblica gli originali", () => {
     const src = readFileSync("src/sito/esporta.ts", "utf8");
-    expect(src).toContain("sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA)");
+    expect(src).toContain("sceltaGalleria(fotoAsta, FOTO_ESCLUSE, FOTO_PER_ASTA)");
+    expect(src).toContain("const fotoAsta = !r.foto?.length && ALTRI_PORTALI && !fotoOnline.has(id) ? r.foto_altri : r.foto;");
     expect(src).toContain("online ? scelta.tutte : scelta.daPreparare");
     // «online» si decide prima della scelta dei file, e per le aste online nessuna foto si prepara
     expect(src.indexOf("const online = fotoOnline.has(id)")).toBeLessThan(src.indexOf("online ? scelta.tutte"));

@@ -62,6 +62,8 @@ jobs:
         if: steps.interruttore.outputs.nuove == 'accesa' || steps.interruttore.outputs.ripasso == 'accesa'
         env:
           RIPASSO_GALLERIE: ${{ steps.interruttore.outputs.ripasso }}
+          # interruttore D (0037): foto di altri portali per le aste senza foto PVP né online, solo approvate
+          FOTO_ALTRI_PORTALI: ${{ steps.interruttore.outputs.portali }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}

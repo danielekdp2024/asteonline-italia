@@ -116,7 +116,9 @@ async function main() {
       }
       writeFileSync(join(dir, "lista.json"), JSON.stringify(lista));
       const t0 = Date.now();
-      const giro = spawnSync("zsh", [SCRIPT, dir, resto.toFixed(3)], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1", FOTO_CORREZIONE_BATCH: process.env.FOTO_CORREZIONE_BATCH ?? "1" } });
+      const giro = spawnSync("zsh", [SCRIPT, dir, resto.toFixed(3)], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1", FOTO_CORREZIONE_BATCH: process.env.FOTO_CORREZIONE_BATCH ?? "1",
+        // registro dei lotti Batch fuori dalla cartella del lotto: il giro dopo riprende un lotto non finito invece di pagarlo di nuovo
+        FOTO_BATCH_REGISTRO: join(BASE, "lotti_batch.json") } });
       const sp = existsSync(join(dir, "spesa.json")) ? JSON.parse(readFileSync(join(dir, "spesa.json"), "utf8")).dollari : 0;
       if (!prova) {
         const s = leggiSpesa();

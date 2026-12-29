@@ -55,8 +55,13 @@ Sono variabili del `.env` del Mac:
 - `FOTO_CORREZIONE_TETTO_MESE`: predefinito 50 $ per mese di calendario. Sostituisce il vecchio tetto totale
   (`FOTO_CORREZIONE_TETTO_TOTALE` non si usa più);
 - `FOTO_CORREZIONE_BATCH`: predefinito 1. I controlli e i ricontrolli di Haiku passano per la Message Batches API,
-  che costa la metà. Un lotto finisce di solito in pochi minuti; dopo `FOTO_BATCH_ATTESA_MAX_MIN` (predefinito 360)
-  si annulla e le foto restano «da controllare». Con 0 si torna alle chiamate singole.
+  che costa la metà. Un lotto finisce di solito in pochi minuti. Con 0 si torna alle chiamate singole.
+- Lotti che non si perdono (punto 3 del 29/12 sera): l'id di ogni lotto va subito in
+  `~/Library/Application Support/AsteControlloFoto/giro/lotti_batch.json`. Se il lotto supera
+  `FOTO_BATCH_ATTESA_MAX_MIN` (predefinito 360) o lo stato non si legge, non si annulla: il giro si ferma, le foto restano
+  «da controllare» e il giro dopo riprende quel lotto. La spesa si registra una volta sola, quando il lotto è finito, e gli
+  esiti si riusano per impronta del file (byte della foto più regole): la stessa foto non si paga due volte. Gli esiti
+  salvati valgono 90 giorni. Codice in `lotti_batch.mts`, prove in `test/lotti-batch.test.ts`.
 
 Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`, per giorno e per mese. A tetto
 raggiunto il giro si ferma e lo scrive nel resoconto.
@@ -77,7 +82,8 @@ Le gallerie già online non cambiano: valgono le regole del 29/12.
    i loro venv. Ci sono già dalla prova.
 3. `cp scripts/controllo-foto/correzione/it.asteonline.correzione-foto*.plist ~/Library/LaunchAgents/`, poi
    `launchctl load` su tutti e due.
-4. Accendere l'interruttore A (`correzione_foto_nuove`). B resta spento fino all'ok a parte.
+4. Accendere l'interruttore A (`correzione_foto_nuove`) solo dopo che Daniele ha tolto `SITO_SENZA_FOTO`
+   (scelta del 29/12 sera: mai A acceso con `SITO_SENZA_FOTO` a «true»). B resta spento fino all'ok a parte.
 5. **Togliere la variabile `SITO_SENZA_FOTO`** del repository, se è impostata: altrimenti né il giro notturno né
    quello del mattino caricano le foto approvate.
 

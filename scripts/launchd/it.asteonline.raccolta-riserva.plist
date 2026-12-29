@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Avvio di riserva della raccolta notturna: ogni giorno alle 05:00 (vedi scripts/raccolta-riserva.sh). Installazione:
+     cp scripts/raccolta-riserva.sh "$HOME/Library/Application Support/AsteServizio/"
+     cp scripts/launchd/it.asteonline.raccolta-riserva.plist ~/Library/LaunchAgents/
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/it.asteonline.raccolta-riserva.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>it.asteonline.raccolta-riserva</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/Users/utente/Library/Application Support/AsteServizio/raccolta-riserva.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>HOME</key><string>/Users/utente</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/utente/Library/Logs/asteonline-raccolta-riserva.log</string>
+  <key>StandardErrorPath</key><string>/Users/utente/Library/Logs/asteonline-raccolta-riserva.log</string>
+</dict>
+</plist>

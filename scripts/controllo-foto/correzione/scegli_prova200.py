@@ -1,4 +1,4 @@
-"""Prova grande prima di accendere la correzione (Daniele, 28/12/2026, punto 9): 200 foto MAI VISTE, scelte a caso
+"""Prova grande prima di accendere la correzione (Daniele, 28/12/2026, punto 9): 200 foto MAI VISTE (QUANTE=…), scelte a caso
 tra le foto PVP della galleria (prime 8) delle aste in vendita. Escluse le foto già passate da una prova precedente
 (appartamenti/haiku_appartamenti.jsonl) e quelle dell'elenco delle escluse (immagini Google). Database in sola lettura.
 Uso (da ~/asteonline-abbinamento, PYTHONPATH=.): scegli_prova200.py <cartella_uscita> [seme]"""
@@ -10,8 +10,11 @@ out = sys.argv[1]
 seme = float(sys.argv[2]) if len(sys.argv) > 2 else 0.2812
 B = os.path.expanduser("~/Library/Application Support/AsteControlloFoto")
 viste = {json.loads(l)["id"] for l in open(f"{B}/appartamenti/haiku_appartamenti.jsonl")}
-for f in (f"{B}/correzione_v3/lista.json",):
+import glob
+for f in glob.glob(f"{B}/*/lista.json"):          # ogni prova precedente (v3, prova 200 del 28/12, 67 rifatte…)
     viste |= {x["id"] for x in json.load(open(f))}
+QUANTE = int(os.environ.get("QUANTE", 200))
+GRUPPO = os.environ.get("GRUPPO")
 with psycopg.connect(url_database()) as c:
     c.execute("set default_transaction_read_only = on")
     cur = c.cursor()
@@ -33,8 +36,8 @@ for (idimg, asta, ordine, fid, cat, comune, prov, n) in righe:
     if i in viste or fid in esc:
         continue
     lista.append({"id": i, "id_img": idimg, "asta": asta, "n": n, "drive_file_id": fid, "categoria": cat, "comune": comune,
-                  "prov": prov, "gruppo": cat, "path": f"{out}/originali/{asta}_{n:02d}.jpg"})
-    if len(lista) == 200:
+                  "prov": prov, "gruppo": GRUPPO or cat, "path": f"{out}/originali/{asta}_{n:02d}.jpg"})
+    if len(lista) == QUANTE:
         break
 json.dump(lista, open(f"{out}/lista.json", "w"), indent=0)
 import collections

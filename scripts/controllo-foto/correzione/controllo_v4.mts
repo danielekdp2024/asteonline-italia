@@ -12,6 +12,7 @@
 import "dotenv/config";
 import { readFileSync, existsSync, appendFileSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
+import { dirname, join } from "node:path";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import sharp from "sharp";
 import { z } from "zod/v4";
@@ -48,7 +49,9 @@ niente marchi o filigrane di portali, niente visi riconoscibili, niente targhe l
 l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia passare qualcosa è grave.
 
 - tipo: "foto" se è una fotografia scattata sul posto. "pagina_con_piu_foto": pagina di perizia o collage con due o più
-  foto separate (anche con didascalie o testo). "pagina_o_testo": pagina di testo, schermata, disegno. "planimetria".
+  foto separate (anche con didascalie o testo). "pagina_o_testo": pagina di testo, schermata, disegno, e anche UNA sola
+  foto dentro una pagina di perizia o di documento, con intestazione, piè di pagina, numero di pagina, didascalia, timbro
+  o righe di testo attorno (la foto si ritaglia dopo). "planimetria".
   "mappa_o_catastale": mappe, estratti catastali, ortofoto. "immagine_google": Street View, Google Maps, Google Earth
   o simili (indizi: scritta Google, sfocature automatiche di volti o targhe, ripresa dal centro della strada, frecce
   dell'interfaccia, vista satellitare). "vuota_o_illeggibile": nera, bianca, rotta.
@@ -118,4 +121,9 @@ async function una(r: Voce) {
 let i = 0;
 await Promise.all(Array.from({ length: 4 }, async () => { while (i < coda.length) await una(coda[i++]); }));
 console.log(`spesa totale ${spesa.dollari.toFixed(4)} $ in ${spesa.chiamate} chiamate`);
-if (fermo) { console.log("FERMO: " + fermo); process.exit(3); }
+if (fermo) {
+  console.log("FERMO: " + fermo);
+  // il giro (correzione-giro.ts) legge il motivo: credito o conto → avviso a Daniele e foto lasciate «da controllare»
+  writeFileSync(join(dirname(spesaF), "fermo.json"), JSON.stringify({ motivo: fermo, quando: new Date().toISOString() }));
+  process.exit(3);
+}

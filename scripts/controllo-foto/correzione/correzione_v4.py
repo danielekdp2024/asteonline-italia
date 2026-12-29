@@ -516,6 +516,11 @@ def prepara(cart):
         for r in out:
             fo.write(json.dumps(r) + "\n")
     json.dump(ritagli, open(f"{cart}/lista_ritagli.json", "w"), indent=0)
+    # verso: si controlla su TUTTE le foto (Daniele, 29/12: 4670010/08 era girata di lato ed è passata), non solo sui
+    # ritagli delle pagine. Una foto girata diventa un ritaglio unico raddrizzato e rifà il controllo da capo (raddrizza).
+    intere = [{"id": r["id"], "path": f"{cart}/prima/{nome_f(r['id'])}.jpg", "intera": True} for r in out
+              if r["tipo"] == "foto" and not r["uguale_a"]]
+    json.dump(ritagli + intere, open(f"{cart}/lista_verso.json", "w"), indent=0)
     print(len(out), "foto,", sum(1 for r in out if r["uguale_a"]), "uguali a una precedente,", len(ritagli), "ritagli")
 
 
@@ -721,8 +726,19 @@ def esiti(cart):
     RP = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo_perizia.jsonl")}
     PZ = json.load(open(f"{cart}/perizia.json")) if os.path.exists(f"{cart}/perizia.json") else {}
     E0 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/controllo_prima.jsonl")}
+    DUBBI = set(json.load(open(f"{cart}/verso_dubbi.json"))) if os.path.exists(f"{cart}/verso_dubbi.json") else set()
+    # foto in cui una chiamata a Haiku non è riuscita (errore dell'API, credito finito): non sono «da guardare» ma
+    # «da controllare» di nuovo al prossimo giro (Daniele, 29/12, punto C5). Il giro le lascia com'erano.
+    ERR = set()
+    for nome in ("controllo_prima", "controllo_ritagli", "ricontrollo1", "ricontrollo2", "ricontrollo3", "ricontrollo_perizia",
+                 "zoom_prima", "zoom_1", "zoom_2", "zoom_3", "zoom_perizia", "verso_ritagli"):
+        for d in leggi_jsonl(f"{cart}/{nome}.jsonl"):
+            if d.get("stop") == "errore" or d.get("errore"):
+                ERR.add(str(d.get("id") or d.get("chiave") or "").split("|")[0])
 
     def una(i):
+        if i in DUBBI:
+            return {"stato": "da_guardare", "fatto": [], "problemi": ["verso della foto dubbio: non si sa se è dritta"], "dopo": None}
         p1, p2 = P1.get(i), P2.get(i)
         if p1 is None:
             return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
@@ -776,10 +792,18 @@ def esiti(cart):
                 else:
                     figli = [{"id": k["id"], **una(k["id"])} for k in r0["ritagli"]]
                     st = "approvata" if all(f["stato"] == "approvata" for f in figli) else "da_guardare"
-                    r = {"stato": st, "fatto": [f"pagina ritagliata in {len(figli)} foto"], "figli": figli,
+                    if i in DUBBI:      # pagina girata con il verso dubbio
+                        st = "da_guardare"
+                    come = (f"foto girata di {r0['girata']}° e raddrizzata" if r0.get("girata") else f"pagina ritagliata in {len(figli)} foto")
+                    r = {"stato": st, "fatto": [come], "figli": figli,
                          "problemi": [f"{f['id']}: " + "; ".join(f["problemi"]) for f in figli if f["problemi"]]}
             else:
                 r = una(i)
+            # una pagina (con intestazione, piè di pagina o testo) non va mai online intera: solo i suoi ritagli
+            if r["stato"] == "approvata" and r0["tipo"] in ("pagina_con_piu_foto", "pagina_o_testo") and not r.get("figli"):
+                r = {"stato": "da_guardare", "fatto": r.get("fatto", []), "problemi": ["pagina intera senza ritaglio"]}
+            if r["stato"] == "da_guardare" and ({i} | {f["id"] for f in r.get("figli", [])}) & ERR:
+                r["errore_api"] = True
             r["prima_haiku"] = E0.get(i)
             fo.write(json.dumps({**base, **r}, ensure_ascii=False) + "\n")
     # le foto uguali prendono l'esito della prima
@@ -791,38 +815,72 @@ def esiti(cart):
                 o = per[r["uguale_a"]]
                 r["stato_riusato"] = o["stato"]
                 r["dopo"] = o.get("dopo")
+                # una pagina uguale a un'altra (stessa perizia in più aste) prende anche i ritagli: senza, nel foglio e
+                # nei conti risultava approvata la pagina intera (prova del 29/12: 4675736/02, 4675786/02, 4675747/03)
+                for k in ("figli", "problemi", "errore_api"):
+                    if o.get(k):
+                        r[k] = o[k]
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
     import collections
     print(collections.Counter((r.get("stato_riusato") or r["stato"]) for r in righe))
 
 
 def raddrizza(cart):
-    """Gira i ritagli secondo verso_ritagli.jsonl (scritto da verso_v3.mts) e toglie il loro controllo Haiku, che va
-    rifatto sul ritaglio dritto. Restituisce gli id girati."""
-    giri = {d["id"]: d["giro"] for d in leggi_jsonl(f"{cart}/verso_ritagli.jsonl") if d.get("giro")}
+    """Gira ritagli e foto intere secondo verso_ritagli.jsonl (verso_v3.mts, quattro versi a confronto).
+    - giro sicuro: si gira. Un ritaglio girato perde il suo controllo Haiku, che si rifà sul ritaglio dritto; una foto
+      intera girata diventa un ritaglio unico (<id>#1) raddrizzato, che rifà tutto il percorso (controllo compreso).
+    - giro non sicuro (verso dubbio): non si gira e la foto va «da guardare» (Daniele, 29/12), scritto in verso_dubbi.json.
+    Restituisce gli id girati."""
+    righe_v = leggi_jsonl(f"{cart}/verso_ritagli.jsonl")
     fatti = json.load(open(f"{cart}/raddrizzati.json")) if os.path.exists(f"{cart}/raddrizzati.json") else {}
-    lista = {r["id"]: r for r in json.load(open(f"{cart}/lista_ritagli.json"))}
+    dubbi = set(json.load(open(f"{cart}/verso_dubbi.json"))) if os.path.exists(f"{cart}/verso_dubbi.json") else set()
+    lista_r = json.load(open(f"{cart}/lista_ritagli.json"))
+    ritagli = {r["id"]: r for r in lista_r}
+    intere = {r["id"]: r for r in (json.load(open(f"{cart}/lista_verso.json")) if os.path.exists(f"{cart}/lista_verso.json") else [])
+              if r.get("intera")}
+    P0 = leggi_jsonl(f"{cart}/passo0.jsonl")
+    p0 = {r["id"]: r for r in P0}
     nuovi = []
-    for i, g in giri.items():
-        if i in fatti or i not in lista:
+    for d in righe_v:
+        i, g = d["id"], d.get("giro")
+        if not g or i in fatti or (i not in ritagli and i not in intere):
             continue
-        a = C.carica(lista[i]["path"])
-        a = np.ascontiguousarray(np.rot90(a, -(g // 90)))  # giro in senso orario
-        for pth in (lista[i]["path"], f"{cart}/prima/" + os.path.basename(lista[i]["path"])):
-            if os.path.exists(pth):
-                Image.fromarray(a).save(pth, quality=95)
+        if not d.get("sicuro"):
+            dubbi.add(i)
+            continue
+        if i in ritagli:
+            a = C.carica(ritagli[i]["path"])
+            a = np.ascontiguousarray(np.rot90(a, -(g // 90)))  # giro in senso orario
+            for pth in (ritagli[i]["path"], f"{cart}/prima/" + os.path.basename(ritagli[i]["path"])):
+                if os.path.exists(pth):
+                    Image.fromarray(a).save(pth, quality=95)
+        else:
+            a = C.carica(intere[i]["path"])
+            a = np.ascontiguousarray(np.rot90(a, -(g // 90)))
+            rid = f"{i}#1"
+            pth = f"{cart}/ritagli/{nome_f(rid)}.jpg"
+            Image.fromarray(a).save(pth, quality=95)
+            lista_r.append({"id": rid, "path": pth, "padre": i})
+            H, W = a.shape[:2]
+            p0[i]["ritagli"] = [{"id": rid, "box": [0, 0, W, H]}]
+            p0[i]["girata"] = g
         fatti[i] = g
         nuovi.append(i)
     json.dump(fatti, open(f"{cart}/raddrizzati.json", "w"), indent=1)
+    json.dump(sorted(dubbi), open(f"{cart}/verso_dubbi.json", "w"), indent=1)
+    json.dump(lista_r, open(f"{cart}/lista_ritagli.json", "w"), indent=0)
+    with open(f"{cart}/passo0.jsonl", "w") as fo:
+        for r in P0:
+            fo.write(json.dumps(p0[r["id"]]) + "\n")
     # i controlli fatti sul ritaglio storto non valgono più
-    for nome in ("controllo_ritagli", "ricontrollo1", "ricontrollo2", "ricontrollo_perizia"):
+    for nome in ("controllo_ritagli", "ricontrollo1", "ricontrollo2", "ricontrollo3", "ricontrollo_perizia"):
         f = f"{cart}/{nome}.jsonl"
         if os.path.exists(f):
             righe = [d for d in leggi_jsonl(f) if d["id"] not in nuovi]
             with open(f, "w") as fo:
                 for d in righe:
                     fo.write(json.dumps(d, ensure_ascii=False) + "\n")
-    print(len(nuovi), "ritagli raddrizzati:", ",".join(nuovi))
+    print(len(nuovi), "raddrizzate:", ",".join(nuovi), "|", len(dubbi), "con il verso dubbio:", ",".join(sorted(dubbi)))
     return nuovi
 
 

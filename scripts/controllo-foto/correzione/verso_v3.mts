@@ -10,6 +10,7 @@
 import "dotenv/config";
 import { readFileSync, existsSync, appendFileSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
+import { dirname, join } from "node:path";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import sharp from "sharp";
 import { z } from "zod/v4";
@@ -58,4 +59,9 @@ async function una(r: Voce) {
 let i = 0;
 await Promise.all(Array.from({ length: 4 }, async () => { while (i < coda.length) await una(coda[i++]); }));
 console.log(`spesa totale ${spesa.dollari.toFixed(4)} $ in ${spesa.chiamate} chiamate`);
-if (fermo) { console.log("FERMO: " + fermo); process.exit(3); }
+if (fermo) {
+  console.log("FERMO: " + fermo);
+  // il giro (correzione-giro.ts) legge il motivo: credito o conto → avviso a Daniele e foto lasciate «da controllare»
+  writeFileSync(join(dirname(spesaF), "fermo.json"), JSON.stringify({ motivo: fermo, quando: new Date().toISOString() }));
+  process.exit(3);
+}

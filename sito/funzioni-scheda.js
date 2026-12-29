@@ -5,10 +5,13 @@
      planimetria    la planimetria dentro il PDF (nella pagina di un'asta la voce esce solo se quell'asta ne ha una)
      storia         la «Storia della vendita» dentro il PDF (la voce «Storia dei ribassi» esce solo se quell'asta ha ribassi in archivio)
      esempio        indirizzo del PDF di esempio approvato, es. 'assets/esempio-scheda-analisi.pdf'; '' = nessun esempio
+     soloResidenziale  PREPARATO E SPENTO (Daniele, 29/12/2026: il Dossier è solo per gli immobili residenziali). Con la voce
+                    accesa, nella pagina di un'asta di un'altra categoria il riquadro della Scheda sparisce e al suo posto
+                    resta il pulsante della consulenza. Si accende solo con l'ok di Daniele.
    Nelle pagine: data-se="voce" si vede solo con la voce accesa, data-senza="voce" solo con la voce spenta.
    Senza JavaScript restano nascoste tutte le promesse condizionate (hanno l'attributo hidden). */
 (function(){
-  var F = { costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, esempio: '' };
+  var F = { costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, soloResidenziale: false, esempio: '' };
   window.SCHEDA_ANALISI = F;
   function applica(){
     document.querySelectorAll('[data-se]').forEach(function(e){ e.hidden = !F[e.getAttribute('data-se')]; });

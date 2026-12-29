@@ -69,7 +69,8 @@ async function main() {
               'conformita_catastale_nota', c.dati->'conformita_catastale_nota', 'abusi_nota', c.dati->'abusi_nota',
               'sintesi', c.dati->'sintesi', 'descrizione', c.dati->'descrizione',
               'costi_regolarizzazione', c.dati->'costi_regolarizzazione',
-              'costo_regolarizzazione_motivo', c.dati->'costo_regolarizzazione_motivo') testi_perizia,
+              'costo_regolarizzazione_motivo', c.dati->'costo_regolarizzazione_motivo',
+              'costo_regolarizzazione_euro', c.dati->'costo_regolarizzazione_euro') testi_perizia,
             -- per la classifica dei maggiori ribassi (ribassi.ts): servono solo a decidere, non escono nei file pubblici
             c.dati->'_metodo_lotto'->>'esito' esito_lotto,
             case when jsonb_typeof(c.dati->'valore_mercato_euro') = 'number' then c.dati->>'valore_mercato_euro' end valore_mercato,

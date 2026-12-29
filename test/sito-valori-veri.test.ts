@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CAMPI_VIETATI, RISERVATO, datiPubblici, senzaOccupazioneEConformita, tipologiaPubblica, verificaPubblico, type Riga } from "../src/sito/pubblico.js";
 import { schedaScaduta } from "../src/sito/dati.js";
-import { problemiGravi } from "../src/sito/problemi-gravi.js";
+import { problemiGravi, ripristinoRegolarizzabile } from "../src/sito/problemi-gravi.js";
 import { haRibassi, sqlPrecedenti } from "../src/sito/storia.js";
 
 const OGGI = new Date("2026-12-21T10:00:00Z");
@@ -155,6 +155,24 @@ describe("problemi gravi: riconosciuti, ma senza nessun segnale nei file pubblic
     expect(problemiGravi({ sintesi: 3, costi_regolarizzazione: null })).toEqual([]);
     expect(problemiGravi(GRAVE)).toEqual(["non_sanabile", "condono", "demolizione"]);
     expect(problemiGravi({ costi_regolarizzazione: [{ euro: 5000, motivo: "ripristino dello stato dei luoghi" }] })).toEqual(["ripristino"]);
+  });
+
+  it("ripristino regolarizzabile e con i costi: non è un problema grave (proposta del 29/12/2026, stessa prova del servizio)", () => {
+    const solo = { abusi_nota: "Bagno realizzato senza titolo: serve il ripristino dello stato dei luoghi. La difformità è regolarizzabile.",
+      costi_regolarizzazione: [{ euro: 10000, motivo: "opere edili per il ripristino dello stato dei luoghi" }] };
+    expect(problemiGravi(solo)).toEqual([]);
+    expect(problemiGravi({ ...solo, costi_regolarizzazione: null, costo_regolarizzazione_euro: 850 })).toEqual([]);
+    // resta grave: senza costi, senza regolarizzazione, con «non sanabile», insieme a un altro problema grave
+    expect(problemiGravi({ abusi_nota: solo.abusi_nota })).toEqual(["ripristino"]);
+    expect(problemiGravi({ abusi_nota: "Bagno realizzato senza titolo: serve il ripristino dello stato dei luoghi.", costo_regolarizzazione_euro: 10000 })).toEqual(["ripristino"]);
+    expect(problemiGravi({ ...solo, sintesi: "Il soppalco è un abuso non sanabile." })).toEqual(["non_sanabile", "ripristino"]);
+    expect(problemiGravi({ ...solo, conformita_urbanistica_nota: "La tettoia è da demolire." })).toEqual(["demolizione", "ripristino"]);
+    // «regolarizzabile» deve dirlo la perizia: una sanatoria solo nominata, o «in via teorica», non basta
+    expect(problemiGravi({ abusi_nota: "Volumi abusivi: istanza di sanatoria non definita, è prevista la messa in pristino.", costo_regolarizzazione_euro: 20000 })).toEqual(["ripristino"]);
+    expect(problemiGravi({ abusi_nota: "Opere regolarizzabili in via teorica con accertamento di conformità e ripristino dello stato dei luoghi.", costo_regolarizzazione_euro: 40000 })).toEqual(["ripristino"]);
+    expect(problemiGravi({ abusi_nota: "La veranda non è regolarizzabile: serve il ripristino dello stato dei luoghi.", costo_regolarizzazione_euro: 3000 })).toEqual(["non_sanabile", "ripristino"]);
+    expect(ripristinoRegolarizzabile(null)).toBe(false);
+    expect(ripristinoRegolarizzabile({ costo_regolarizzazione_euro: "x" })).toBe(false);
   });
 
   it("asta con problema grave: solo la descrizione ufficiale del PVP, non la nostra", () => {

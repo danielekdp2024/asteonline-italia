@@ -7,7 +7,9 @@ import { ASTA_IN_VENDITA } from "../db/repo.js";
 import type { StatoFoto } from "../sito/foto.js";
 
 /** Quante foto per asta si controllano: le 8 della galleria più 4 di riserva, per chi prende il posto di una esclusa. */
-export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
+/** Le prime 12 foto PVP di ogni asta: una sola costante, in sito/foto.ts (serve anche all'esportazione). */
+export { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
+import { FOTO_DA_CONTROLLARE_PER_ASTA } from "../sito/foto.js";
 
 /** Un interruttore in pvp_config: acceso solo con il valore esatto «accesa». Assente = spento. */
 export function interruttoreAcceso(valore: unknown): boolean {

@@ -40,7 +40,7 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
-import { fotoLocali, leggiFotoEscluse, preparaFoto, sceltaGalleria, type FotoAsta } from "./foto.js";
+import { fotoDaDichiarare, fotoLocali, leggiFotoEscluse, preparaFoto, sceltaGalleria, type FotoAsta } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO, type Rifacimento } from "./pubblica.js";
 import { leggiElenco } from "./togli-foto-esterne.js";
 
@@ -221,7 +221,8 @@ async function main() {
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     // ripasso: un'asta online dell'elenco si prepara come nuova con le sole copie approvate; se il limite della notte
     // non lo permette resta com'è (galleria vecchia, conteggio vecchio) e torna nell'elenco domani
-    let rifare = rifai.has(id) && fotoOnline.has(id) && !r.foto_esterne && !!pub;
+    // e solo a controllo finito: con le foto a metà (lotto interrotto) la galleria vecchia resta com'è (29/12, A1)
+    let rifare = rifai.has(id) && fotoOnline.has(id) && !r.foto_esterne && !!pub && scelta.finito;
     if (rifare && scelta.daPreparare.length && !(archivio && astePreparate < limite)) rifare = false;
     const online = fotoOnline.has(id) && !r.foto_esterne && !rifare;
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
@@ -237,7 +238,8 @@ async function main() {
       } else asteRinviate++;
     }
     if (preparate == null && !online) preparate = fotoLocali(dirFoto);
-    let nFoto = fotoDichiarate(foto.length, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
+    // asta nuova: le foto preparate; asta online: le foto sul server, con i ritagli della fase A (correzione A2, 29/12)
+    let nFoto = fotoDaDichiarare(scelta, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
     if (rifare) {
       if (!foto.length) rifacimento.vuote.add(id); // tutte controllate, nessuna approvata: resta senza foto
       else if (preparate) rifacimento.conFoto.add(id);

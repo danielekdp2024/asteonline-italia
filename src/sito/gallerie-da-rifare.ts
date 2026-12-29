@@ -26,7 +26,8 @@ export const PRONTE_SQL = `
      and exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp' and i.drive_file_id is not null)
      and not exists (
        select 1 from (select i.stato from immagini i where i.id_annuncio = a.id_annuncio and i.fonte = 'pvp' and i.drive_file_id is not null
-                       order by i.ordine limit ${FOTO_DA_CONTROLLARE_PER_ASTA}) p where p.stato = 'da_controllare')
+                       order by i.ordine limit ${FOTO_DA_CONTROLLARE_PER_ASTA}) p
+                    where p.stato is null or p.stato not in ('approvata', 'da_guardare', 'esclusa'))
    order by (a.id_annuncio = any($2::bigint[])) desc,
             case a.categoria when 'residenziale' then 0 when 'terreni' then 2 else 1 end, a.data_ora_vendita
    limit $1`;

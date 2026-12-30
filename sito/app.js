@@ -112,18 +112,25 @@
   // le voci dipendono dagli interruttori di funzioni-scheda.js: una voce non promette ciò che il PDF non contiene
   function planimetriaInScheda(f, a){ return !!(f && f.planimetria && a && a.plan === true); }
   function storiaInScheda(f, a){ return !!(f && f.storia && a && a.storia === true); }
+  // Solo per gli immobili residenziali (Daniele, 29/12/2026): PREPARATO E SPENTO, voce «soloResidenziale» di funzioni-scheda.js.
+  // Con la voce accesa, per le altre categorie non c'è il riquadro della Scheda: al suo posto il pulsante della consulenza.
+  function schedaPerAsta(f, a){ return !(f && f.soloResidenziale && a && a.cat !== 'residenziale'); }
   // il confronto con la zona nel PDF c'è solo per le abitazioni
   function zonaInScheda(a){ return !!(a && a.cat === 'residenziale'); }
-  // L'elenco del riquadro «Che cosa aggiunge la Scheda Analisi» (Daniele, 28/12/2026): è l'unico rimando alla Scheda
-  // Analisi dentro la pagina dell'asta. Le voci sono uguali per tutte le aste, salvo categoria e interruttori.
+  // L'elenco del riquadro «Che cosa puoi ottenere acquistando il …» (Daniele, 29/12/2026): solo ciò che il PDF contiene
+  // davvero. È l'unico rimando al prodotto a pagamento dentro la pagina dell'asta. Imposte (costoTotale) e planimetria
+  // non si promettono finché non ci sono: escono solo con il loro interruttore acceso (funzioni-scheda.js).
   function vociScheda(f, a){
-    var v = ['Chi occupa l\'immobile', 'Abusi e difformità', 'Costi e spese a tuo carico indicati in perizia'];
+    var v = ['La perizia spiegata in parole semplici, con le pagine',
+      'Abusi, difformità e situazione urbanistica',
+      'Chi occupa la casa e che cosa comporta',
+      'Costi indicati nei documenti'];
     if (f && f.costoTotale) v.push('Quanto ti costa davvero: il costo totale stimato dell\'operazione');
-    v.push('Punti di attenzione' + (f && f.paginaPerizia ? ', con la pagina della perizia' : ''));
-    if (zonaInScheda(a)) v.push('Confronto con i prezzi della zona');
-    if (storiaInScheda(f, a)) v.push('Storia dei ribassi');
+    v.push('Come si partecipa, passo per passo, con date e cauzione');
+    v.push('Differenza tra prezzo base e offerta minima');
+    v.push('Domande per il custode o il delegato');
+    v.push('Lista da stampare per il sopralluogo');
     if (planimetriaInScheda(f, a)) v.push('Planimetria');
-    v.push('Cosa controllare prima di offrire');
     v.push('Link diretto all\'asta sul Portale delle Vendite Pubbliche');
     return v;
   }
@@ -599,7 +606,7 @@
     var nonScalata = false;
     try { nonScalata = sessionStorage.getItem('aoi-non-scalata') === String(id); } catch (e) {}
     $('sc-chiusa-testo').innerHTML = '<div class="vuoto box"><p>' + esc(testoChiusa(a)) + '</p>' +
-      (nonScalata ? '<p><strong>La Scheda Analisi non ti è stata scalata.</strong></p>' : '') +
+      (nonScalata ? '<p><strong>Il {{PRODOTTO}} non ti è stato scalato.</strong></p>' : '') +
       '<p class="muted">' + (simili.length ? 'Qui sotto trovi aste simili ancora aperte.' : 'Cerca tra le aste ancora aperte.') + ' Se vuoi un aiuto nella ricerca, richiedi consulenza: la prima è sempre gratuita.</p>' +
       '<div class="btn-row"><a class="btn btn--primary" href="' + esc($('sc-zona').getAttribute('href')) + '">' + (dove ? 'Vedi le aste a ' + esc(dove) : 'Cerca tra le aste') + '</a><a class="btn btn--secondary" href="#home">Nuova ricerca</a></div></div>' +
       (simili.length ? '<h2>Aste simili ancora aperte</h2><div class="carte">' + carte(simili) + '</div>' : '');
@@ -635,6 +642,9 @@
     // che cosa aggiunge la Scheda Analisi: un solo elenco (interruttori di funzioni-scheda.js) e un solo pulsante, con il numero dell'asta
     $('sc-voci').innerHTML = vociScheda(window.SCHEDA_ANALISI, a).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('');
     $('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);
+    var conScheda = schedaPerAsta(window.SCHEDA_ANALISI, a);
+    $('sc-analisi').hidden = !conScheda;
+    $('sc-vai-modulo').className = 'btn ' + (conScheda ? 'btn--secondary' : 'btn--primary');
     var agg = new Date(d.aggiornato);
     $('sc-agg').textContent = 'Dati aggiornati il ' + agg.toLocaleDateString('it-IT') + ' alle ' + agg.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
     applica();
@@ -653,6 +663,14 @@
       testo: "Hai letto la guida e vuoi capire se l'immobile che hai in mente è un'occasione o un problema? Richiedi una consulenza: la prima è sempre gratuita. Ti ricontatteremo nel più breve tempo possibile.",
       origine: 'ebook'
     };
+  }
+  // Origine della richiesta di consulenza (Daniele, 22/12/2026): «mail» e «scheda» arrivano dai link delle nostre mail e
+  // della Scheda Analisi, che portano ?da=mail oppure ?da=scheda prima di #consulenza; «pagina» è il modulo nella pagina di
+  // un'asta; «ebook» resta quello di #consulenza-ebook. In ogni altro caso l'origine è vuota («sito»). Solo una sigla:
+  // serve a contare le richieste per provenienza, senza dati di chi scrive.
+  function origineRichiesta(cerca, suAsta, daVista) {
+    var m = /[?&]da=(mail|scheda)(?:&|$)/.exec(cerca || '');
+    return m ? m[1] : suAsta ? 'pagina' : (daVista || '');
   }
   // </consulenza>
   var chiusuraBase = { titolo: $('h-chiusura').textContent, testo: $('p-chiusura').textContent };
@@ -868,7 +886,7 @@
     dati.append('messaggio', $('c-msg').value.trim()); dati.append('consenso_email', '1'); dati.append('consenso_telefono', '1');
     dati.append('asta', astaCorrente ? String(astaCorrente.id) : ''); dati.append('sito_web', $('c-sito').value);
     dati.append('secondi', String(Math.round((Date.now() - avvio) / 1000))); dati.append('pagina', location.href);
-    dati.append('origine', astaCorrente ? '' : origineConsulenza);
+    dati.append('origine', origineRichiesta(location.search, !!astaCorrente, origineConsulenza));
     dati.append('gettone', gettone);
     invia.disabled = true; invia.textContent = 'Invio in corso…'; stato(fc, '');
     fetch('richiesta.php', { method: 'POST', body: dati })

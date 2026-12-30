@@ -153,7 +153,7 @@ describe("classifica dei ribassi: cosa esce nei file pubblici", () => {
     costo_regolarizzazione: null, spese_condominiali_insolute: null, pertinenze: [], perizia_letta_il: new Date("2026-12-10"),
     stato_manutenzione: "discreto", anno_costruzione: 1975, classe_energetica: "F", unita: 1, valore_stima: "60000.00", riscaldamento: "autonomo",
     piani_edificio: 4, descrizione_ai: "Appartamento di 80 mq al primo piano.", perizia_esterna: false, ha_perizia: true, foto_esterne: false,
-    foto: ["a"], lotti_in_vendita: 1, esito_lotto: null, valore_mercato: null, ...campi,
+    foto: [{ drive_file_id: "a" }], lotti_in_vendita: 1, esito_lotto: null, valore_mercato: null, ...campi,
   });
   const pubblici = (r: Riga) => {
     const { breve, scheda } = datiPubblici(r, { nFoto: 1, oggi: OGGI });

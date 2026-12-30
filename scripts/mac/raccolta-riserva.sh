@@ -42,7 +42,7 @@ done
 # launchd non passa argomenti diversi per orario: dalle 07:00 in poi è il secondo tentativo
 (( $(date +%-H) >= 7 )) && secondo=true
 
-PIANIFICATI=(raccolta.yml pulizia-richieste.yml)
+PIANIFICATI=(raccolta.yml pulizia-richieste.yml sito-mattino.yml)
 raccolta_ferma=false
 for w in $PIANIFICATI; do
   stato=$(gh api "repos/$REPO/actions/workflows/$w" --jq .state 2>&1)

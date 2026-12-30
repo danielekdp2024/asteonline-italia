@@ -44,19 +44,21 @@ describe("punti di attenzione: i testi", () => {
   });
   it("voci del riquadro «Che cosa aggiunge la Scheda Analisi»: uguali per tutte le aste, salvo categoria e interruttori", () => {
     const casa = { cat: "residenziale" };
-    const FISSE = ["Chi occupa l'immobile", "Abusi e difformità", "Costi e spese a tuo carico indicati in perizia", "Punti di attenzione"];
-    expect(vociScheda(SPENTE, casa)).toEqual([...FISSE, "Confronto con i prezzi della zona", "Cosa controllare prima di offrire", LINK_PVP]);
+    // Daniele, 29/12/2026: solo ciò che il PDF contiene davvero; imposte e planimetria non si promettono finché non ci sono
+    const PRIMA = ["La perizia spiegata in parole semplici, con le pagine", "Abusi, difformità e situazione urbanistica",
+      "Chi occupa la casa e che cosa comporta", "Costi indicati nei documenti"];
+    const DOPO = ["Come si partecipa, passo per passo, con date e cauzione", "Differenza tra prezzo base e offerta minima",
+      "Domande per il custode o il delegato", "Lista da stampare per il sopralluogo"];
+    expect(vociScheda(SPENTE, casa)).toEqual([...PRIMA, ...DOPO, LINK_PVP]);
     // le voci sono le stesse per ogni abitazione: non dipendono da niente che venga dalla perizia
     expect(vociScheda(SPENTE, { ...casa, npa: 3, grave: true, descrAi: null })).toEqual(vociScheda(SPENTE, casa));
-    // il confronto con la zona nel PDF c'è solo per le abitazioni
-    expect(vociScheda(SPENTE, { cat: "commerciale" })).toEqual([...FISSE, "Cosa controllare prima di offrire", LINK_PVP]);
+    expect(vociScheda(SPENTE, { cat: "commerciale" })).toEqual(vociScheda(SPENTE, casa));
     // interruttori: si promette solo ciò che il PDF contiene
-    expect(vociScheda(ACCESE, { ...casa, storia: true, plan: true })).toEqual(["Chi occupa l'immobile", "Abusi e difformità", "Costi e spese a tuo carico indicati in perizia",
-      "Quanto ti costa davvero: il costo totale stimato dell'operazione", "Punti di attenzione, con la pagina della perizia", "Confronto con i prezzi della zona",
-      "Storia dei ribassi", "Planimetria", "Cosa controllare prima di offrire", LINK_PVP]);
-    expect(vociScheda(ACCESE, casa)).toHaveLength(8);                                   // funzione attiva ma l'asta non ha storia né planimetria
-    expect(vociScheda(SPENTE, { ...casa, storia: true, plan: true })).toHaveLength(7);  // l'asta le ha ma la funzione è spenta
-    expect(vociScheda(SPENTE, casa).join(" ")).not.toMatch(/costo totale|pagina della perizia|Planimetria|Storia/);
+    expect(vociScheda(ACCESE, { ...casa, storia: true, plan: true })).toEqual([...PRIMA,
+      "Quanto ti costa davvero: il costo totale stimato dell'operazione", ...DOPO, "Planimetria", LINK_PVP]);
+    expect(vociScheda(ACCESE, casa)).toHaveLength(10);                                  // funzione attiva ma l'asta non ha la planimetria
+    expect(vociScheda(SPENTE, { ...casa, storia: true, plan: true })).toHaveLength(9);  // l'asta la ha ma la funzione è spenta
+    expect(vociScheda(SPENTE, casa).join(" ")).not.toMatch(/costo totale|impost|Planimetria|Storia|zona/i);
     expect(storiaInScheda({ storia: true }, { storia: "sì" })).toBe(false);             // solo true
     // niente più lucchetti nella pagina dell'asta (Daniele, 28/12/2026); la figura del passo 2 in home è un'altra cosa
     expect(app).not.toMatch(/Disponibile nella Scheda Analisi|🔒|NELLA_SCHEDA|data-vai-analisi|kpi sa/);
@@ -102,12 +104,12 @@ describe("card e pagina dell'asta", () => {
   });
   it("riquadro «Che cosa aggiunge la Scheda Analisi»: un solo elenco, un solo pulsante, la riga sul prezzo", () => {
     const riquadro = home.slice(home.indexOf('id="sc-analisi"'), home.indexOf('id="sc-consulenza"'));
-    expect(riquadro).toContain('<h2 id="h-analisi">Che cosa aggiunge la Scheda Analisi</h2>');
+    expect(riquadro).toContain('<h2 id="h-analisi">Che cosa puoi ottenere acquistando il {{PRODOTTO}}</h2>');
     expect(riquadro.match(/<ul/g)).toHaveLength(1);
     expect(riquadro).toContain('<ul id="sc-voci"></ul>');
     expect(riquadro.match(/class="btn/g)).toHaveLength(1);
-    expect(riquadro).toContain('<a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi la Scheda Analisi</a>');
-    expect(riquadro).toContain("Le prime 2 sono gratuite, poi da 9 €. Arriva per email in PDF.");
+    expect(riquadro).toContain('<a class="btn btn--primary" id="sc-ricevi" href="analisi.html">Ricevi il {{PRODOTTO}}</a>');
+    expect(riquadro).toContain("I primi 2 sono gratuiti, poi da 9 €. Arriva per email in PDF.");
     // l'elenco lo scrive la pagina dalle voci (interruttori compresi); il pulsante porta il numero dell'asta al modulo di richiesta
     expect(app).toContain("$('sc-voci').innerHTML = vociScheda(window.SCHEDA_ANALISI, a).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('');");
     expect(app).toContain("$('sc-ricevi').href = 'analisi.html?asta=' + encodeURIComponent(a.id);");
@@ -127,7 +129,7 @@ describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
     const lead = home.slice(home.indexOf('<div class="hero__lead">'), home.indexOf("</div>", home.indexOf('<div class="hero__lead">')));
     expect(lead.match(/<p>/g)).toHaveLength(2);
     expect(lead.match(/<strong>[^<]+:<\/strong>/g)).toEqual(["<strong>Gratis, in tutta Italia:</strong>", "<strong>Solo se vuoi approfondire:</strong>"]);
-    expect(lead.match(/<a [^>]*>[^<]*<\/a>/g)).toEqual(['<a href="#prezzi">Scheda Analisi</a>']);
+    expect(lead.match(/<a [^>]*>[^<]*<\/a>/g)).toEqual(['<a href="#prezzi">{{PRODOTTO}}</a>']);
     expect(home).toContain('<section id="prezzi"');
     expect(home).not.toContain("Per rischi e costi c'è la Scheda Analisi.");
     expect(home.match(/class="hero__lead"/g)).toHaveLength(1);
@@ -140,29 +142,29 @@ describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
       `<meta name="description" content="Cerca un'asta immobiliare in tutta Italia: prezzo, data di vendita, descrizione e dati della procedura sono gratuiti.">`,
       // sotto il titolo: due righe, l'inizio in grassetto; «Scheda Analisi» porta alla sezione dei prezzi (Daniele, 28/12/2026)
       `<p><strong>Gratis, in tutta Italia:</strong> compila i campi e trova prezzo, data di vendita, descrizione e dati della procedura di ogni asta.</p>`,
-      `<p><strong>Solo se vuoi approfondire:</strong> la <a href="#prezzi">Scheda Analisi</a>, con rischi e costi dell'asta che ti interessa. Le prime 2 sono gratuite, poi si acquista.</p>`,
-      "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nella Scheda Analisi.</p>",
+      `<p><strong>Solo se vuoi approfondire:</strong> il <a href="#prezzi">{{PRODOTTO}}</a>, con rischi e costi dell'asta che ti interessa. I primi 2 sono gratuiti, poi si acquista.</p>`,
+      "<p>Per ogni asta vedi gratis offerta minima, data, tribunale, procedura e descrizione. Occupazione, conformità, rischi e costi sono nel {{PRODOTTO}}.</p>",
       // figura del passo 2 senza lucchetti (Daniele, 28/12/2026): mostra dati gratuiti
       "<span><i>Data di vendita</i><b>12/01/2027</b></span><span><i>Termine offerte</i><b>11/01/2027</b></span>",
       `aria-label="La pagina di un'asta con offerta minima, data di vendita e termine delle offerte"`,
       `<button class="esempio" type="button">Casa con giardino in Tuscia</button>`,
-      "Nella Scheda Analisi, occupazione e conformità sono quelle indicate in perizia.",
+      "Nel {{PRODOTTO}}, occupazione e conformità sono quelle indicate in perizia.",
       "Le informazioni sull'asta (dati della vendita, descrizione, foto, dati della procedura) sono sempre gratuite. Occupazione, conformità, rischi",
-      "Le prime due Schede Analisi sono sempre gratuite.",
+      "I primi due {{PRODOTTI}} sono sempre gratuiti.",
     ]) expect(home, t).toContain(t);
     for (const vecchio of ["Casa libera", "prima quelle con foto e libere", ">Libero<", "Nessuna difformità in perizia", "schede analisi", "Stato di occupazione e difformità sono quelli indicati"])
       expect(home, vecchio).not.toContain(vecchio);
   });
   it("menu e sezione «Schede Analisi e prezzi», fra il metodo e chi siamo", () => {
-    expect(home).toMatch(/<a href="#metodo">Metodo C\.A\.S\.A\.<\/a>\s*<a href="#prezzi">Schede Analisi e prezzi<\/a>\s*<a href="#chi">Chi siamo<\/a>/);
+    expect(home).toMatch(/<a href="#metodo">Metodo C\.A\.S\.A\.<\/a>\s*<a href="#prezzi">\{\{PRODOTTO\}\} e prezzi<\/a>\s*<a href="#chi">Chi siamo<\/a>/);
     const [metodo, prezzi, chi] = ['<section id="metodo"', '<section id="prezzi"', '<section id="chi"'].map((s) => home.indexOf(s));
     expect(metodo).toBeGreaterThan(0);
     expect(prezzi).toBeGreaterThan(metodo);
     expect(chi).toBeGreaterThan(prezzi);
     const sezione = home.slice(prezzi, chi);
-    for (const t of ["La Scheda Analisi: quello che ti serve per decidere", "Le prime 2 Schede Analisi sono gratuite.", "<span>1 Scheda Analisi</span><strong>9 €</strong>",
-      "<span>3 Schede Analisi</span><strong>15 €</strong>", "<span>10 Schede Analisi</span><strong>19 €</strong>", "<strong>29 € al mese</strong><small>fino a 50 al mese</small>",
-      "Prezzi IVA inclusa, Schede valide 12 mesi. Hai un codice? Lo inserisci al pagamento.", 'href="pagamento.html">Acquista</a>']) expect(sezione, t).toContain(t);
+    for (const t of ["Il {{PRODOTTO}}: quello che ti serve per decidere", "I primi 2 {{PRODOTTI}} sono gratuiti.", "<span>1 {{PRODOTTO}}</span><strong>9 €</strong>",
+      "<span>3 {{PRODOTTI}}</span><strong>15 €</strong>", "<span>10 {{PRODOTTI}}</span><strong>19 €</strong>", "<strong>29 € al mese</strong><small>fino a 50 al mese</small>",
+      "Prezzi IVA inclusa. I {{PRODOTTI}} acquistati valgono 12 mesi. Hai un codice? Lo inserisci al pagamento.", 'href="pagamento.html">Acquista</a>']) expect(sezione, t).toContain(t);
   });
   it("il metodo C.A.S.A. e la citazione OMI non cambiano", () => {
     expect(home).toContain("<h3>Analizzare l'immobile</h3><p>Perizia, occupazione, pesi, abusi.</p>");
@@ -196,8 +198,8 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
     const testo = sezione.slice(sezione.indexOf('id="rib-come"')).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     expect(testo).toContain("Come le scegliamo: guardiamo un solo dato, la differenza tra il valore di stima e l'offerta minima. " +
       "L'offerta minima è la cifra più bassa con cui puoi partecipare alla gara. " +
-      "Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nella Scheda Analisi o in consulenza.");
-    expect(sezione).toContain('nella <a href="#prezzi">Scheda Analisi</a> o in <a href="#consulenza">consulenza</a>.');
+      "Non abbiamo valutato la perizia né eventuali ostacoli all'acquisto, che saranno analizzati nel {{PRODOTTO}} o in consulenza.");
+    expect(sezione).toContain('nel <a href="#prezzi">{{PRODOTTO}}</a> o in <a href="#consulenza">consulenza</a>.');
     expect(sezione.indexOf('id="rib-come"')).toBeLessThan(sezione.indexOf('id="rib-carte"'));
     // la riga sul tetto del 60% sta fuori dal riquadro, subito sotto, sopra le card (Daniele, 22/12/2026)
     expect(sezione).toContain('</div>\n      <p class="nota-rib muted" id="rib-tetto">Mostriamo solo le aste con un ribasso fino al 60%.</p>\n      <div class="carte"');
@@ -276,27 +278,27 @@ describe("i maggiori ribassi rispetto alla perizia", () => {
 
 describe("pagamento.html", () => {
   it("titolo e testo approvati; le frasi del recesso restano quelle", () => {
-    expect(pagamento).toContain("<title>Acquista le Schede Analisi | ASTEONLINE ITALIA</title>");
-    expect(pagamento).toContain('<h1 id="titolo">Acquista le Schede Analisi</h1>');
-    expect(visibile(pagamento, SPENTE)).toContain("Ogni Scheda Analisi è lo studio completo di un'asta: rischi, confronto con i prezzi della zona e cosa controllare prima di offrire. La ricevi per email in PDF.");
-    expect(visibile(pagamento, ACCESE)).toContain("Ogni Scheda Analisi è lo studio completo di un'asta: costo totale stimato, rischi con il rimando alla perizia, confronto con i prezzi della zona e cosa controllare prima di offrire. La ricevi per email in PDF. Prezzi IVA inclusa.");
+    expect(pagamento).toContain("<title>Acquista i {{PRODOTTI}} | ASTEONLINE ITALIA</title>");
+    expect(pagamento).toContain('<h1 id="titolo">Acquista i {{PRODOTTI}}</h1>');
+    expect(visibile(pagamento, SPENTE)).toContain("Ogni {{PRODOTTO}} è lo studio completo di un'asta: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti, come si partecipa e che cosa controllare prima di offrire. Lo ricevi per email in PDF.");
+    expect(visibile(pagamento, ACCESE)).toContain("Ogni {{PRODOTTO}} è lo studio completo di un'asta: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti, il costo totale stimato, come si partecipa e che cosa controllare prima di offrire. Lo ricevi per email in PDF. Prezzi IVA inclusa.");
     const principale = readFileSync("sito/pagamento.html", "utf8");
-    expect(principale).toContain("Chiedo che il servizio inizi subito e che le schede omaggio siano attivate ora.");
+    expect(principale).toContain("Chiedo che il servizio inizi subito e che i {{PRODOTTI}} omaggio siano attivati ora.");
   });
   it("sotto il nome di ogni offerta non si ripete quante sono", () => {
-    expect(descrizioneOfferta({ nome: "1 Scheda Analisi", schede: 1, mesi_validita: 12 })).toBe("valida 12 mesi");
-    expect(descrizioneOfferta({ nome: "3 Schede Analisi", schede: 3, mesi_validita: 12 })).toBe("valide 12 mesi");
-    expect(descrizioneOfferta({ nome: "10 Schede Analisi", schede: 10, mesi_validita: 12 })).toBe("valide 12 mesi");
-    expect(descrizioneOfferta({ nome: "Abbonamento mensile — fino a 50 Schede Analisi al mese", schede: 50, ricorrente: true })).toBe("disdici quando vuoi");
+    expect(descrizioneOfferta({ nome: "1 Dossier Asta", schede: 1, mesi_validita: 12 })).toBe("valido 12 mesi");
+    expect(descrizioneOfferta({ nome: "3 Dossier Asta", schede: 3, mesi_validita: 12 })).toBe("validi 12 mesi");
+    expect(descrizioneOfferta({ nome: "10 Dossier Asta", schede: 10, mesi_validita: 12 })).toBe("validi 12 mesi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile — fino a 50 Dossier Asta al mese", schede: 50, ricorrente: true })).toBe("disdici quando vuoi");
     // se un nome del listino non dice quante sono, la riga sotto lo dice ancora
-    expect(descrizioneOfferta({ nome: "Pacchetto", schede: 3, mesi_validita: 12 })).toBe("3 Schede Analisi, valide 12 mesi");
-    expect(descrizioneOfferta({ nome: "Abbonamento mensile", schede: 50, ricorrente: true })).toBe("fino a 50 Schede Analisi al mese, disdici quando vuoi");
+    expect(descrizioneOfferta({ nome: "Pacchetto", schede: 3, mesi_validita: 12 })).toBe("3 {{PRODOTTI}}, validi 12 mesi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile", schede: 50, ricorrente: true })).toBe("fino a 50 {{PRODOTTI}} al mese, disdici quando vuoi");
   });
 });
 
 describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Daniele, 21/12/2026)", () => {
   it("oggi sono tutti spenti: costo totale, pagina della perizia, planimetria, storia dei ribassi, esempio", () => {
-    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, esempio: "" });
+    expect(SPENTE).toEqual({ costoTotale: false, paginaPerizia: false, planimetria: false, storia: false, soloResidenziale: true, esempio: "" });
   });
   it("home e pagamento caricano gli interruttori; ogni promessa condizionata nasce nascosta", () => {
     for (const [nome, pagina] of [["home", home], ["pagamento", pagamento]] as const) {
@@ -316,11 +318,11 @@ describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Dani
   });
   it("con le voci accese tornano i testi approvati della home", () => {
     const acceso = visibile(home, ACCESE);
-    expect(acceso).toContain("La Scheda Analisi ti dice se conviene offrire e quanto: costo totale stimato, rischi con il rimando alla perizia, confronto con la zona, planimetria quando c'è e cosa controllare prima dell'offerta.");
-    expect(acceso).toContain("Occupazione, conformità, rischi, costi e planimetria sono nella Scheda Analisi.");
+    expect(acceso).toContain("Il {{PRODOTTO}} ti dà quello che serve per decidere: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti, il costo totale stimato, la planimetria quando c'è, come si partecipa e che cosa controllare prima dell'offerta.");
+    expect(acceso).toContain("Occupazione, conformità, rischi, costi e planimetria sono nel {{PRODOTTO}}.");
     const oggi = visibile(home, SPENTE);
-    expect(oggi).toContain("La Scheda Analisi ti dà quello che serve per decidere: rischi, confronto con la zona e cosa controllare prima dell'offerta.");
-    expect(oggi).toContain("Occupazione, conformità, rischi e costi sono nella Scheda Analisi.");
+    expect(oggi).toContain("Il {{PRODOTTO}} ti dà quello che serve per decidere: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti, come si partecipa e che cosa controllare prima dell'offerta.");
+    expect(oggi).toContain("Occupazione, conformità, rischi e costi sono nel {{PRODOTTO}}.");
   });
   it("voce «Planimetria»: solo con la funzione attiva E una planimetria utilizzabile per quell'asta", () => {
     expect(planimetriaInScheda({ planimetria: true }, { plan: true })).toBe(true);
@@ -348,5 +350,22 @@ describe("interruttori: le pagine promettono solo ciò che il PDF contiene (Dani
   it("«Guarda un esempio» non ha un indirizzo scritto nella pagina: lo dà l'interruttore, solo se c'è il PDF approvato", () => {
     expect(home).toContain('<a class="sa-esempio" data-se="esempio" hidden target="_blank" rel="noopener">Guarda un esempio</a>');
     if (SPENTE.esempio) expect(existsSync("sito/" + SPENTE.esempio.replace(/\?.*$/, ""))).toBe(true);
+  });
+});
+
+describe("Dossier solo per gli immobili residenziali: acceso insieme al Dossier (Daniele, 29/12/2026)", () => {
+  const schedaPerAsta = new Function(`${pezzo(app, "punti")}; return schedaPerAsta;`)() as (f: unknown, a: unknown) => boolean;
+  it("l'interruttore è acceso nel file; da spento la pagina non cambia per nessuna categoria", () => {
+    expect((SPENTE as Record<string, unknown>).soloResidenziale).toBe(true);
+    const spento = { ...SPENTE, soloResidenziale: false };
+    for (const cat of ["residenziale", "terreni", "commerciale", "industriale", "box", "altro"]) expect(schedaPerAsta(spento, { cat })).toBe(true);
+  });
+  it("acceso: il riquadro della Scheda resta solo sulle abitazioni; sulle altre categorie resta la consulenza", () => {
+    const accesa = { ...SPENTE, soloResidenziale: true };
+    expect(schedaPerAsta(accesa, { cat: "residenziale" })).toBe(true);
+    for (const cat of ["terreni", "commerciale", "industriale", "box", "altro"]) expect(schedaPerAsta(accesa, { cat })).toBe(false);
+    expect(app).toContain("$('sc-analisi').hidden = !conScheda;");
+    expect(app).toContain("$('sc-vai-modulo').className = 'btn ' + (conScheda ? 'btn--secondary' : 'btn--primary');");
+    expect(home).toMatch(/id="sc-analisi"[\s\S]*id="sc-consulenza"[\s\S]*id="sc-vai-modulo"/);
   });
 });

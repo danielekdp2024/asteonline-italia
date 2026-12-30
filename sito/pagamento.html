@@ -1,4 +1,4 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acquista le Schede Analisi | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0C2A52"><link rel="stylesheet" href="styles.css?v=44396df6">
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acquista i {{PRODOTTI}} | ASTEONLINE ITALIA</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0C2A52"><link rel="stylesheet" href="styles.css?v=44396df6">
 <style>.pag{max-width:42rem;margin:2.5rem auto;padding:0 1rem}.pag .campo{margin:.8rem 0}.pag input[type=text],.pag input[type=email]{width:100%;padding:.7rem;font:inherit}
 .pag .offerte{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));margin:1rem 0}.pag .offerta{border:1px solid #c9d3e0;border-radius:.5rem;padding:.8rem;cursor:pointer;display:block}
 .pag .offerta input{margin-right:.4rem}.pag .offerta strong{display:block;font-size:1.3rem;margin-top:.3rem}.pag .offerta:has(input:checked){border-color:#0C2A52;box-shadow:0 0 0 2px #0C2A52}
@@ -16,8 +16,8 @@
 @media(prefers-color-scheme:dark){.pag-testa{background:var(--blu)}}</style></head><body>
 <header class="pag-testa"><div><a href="index.html"><img src="assets/logo-asteonline-bianco.svg?v=b8648b51" alt="ASTEONLINE ITALIA, torna alla home"></a></div></header>
 <main class="pag">
-<h1 id="titolo">Acquista le Schede Analisi</h1>
-<p id="intro">Ogni Scheda Analisi è lo studio completo di un'asta: <span data-se="costoTotale" hidden>costo totale stimato, </span>rischi<span data-se="paginaPerizia" hidden> con il rimando alla perizia</span>, confronto con i prezzi della zona e cosa controllare prima di offrire. La ricevi per email in PDF. Prezzi IVA inclusa.</p>
+<h1 id="titolo">Acquista i {{PRODOTTI}}</h1>
+<p id="intro">Ogni {{PRODOTTO}} è lo studio completo di un'asta: la perizia spiegata in parole semplici, abusi e difformità, chi occupa la casa, i costi indicati nei documenti<span data-se="costoTotale" hidden>, il costo totale stimato</span>, come si partecipa e che cosa controllare prima di offrire. Lo ricevi per email in PDF. Prezzi IVA inclusa.<br><strong>Il {{PRODOTTO}} è disponibile per gli immobili residenziali.</strong></p>
 <section id="esito" role="status" aria-live="polite" hidden></section>
 <section id="grazie" class="grazie" hidden>
   <div class="g-card g-ok" role="status">
@@ -30,14 +30,14 @@
     <dl class="g-riep">
       <div id="g-r-pacchetto" hidden><dt>Pacchetto</dt><dd id="g-pacchetto"></dd></div>
       <div id="g-r-importo" hidden><dt>Importo (IVA inclusa)</dt><dd id="g-importo"></dd></div>
-      <div><dt>Schede Analisi disponibili adesso</dt><dd id="g-saldo" class="g-saldo"></dd></div>
+      <div><dt>{{PRODOTTI}} disponibili adesso</dt><dd id="g-saldo" class="g-saldo"></dd></div>
       <div id="g-r-validita"><dt id="g-validita-t">Validità</dt><dd id="g-validita">12 mesi</dd></div>
     </dl>
   </div>
   <div class="g-card">
     <h2>E adesso?</h2>
-    <p id="g-attesa" hidden>La Scheda Analisi dell'annuncio che avevi chiesto ti arriva per email entro pochi minuti. Se non la trovi, controlla anche nella cartella Spam.</p>
-    <p id="g-vuoto">Puoi usare subito le tue Schede Analisi: incolla il link di un annuncio oppure cerca tra le aste in programma.</p>
+    <p id="g-attesa" hidden>Il {{PRODOTTO}} dell'annuncio che avevi chiesto ti arriva per email entro pochi minuti. Se non lo trovi, controlla anche nella cartella Spam.</p>
+    <p id="g-vuoto">Puoi usare subito i tuoi {{PRODOTTI}}: incolla il link di un annuncio oppure cerca tra le aste in programma.</p>
     <div class="btn-row" id="g-azioni"><a class="btn btn--primary" href="analisi.html">Analizza un annuncio</a><a class="btn btn--secondary" href="index.html">Cerca un'asta</a></div>
     <div id="g-portale"></div>
   </div>
@@ -71,14 +71,14 @@
     <p class="field__error" id="p-fattura-err" hidden></p>
   </fieldset>
   <div class="trappola" aria-hidden="true"><label for="p-sito">Lascia vuoto questo campo</label><input id="p-sito" type="text" tabindex="-1" autocomplete="off"></div>
-  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.</label></div>
+  <div class="consenso"><input id="p-recesso" type="checkbox"><label for="p-recesso" id="p-recesso-l">Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo un {{PRODOTTO}}; dal secondo {{PRODOTTO}} il diritto di recesso si perde.</label></div>
   <p class="field__error" id="p-recesso-err" hidden></p>
   <p class="muted">Procedendo accetti le <a href="condizioni-di-vendita.html" target="_blank" rel="noopener">condizioni di vendita</a> e confermi di aver letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa privacy</a>. <span id="p-nota-stripe">Paghi sulla pagina sicura di Stripe: i dati della carta non passano dal nostro sito. La fattura ti arriva per email entro 12 giorni.</span> <span id="p-come-recedere">Per recedere scrivi a <a href="mailto:clienti@asteonlineitalia.it">clienti@asteonlineitalia.it</a>.</span><span id="p-come-disdire" hidden>L'abbonamento si disdice dal link «Gestisci o disdici l'abbonamento» che trovi nella mail di conferma.</span></p>
   <button class="btn btn--primary" type="submit">Vai al pagamento</button>
   <p class="form__status" role="status" id="p-stato"></p>
 </form>
 </main>
-<script src="funzioni-scheda.js?v=59ad864b"></script>
+<script src="funzioni-scheda.js?v=dbe7b983"></script>
 <script>
 (function(){
   var $ = function(i){ return document.getElementById(i); }, avvio = Date.now(), q = new URLSearchParams(location.search);
@@ -132,7 +132,7 @@
       if (x.stato === 'pagato') {
         grazie(x, c); return; }
       if (x.stato === 'scaduto' || x.stato === 'annullato') { esito('La pagina di pagamento è scaduta: non ti è stato addebitato nulla. Riprova.'); $('f').hidden = false; return; }
-      if (x.stato === 'errore' && x.motivo) { esito(x.motivo === 'codice_gia_usato' ? 'Questo codice promozionale \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuove Schede Analisi.' : 'Il codice promozionale non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.'); $('f').hidden = false; $('f').querySelector('button').disabled = false; $('p-stato').textContent = ''; return; }
+      if (x.stato === 'errore' && x.motivo) { esito(x.motivo === 'codice_gia_usato' ? 'Questo codice promozionale \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuovi {{PRODOTTI}}.' : 'Il codice promozionale non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.'); $('f').hidden = false; $('f').querySelector('button').disabled = false; $('p-stato').textContent = ''; return; }
       if (x.stato === 'errore') { esito('Non siamo riusciti a preparare il pagamento. Riprova tra qualche minuto o scrivi a clienti@asteonlineitalia.it.'); $('f').hidden = false; return; }
       if (x.servizio_attivo === false && giri > 6) { esito('In questo momento il pagamento non è disponibile. Riprova più tardi.'); $('f').hidden = false; return; }
       if (giri > 60) { esito(vai ? 'La pagina di pagamento non è pronta. Riprova tra qualche minuto.' : 'Il pagamento non risulta ancora: se hai pagato, riceverai la conferma per email.'); return; }
@@ -160,9 +160,9 @@
     var om = x.omaggio && typeof x.omaggio === 'object' ? x.omaggio : null;
     if (om) {
       var n = Number(om.schede) || 0, cod = String(om.codice || ''), fino = om.scade_il ? new Date(om.scade_il).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
-      $('g-titolo').textContent = n ? 'Schede Analisi attivate, grazie!' : 'Codice gi\u00e0 usato';
-      $('g-omaggio').textContent = n ? 'Hai attivato ' + quante(n) + ' con il codice ' + cod + ', ' + (n === 1 ? 'valida' : 'valide') + ' fino al ' + fino + '.'
-        : 'Il codice ' + cod + ' \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuove Schede Analisi.';
+      $('g-titolo').textContent = n ? '{{PRODOTTI}} attivati, grazie!' : 'Codice gi\u00e0 usato';
+      $('g-omaggio').textContent = n ? 'Hai attivato ' + quante(n) + ' con il codice ' + cod + ', ' + (n === 1 ? 'valido' : 'validi') + ' fino al ' + fino + '.'
+        : 'Il codice ' + cod + ' \u00e8 gi\u00e0 stato usato con questa email: non abbiamo attivato nuovi {{PRODOTTI}}.';
       $('g-omaggio').hidden = false;
       $('g-pacchetto').textContent = 'Codice ' + cod + (n ? ' \u00b7 ' + quante(n) + ' omaggio' : ''); $('g-r-pacchetto').hidden = false;
       $('g-validita').textContent = fino ? 'fino al ' + fino : '';
@@ -179,8 +179,8 @@
       $('g-r-importo').hidden = false;
       if (!p.ricorrente) {
         $('g-validita').textContent = p.mesi_validita + ' mesi';
-        $('g-recesso').textContent = p.schede === 1 ? 'Con la consegna della scheda il diritto di recesso si perde. I dettagli sono nelle'
-          : 'Puoi recedere entro 14 giorni con rimborso completo se hai usato al massimo una scheda, scrivendo a clienti@asteonlineitalia.it. I dettagli sono nelle';
+        $('g-recesso').textContent = p.schede === 1 ? 'Con la consegna del {{PRODOTTO}} il diritto di recesso si perde. I dettagli sono nelle'
+          : 'Puoi recedere entro 14 giorni con rimborso completo se hai usato al massimo un {{PRODOTTO}}, scrivendo a clienti@asteonlineitalia.it. I dettagli sono nelle';
       }
     }).catch(function(){});
     $('g-titolo').setAttribute('tabindex', '-1'); $('g-titolo').focus();
@@ -188,9 +188,9 @@
 
   // ── casella del recesso: il testo dipende dal prodotto (parere del legale, 8/12/2026) ──
   var RECESSO = {
-    singola: 'Chiedo che il servizio inizi subito. So che con la consegna della scheda perdo il diritto di recesso.',
-    pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo una scheda; dalla seconda scheda il diritto di recesso si perde.',
-    omaggio: 'Chiedo che il servizio inizi subito e che le schede omaggio siano attivate ora.',
+    singola: 'Chiedo che il servizio inizi subito. So che con la consegna del {{PRODOTTO}} perdo il diritto di recesso.',
+    pacchetto: 'Chiedo che il servizio inizi subito. So che posso recedere entro 14 giorni con rimborso completo solo se ho usato al massimo un {{PRODOTTO}}; dal secondo {{PRODOTTO}} il diritto di recesso si perde.',
+    omaggio: 'Chiedo che il servizio inizi subito e che i {{PRODOTTI}} omaggio siano attivati ora.',
     abbonamento: 'Chiedo che il servizio inizi subito. So che l\'abbonamento non prevede il recesso: posso disdirlo quando voglio, resta attivo fino a fine mese e poi non si rinnova.'
   };
   function testoRecesso(p){
@@ -210,16 +210,16 @@
     var cod = codicePromo(), p = prodottoScelto(), nota = $('p-promo-nota'), attivo = omaggioAttivo(), t = '';
     if (cod && omaggio && omaggio.codice === cod) {
       var n = omaggio.schede, fino = new Date(omaggio.scade_il).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' });
-      if (p && p.ricorrente) t = 'Il codice ' + cod + ' vale solo per i pacchetti di Schede Analisi, non per l\u2019abbonamento: scegli un pacchetto.';
+      if (p && p.ricorrente) t = 'Il codice ' + cod + ' vale solo per i pacchetti di {{PRODOTTI}}, non per l\u2019abbonamento: scegli un pacchetto.';
       else {
-        t = 'Codice ' + cod + ' valido: ricevi ' + quante(n) + ' omaggio, ' + (n === 1 ? 'valida' : 'valide') + ' fino al ' + fino + '. Totale 0 \u20ac: non servono i dati per la fattura.';
+        t = 'Codice ' + cod + ' valido: ricevi ' + quante(n) + ' omaggio, ' + (n === 1 ? 'valido' : 'validi') + ' fino al ' + fino + '. Totale 0 \u20ac: non servono i dati per la fattura.';
         if (p && p.schede !== n) t += ' Attenzione: il codice d\u00e0 al massimo ' + quante(n) + ' a persona, quindi scegliendo \u00ab' + p.nome + '\u00bb ricevi comunque ' + quante(n) + ', non ' + p.schede + '.';
       }
     } else if (cod && omaggio === false) t = 'Il codice ' + cod + ' non \u00e8 valido o \u00e8 scaduto. Controllalo, oppure lascia vuoto il campo per acquistare.';
     nota.textContent = t; nota.hidden = !t;
     $('p-fattura').hidden = attivo;
     $('p-nota-stripe').hidden = attivo;
-    $('f').querySelector('button[type=submit]').textContent = attivo ? 'Attiva le Schede Analisi omaggio' : 'Vai al pagamento';
+    $('f').querySelector('button[type=submit]').textContent = attivo ? 'Attiva i {{PRODOTTI}} omaggio' : 'Vai al pagamento';
     if (p) testoRecesso(p);
   }
   function controllaPromo(){
@@ -235,12 +235,12 @@
   $('p-promo').addEventListener('input', function(){ err('p-promo-err', ''); clearTimeout(attesaPromo); omaggio = null; aggiornaPromo(); attesaPromo = setTimeout(controllaPromo, 400); });
 
   // <offerta> (funzione pura, provata in test/sito-pagine-scheda-analisi.test.ts)
-  function quante(n){ n = Number(n) || 0; return n === 1 ? '1 Scheda Analisi' : n + ' Schede Analisi'; }
+  function quante(n){ n = Number(n) || 0; return n === 1 ? '1 {{PRODOTTO}}' : n + ' {{PRODOTTI}}'; }
   function descrizioneOfferta(p) {
     var dice = String(p.nome || '').indexOf(String(p.schede)) >= 0;   // il nome dice già quante schede
-    if (p.ricorrente) return (dice ? '' : 'fino a ' + p.schede + ' Schede Analisi al mese, ') + 'disdici quando vuoi';
+    if (p.ricorrente) return (dice ? '' : 'fino a ' + p.schede + ' {{PRODOTTI}} al mese, ') + 'disdici quando vuoi';
     var una = p.schede === 1;
-    return (dice ? '' : (quante(p.schede) + ', ')) + (una ? 'valida ' : 'valide ') + p.mesi_validita + ' mesi';
+    return (dice ? '' : (quante(p.schede) + ', ')) + (una ? 'valido ' : 'validi ') + p.mesi_validita + ' mesi';
   }
   // </offerta>
   // ── listino ──
@@ -252,7 +252,7 @@
       var l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('strong'), d = document.createElement('span');
       l.className = 'offerta'; i.type = 'radio'; i.name = 'prodotto'; i.value = p.prodotto; i.checked = p.prodotto === scelto;
       s.textContent = euro(p.prezzo_cent) + (p.ricorrente ? ' al mese' : '');
-      // i nomi del listino dicono già quante sono («3 Schede Analisi», «… fino a 50 Schede Analisi al mese»): sotto non si ripete
+      // se il nome del listino dice già quanti sono, sotto non si ripete
       d.className = 'muted'; d.textContent = descrizioneOfferta(p);
       i.addEventListener('change', function(){ testoRecesso(p); aggiornaPromo(); });
       if (i.checked) testoRecesso(p);
@@ -287,7 +287,7 @@
     var e3 = err('p-fattura-err', ef);
     var promo = v('p-promo').toUpperCase().replace(/\s/g, '');
     var omg = omaggioAttivo();
-    var e5 = err('p-promo-err', !promo || omg ? '' : prod && omaggio && omaggio.codice === promo ? 'Il codice vale solo per i pacchetti di Schede Analisi, non per l\u2019abbonamento.'
+    var e5 = err('p-promo-err', !promo || omg ? '' : prod && omaggio && omaggio.codice === promo ? 'Il codice vale solo per i pacchetti di {{PRODOTTI}}, non per l\u2019abbonamento.'
       : 'Il codice promozionale non \u00e8 valido o \u00e8 scaduto: controllalo o lascia vuoto il campo.');
     if (omg) { f = {}; e3 = err('p-fattura-err', ''); }
     var e4 = err('p-recesso-err', $('p-recesso').checked ? '' : 'Per procedere spunta la casella sull\'inizio immediato del servizio.');

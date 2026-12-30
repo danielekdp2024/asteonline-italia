@@ -5,6 +5,8 @@
  *   - aste/{id}.json     la scheda completa di ogni asta; per un'asta con il termine delle offerte già passato
  *                        (ASTA_SCADUTA) solo l'avviso per chi apre il link: fuori da indice, ricerca, scheda e foto
  *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
+ *     SOLO le copie corrette delle foto «approvate» (regole foto di Daniele, 28/12/2026: fotoPubblicabili); le foto
+ *     di elenchi/foto-escluse.txt (immagini Google e viste dall'alto) mai
  * Il sito è statico: legge questi file e non tocca mai il database (che resta privato).
  *
  *   npm run sito:esporta                 → dati + foto in sito/dati
@@ -15,6 +17,9 @@
  *                        vuota o non valida vale 500 (per togliere il limite: senza-limite)
  *   FOTO_VERIFICA_PER_NOTTE=1500 → aste già online di cui contare le foto sul server a ogni giro (0 = nessuna)
  *   SITO_CALO_MASSIMO=20 → con --pubblica il giro si ferma se le aste esportate sono oltre il 20% in meno di quelle online
+ *   --rifai <elenco> --rifatte <file> → ripasso (sito-mattino.yml): le gallerie già online delle aste dell'elenco si
+ *                        rifanno con le copie corrette approvate; le foto vecchie si tolgono solo dopo che le nuove sono
+ *                        sul server. In <file> le sole aste rifatte davvero (caricamento completo). Mai con --senza-foto.
  *
  * Nell'indice e nella scheda «foto» è il numero di foto ONLINE: 0 finché le foto dell'asta non sono sul sito,
  * così la pagina non mostra immagini né link verso file che non esistono. Le foto si numerano in fila (1, 2, 3…)
@@ -27,30 +32,56 @@
  * su GitHub, dove il disco riparte vuoto ogni notte, si scaricano da Drive solo le foto nuove.
  */
 import "dotenv/config";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connettiPostgres, E_PERIZIA } from "../db/repo.js";
 import { regioneSulSito } from "../fasi/contesto.js";
+import { conAccentiNeiCampiLetti } from "../perizie/accenti.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { fotoDichiarate, limiteFoto, limiteFotoValido, schedaScaduta } from "./dati.js";
 import { datiPubblici, planimetriePronte, tipologiaPubblica, verificaPubblico, type Riga } from "./pubblico.js";
-import { fotoLocali, preparaFoto } from "./foto.js";
+import { fotoDaDichiarare, fotoLocali, leggiFotoEscluse, preparaFoto, sceltaGalleria } from "./foto.js";
 import { asteConRibassi } from "./storia.js";
 import { lottiPerProcedura } from "./ribassi.js";
-import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
+import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO, type Rifacimento } from "./pubblica.js";
+import { leggiElenco } from "./togli-foto-esterne.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
 const FOTO_PER_ASTA = 8;
+/** Foto da non pubblicare mai (Daniele, 28/12/2026): immagini Google e viste dall'alto, una per una. */
+const FOTO_ESCLUSE = leggiFotoEscluse(readFileSync(new URL("../../elenchi/foto-escluse.txt", import.meta.url), "utf8"));
 
 
 
 async function main() {
   const senzaFoto = process.argv.includes("--senza-foto");
+  const opz = (nome: string) => (process.argv.includes(nome) ? process.argv[process.argv.indexOf(nome) + 1] : undefined);
+  const fileRifai = opz("--rifai"), fileRifatte = opz("--rifatte");
+  // con le foto sospese il ripasso non parte: toglierebbe le foto vecchie senza mettere le nuove (Daniele, 29/12, C1)
+  if (fileRifai && senzaFoto) throw new Error("--rifai con --senza-foto: il ripasso delle gallerie non si fa con le foto sospese");
+  if (fileRifai && !fileRifatte) throw new Error("--rifai richiede --rifatte <file>");
+  // il ripasso tocca le gallerie già online: solo con l'interruttore B acceso (Daniele, 29/12/2026)
+  if (fileRifai && process.env.RIPASSO_GALLERIE !== "accesa") throw new Error("--rifai senza RIPASSO_GALLERIE=accesa: le gallerie online non si toccano");
+  const rifai = new Set(fileRifai ? leggiElenco(readFileSync(fileRifai, "utf8")) : []);
+  const rifacimento: Rifacimento = { conFoto: new Set(), vuote: new Set() };
   const pub = process.argv.includes("--pubblica") ? await Pubblicazione.apri() : null;
   let fotoOnline = new Set(pub?.manifest.foto ?? []);
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
+  // Online va solo la copia corretta delle foto «approvate» (regole foto di Daniele, 28/12/2026). Finché la
+  // migrazione 0035 non è applicata il database non ha lo stato delle foto: tutte valgono «da controllare» e nessuna
+  // foto nuova si prepara (quelle già online restano).
+  const colonne = new Set(
+    (await conn.q<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta', 'ritagli_corretti')",
+    )).map((c) => c.column_name),
+  );
+  const conStato = colonne.has("stato") && colonne.has("drive_file_id_corretta") && colonne.has("ritagli_corretti");
+  if (!conStato) console.warn("⚠️  immagini senza stato del controllo (migrazione 0035 non applicata): nessuna foto nuova va online");
+  const campiFoto = conStato
+    ? "'stato', i.stato, 'drive_file_id_corretta', i.drive_file_id_corretta, 'ritagli_corretti', i.ritagli_corretti"
+    : "'stato', 'da_controllare', 'drive_file_id_corretta', null";
   const righe = await conn.q<Riga>(
     `select a.id_annuncio, a.categoria, a.tipologie_pvp, a.comune, a.sigla_provincia, a.provincia, a.regione,
             a.tribunale, a.procedura, a.anno_procedura, a.numero_lotto, a.indirizzo, a.descrizione,
@@ -82,7 +113,7 @@ async function main() {
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
             -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
             -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
-            (select array_agg(i.drive_file_id order by i.ordine) from immagini i
+            (select json_agg(json_build_object('drive_file_id', i.drive_file_id, ${campiFoto}) order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
             exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
@@ -105,6 +136,8 @@ async function main() {
     "select fine from esecuzioni where stato = 'ok' and fine is not null order by fine desc limit 1",
   );
   const oggi = new Date();
+  // letture salvate senza accenti («difformita», «unita'»): si correggono qui, alla pubblicazione, senza toccare il database
+  for (const r of righe) conAccentiNeiCampiLetti(r);
 
   // Aste «online» caricate prima del 14/12: si contano sul server le foto che ci sono davvero, un po' a ogni giro
   // (prima le vendite più vicine). Chi non ha nemmeno la prima foto torna tra quelle da preparare.
@@ -150,13 +183,22 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
-    const foto = (r.foto ?? []).slice(0, FOTO_PER_ASTA);
+    // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili), senza le escluse
+    // (immagini Google e viste dall'alto, 28/12). Le gallerie già online restano identiche, numero di foto compreso
+    // (Daniele, 29/12: le foto presenti nel sito non si toccano): per loro conta `tutte`, senza esclusioni né stati.
+    const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
-    const online = fotoOnline.has(id) && !r.foto_esterne;
+    // ripasso: un'asta online dell'elenco si prepara come nuova con le sole copie approvate; se il limite della notte
+    // non lo permette resta com'è (galleria vecchia, conteggio vecchio) e torna nell'elenco domani
+    // e solo a controllo finito: con le foto a metà (lotto interrotto) la galleria vecchia resta com'è (29/12, A1)
+    let rifare = rifai.has(id) && fotoOnline.has(id) && !r.foto_esterne && !!pub && scelta.finito;
+    if (rifare && scelta.daPreparare.length && !(archivio && astePreparate < limite)) rifare = false;
+    const online = fotoOnline.has(id) && !r.foto_esterne && !rifare;
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
     const dirFoto = join(USCITA, "foto", String(id));
     let preparate: number | null = null; // foto pronte in locale per il caricamento
+    const foto = online ? scelta.tutte : scelta.daPreparare;
     if (archivio && foto.length && !online) {
       if (astePreparate < limite) {
         astePreparate++;
@@ -166,7 +208,16 @@ async function main() {
       } else asteRinviate++;
     }
     if (preparate == null && !online) preparate = fotoLocali(dirFoto);
-    const nFoto = fotoDichiarate(foto.length, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
+    // asta nuova: le foto preparate; asta online: le foto sul server, con i ritagli della fase A (correzione A2, 29/12)
+    let nFoto = fotoDaDichiarare(scelta, { online, manifestNoto: !!pub, contate: online ? (fotoContate[id] ?? null) : null, preparate });
+    if (rifare) {
+      if (!foto.length) rifacimento.vuote.add(id); // tutte controllate, nessuna approvata: resta senza foto
+      else if (preparate) rifacimento.conFoto.add(id);
+      else {
+        // copie non preparate (errore di Drive): la galleria vecchia resta, si riprova al prossimo giro
+        nFoto = fotoDichiarate(scelta.tutte.length, { online: true, manifestNoto: true, contate: fotoContate[id] ?? null, preparate: null });
+      }
+    }
     // I dati pubblici li costruisce pubblico.ts, che tiene fuori occupazione, conformità e punti di attenzione.
     const { breve, scheda } = datiPubblici(r, { nFoto, oggi });
     // REGOLA OBBLIGATORIA (Daniele, 21/12/2026): se un file pubblico contiene quei valori il giro si ferma qui, prima di
@@ -216,7 +267,9 @@ async function main() {
           "Se invece il calo è vero, imposta per un giro la variabile del repository SITO_CALO_MASSIMO a 100, " +
           "lancia «Aggiorna sito (solo dati)» e poi toglila.",
       );
-    await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"));
+    const rifatte = await pub.carica(USCITA, tutte, process.argv.includes("--solo-dati"), rifacimento);
+    // solo qui, a caricamento finito: se il caricamento si interrompe il file non c'è e nessuna asta è segnata rifatta
+    if (fileRifatte) writeFileSync(fileRifatte, `# gallerie rifatte (${new Date().toISOString()})\n${rifatte.join("\n")}\n`);
   }
 }
 

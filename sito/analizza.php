@@ -48,7 +48,7 @@ const ERRORI = [
   // stesso messaggio unico di «Ho visto un annuncio» (Daniele, 21/12/2026): non si dice quale dei casi è
   'asta_non_valida' => [400, 'Asta non disponibile o annuncio non riconosciuto.'],
   'asta_non_disponibile' => [409, 'Asta non disponibile o annuncio non riconosciuto.'],
-  'consenso_scheda_mancante' => [400, 'Per ricevere la Scheda Analisi devi accettare l\'invio per email della Scheda Analisi e delle comunicazioni sulla richiesta.'],
+  'consenso_scheda_mancante' => [400, 'Per ricevere il {{PRODOTTO}} devi accettare l\'invio per email del {{PRODOTTO}} e delle comunicazioni sulla richiesta.'],
   'consensi_consulenza_mancanti' => [400, 'Per la consulenza servono entrambi i consensi: contatto per email e per telefono.'],
   'troppe_richieste' => [429, 'Hai già inviato diverse richieste: riprova tra un\'ora.'],
   'limite_giornaliero' => [503, 'In questo momento riceviamo troppe richieste. Riprova tra qualche ora.'],
@@ -56,6 +56,8 @@ const ERRORI = [
   'richiesta_non_valida' => [400, 'Richiesta non valida.'],
   'coda_piena' => [503, 'In questo momento abbiamo molte richieste: riprova tra qualche ora.'],
   'non_trovata' => [404, 'Richiesta non trovata.'],
+  // interruttore soloResidenziale (funzioni-scheda.js): stesso controllo della pagina dell'asta e del servizio
+  'solo_residenziale' => [409, 'Il {{PRODOTTO}} si prepara solo per gli immobili residenziali. Per questa asta puoi richiedere una consulenza gratuita.'],
 ];
 
 function rispondi(int $codice, array $dati): void {
@@ -64,6 +66,18 @@ function rispondi(int $codice, array $dati): void {
   exit;
 }
 function errore(int $codice, string $testo): void { rispondi($codice, ['ok' => false, 'errore' => $testo]); }
+/** L'interruttore «soloResidenziale» è acceso? Si legge dallo stesso file che lo accende nelle pagine: un solo punto. */
+function solo_residenziale(string $cartella): bool {
+  $js = @file_get_contents($cartella . '/funzioni-scheda.js');
+  return is_string($js) && preg_match('/\bsoloResidenziale\s*:\s*true\b/', $js) === 1;
+}
+/** La categoria dell'asta dalla sua scheda pubblica (dati/aste/<numero>.json); null se non si legge. */
+function categoria_asta(string $cartella, string $asta): ?string {
+  if (!preg_match('/^[1-9][0-9]{0,8}$/', $asta)) return null;
+  $j = @file_get_contents($cartella . '/dati/aste/' . $asta . '.json');
+  $d = is_string($j) ? json_decode($j, true) : null;
+  return is_array($d) && isset($d['cat']) && is_string($d['cat']) ? $d['cat'] : null;
+}
 /** Una riga «AAAA-MM-GG HH:MM | dominio» nel registro, accanto a impostazioni-coda.php. Il file comincia con un blocco
  *  PHP che termina subito: aperto dal browser non mostra nulla. Un errore di scrittura non blocca la risposta. */
 function registra_dominio(string $cartella, string $dominio): void {
@@ -125,7 +139,7 @@ if ($metodo === 'GET') {
   // Mai l'esito, la scheda o il suo link, anche se il database ne restituisse di più (migration 0015 non ancora applicata).
   if (is_array($r) && !empty($r['ok'])) {
     $r = array_intersect_key($r, array_flip(['ok', 'stato', 'posizione', 'asta_trovata', 'email', 'email_inviata', 'servizio_attivo',
-      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate', 'rintraccio']));
+      'attesa_tecnica', 'minuti', 'schede_gratuite', 'schede_pagate', 'rintraccio', 'senza_scheda']));
     if (isset($r['email']) && !preg_match('/^[^@\s]{1,2}\*\*\*@[^@\s]+$/', (string) $r['email'])) unset($r['email']);
     // Asta riconosciuta ma non più partecipabile: alla pagina va il solo numero dell'asta. Funzione a parte: se manca o
     // non risponde resta il messaggio unico di «asta non disponibile».
@@ -182,6 +196,12 @@ if (count($invii) >= MAX_ORA) errore(429, ERRORI['troppe_richieste'][1]);
 if ($asta !== '') {
   $s = rpc($imp, 'asta_scaduta', ['p_id_pvp' => (int) $asta]);
   if (is_array($s) && !empty($s['scaduta'])) rispondi(409, ['ok' => false, 'errore' => 'Asta non più disponibile.', 'asta_chiusa' => (int) $asta]);
+  // Solo immobili residenziali, quando l'interruttore è acceso: nessuna richiesta e nessun credito prenotato per le altre
+  // categorie. Se l'interruttore o la scheda pubblica non si leggono si va avanti: il servizio rifà lo stesso controllo.
+  if (solo_residenziale(__DIR__)) {
+    $cat = categoria_asta(__DIR__, $asta);
+    if ($cat !== null && $cat !== 'residenziale') rispondi(409, ['ok' => false, 'errore' => ERRORI['solo_residenziale'][1], 'solo_residenziale' => true]);
+  }
 }
 $impronta = hash('sha256', $ip . '|' . ($imp['sale_ip'] ?? 'aoi'));
 $r = $asta !== ''

@@ -89,6 +89,28 @@ export class Drive {
     return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
   }
 
+  /**
+   * Carica (o ritrova) la copia corretta di una foto: <radice>/foto corrette/<provincia>/<id_annuncio>/<nome>.jpg.
+   * L'originale non si tocca. `chiave` è l'id della riga di immagini (più «#n» per i ritagli di una pagina):
+   * se la stessa chiave è già su Drive si restituisce quel file (un giro ripetuto non crea doppioni).
+   */
+  async caricaFotoCorretta(opz: { chiave: string; idAnnuncio: number; provincia: string; nome: string; contenuto: Buffer }): Promise<{ id: string; link: string }> {
+    const esistente = await this.api.files.list({
+      q: `appProperties has { key='foto_corretta' and value='${opz.chiave.replace(/[^0-9#]/g, "")}' } and trashed=false`,
+      fields: "files(id, webViewLink)",
+      spaces: "drive",
+    });
+    const f = esistente.data.files?.[0];
+    if (f?.id) return { id: f.id, link: f.webViewLink ?? "" };
+    const padre = await this.percorso("foto corrette", opz.provincia, String(opz.idAnnuncio));
+    const creato = await this.api.files.create({
+      requestBody: { name: opz.nome, parents: [padre], appProperties: { foto_corretta: opz.chiave.replace(/[^0-9#]/g, ""), id_annuncio: String(opz.idAnnuncio) } },
+      media: { mimeType: "image/jpeg", body: Readable.from(opz.contenuto) },
+      fields: "id, webViewLink",
+    });
+    return { id: creato.data.id!, link: creato.data.webViewLink ?? "" };
+  }
+
   /** Scarica il contenuto di un file creato dall'app. */
   async scarica(fileId: string): Promise<Buffer> {
     const r = await this.api.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer" });

@@ -39,7 +39,7 @@ const ERRORI = [
   'non_trovato' => [404, 'Pagamento non trovato.'],
   'codice_non_valido' => [400, 'Il codice promozionale non è valido o è scaduto: controllalo o lascia vuoto il campo.'],
   'codice_gia_usato' => [400, 'Questo codice promozionale è già stato usato con questa email: lascia vuoto il campo per acquistare.'],
-  'codice_solo_pacchetti' => [400, 'Il codice promozionale vale solo per i pacchetti di schede, non per l\'abbonamento.'],
+  'codice_solo_pacchetti' => [400, 'Il codice promozionale vale solo per i pacchetti di {{PRODOTTI}}, non per l\'abbonamento.'],
 ];
 const CAMPI_FATTURA = ['tipo', 'nome', 'cognome', 'codice_fiscale', 'ragione_sociale', 'partita_iva', 'sdi', 'pec',
                        'indirizzo', 'cap', 'comune', 'provincia', 'nazione'];

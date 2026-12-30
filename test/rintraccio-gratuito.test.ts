@@ -179,18 +179,18 @@ describe("rintraccio gratuito: pagina e punto d'ingresso del sito", () => {
   const php = readFileSync("sito/analizza.php", "utf8");
 
   it("analizza.php lascia passare alla pagina il campo rintraccio dello stato", () => {
-    expect(php).toMatch(/'schede_gratuite', 'schede_pagate', 'rintraccio'\]/);
+    expect(php).toMatch(/'schede_gratuite', 'schede_pagate', 'rintraccio'[,\]]/);
   });
 
   it("la pagina non chiede il pagamento: conferma, avanzamento ed esito propri del rintraccio", () => {
     expect(pagina).toContain("rintraccio = x.rintraccio === true;");
-    expect(pagina).toContain("Hai usato le tue Schede Analisi gratuite. Cerchiamo comunque l\\'asta: se la troviamo ti scriviamo a ");
+    expect(pagina).toContain("Hai usato i tuoi {{PRODOTTI}} gratuiti. Cerchiamo comunque l\\'asta: se la troviamo ti scriviamo a ");
     expect(pagina).toContain("Abbiamo trovato l\\'asta: ti abbiamo scritto a ");
     expect(pagina).toContain("if (rintraccio && x.stato === 'pronta' && x.email_inviata)");
     // l'esito del rintraccio non parla di Scheda inviata, di saldo o di pacchetti
     const esito = pagina.slice(pagina.indexOf("function rintracciata("), pagina.indexOf("// 3. Scheda Analisi inviata"));
     expect(esito.length).toBeGreaterThan(300);
-    expect(esito).not.toMatch(/Scheda Analisi inviata|pagamento\.html|pacchett|acquist|Ti rest/);
+    expect(esito).not.toMatch(/PRODOTTO\}\} inviato|pagamento\.html|pacchett|acquist|Ti rest/);
   });
 
   it("asta non trovata: lo stesso messaggio unico, senza richiesta di pagamento", () => {

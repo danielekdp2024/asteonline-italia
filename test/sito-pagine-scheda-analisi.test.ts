@@ -163,7 +163,7 @@ describe("home: testi nuovi (Daniele, 21/12/2026)", () => {
     expect(chi).toBeGreaterThan(prezzi);
     const sezione = home.slice(prezzi, chi);
     for (const t of ["Il {{PRODOTTO}}: quello che ti serve per decidere", "I primi 2 {{PRODOTTI}} sono gratuiti.", "<span>1 {{PRODOTTO}}</span><strong>9 €</strong>",
-      "<span>3 {{PRODOTTI}}</span><strong>15 €</strong>", "<span>10 {{PRODOTTI}}</span><strong>19 €</strong>", "<strong>29 € al mese</strong><small>fino a 50 al mese</small>",
+      "<span>3 {{PRODOTTI}}</span><strong>15 €</strong>", "<span>10 {{PRODOTTI}}</span><strong>19 €</strong>", "<strong>29 € al mese</strong><small>fino a 20 al mese</small>",
       "Prezzi IVA inclusa. I {{PRODOTTI}} acquistati valgono 12 mesi. Hai un codice? Lo inserisci al pagamento.", 'href="pagamento.html">Acquista</a>']) expect(sezione, t).toContain(t);
   });
   it("il metodo C.A.S.A. e la citazione OMI non cambiano", () => {
@@ -289,10 +289,10 @@ describe("pagamento.html", () => {
     expect(descrizioneOfferta({ nome: "1 Dossier Asta", schede: 1, mesi_validita: 12 })).toBe("valido 12 mesi");
     expect(descrizioneOfferta({ nome: "3 Dossier Asta", schede: 3, mesi_validita: 12 })).toBe("validi 12 mesi");
     expect(descrizioneOfferta({ nome: "10 Dossier Asta", schede: 10, mesi_validita: 12 })).toBe("validi 12 mesi");
-    expect(descrizioneOfferta({ nome: "Abbonamento mensile — fino a 50 Dossier Asta al mese", schede: 50, ricorrente: true })).toBe("disdici quando vuoi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile — fino a 20 Dossier Asta al mese", schede: 20, ricorrente: true })).toBe("disdici quando vuoi");
     // se un nome del listino non dice quante sono, la riga sotto lo dice ancora
     expect(descrizioneOfferta({ nome: "Pacchetto", schede: 3, mesi_validita: 12 })).toBe("3 {{PRODOTTI}}, validi 12 mesi");
-    expect(descrizioneOfferta({ nome: "Abbonamento mensile", schede: 50, ricorrente: true })).toBe("fino a 50 {{PRODOTTI}} al mese, disdici quando vuoi");
+    expect(descrizioneOfferta({ nome: "Abbonamento mensile", schede: 20, ricorrente: true })).toBe("fino a 20 {{PRODOTTI}} al mese, disdici quando vuoi");
   });
 });
 

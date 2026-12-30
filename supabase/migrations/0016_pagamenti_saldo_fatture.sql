@@ -11,7 +11,8 @@
 -- Regole confermate da Daniele (7/12):
 -- - 2 schede gratuite una sola volta per email (non ogni mese);
 -- - pacchetti 1/3/10 validi 12 mesi dall'acquisto;
--- - abbonamento: fino a 50 schede per mese pagato, le non usate non passano al mese dopo; disdetta quando si vuole,
+-- - abbonamento: fino a 20 schede per mese pagato (erano 50 fino alla decisione del 30/12/2026; il numero sta nel listino,
+--   che il servizio scrive da prezzi.json), le non usate non passano al mese dopo; disdetta quando si vuole,
 --   attivo fino a fine periodo (gestita da Stripe);
 -- - una fattura per ogni pagamento, compreso ogni rinnovo: coda `fatture_da_emettere`, scadenza = data del pagamento
 --   + 12 giorni (confermato dal commercialista), avviso a Daniele a 3 giorni dalla scadenza.

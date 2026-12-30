@@ -1,8 +1,9 @@
 /**
  * Secondo controllo con Haiku su un ritaglio ingrandito (versione 4, regole di Daniele del 28/12/2026 sera).
- *   tipo "viso":    un ritaglio. «Si vede un viso riconoscibile di una persona vera?» Si copre il viso solo se sì:
- *                   mai sfocare per un dubbio.
- *   tipo "marchio": due ritagli della stessa zona, PRIMA e DOPO la pulizia. «Nel DOPO resta qualcosa della scritta?»
+ *   tipo "viso":    un ritaglio. «Si vede un viso riconoscibile di una persona vera?» Dal 30/12 correzione_v4.py non
+ *                   lo chiede più: il viso si sfoca se un controllo lo dà riconoscibile o è in dubbio (scelta di Daniele).
+ *   tipo "marchio": due ritagli della stessa zona, PRIMA e DOPO la pulizia. «Nel DOPO si legge ancora una parte della
+ *                   scritta o si riconosce il logo?» Aloni e macchie senza lettere vanno bene (Daniele, 30/12).
  *   tipo "scritta": un ritaglio con una scritta che Haiku ha dato come marchio «altro». «È sovrimpressa alla foto o è
  *                   una scritta vera del posto (insegna, cartello)?» Si toglie solo se sovrimpressa.
  * Uso: npx tsx scripts/controllo-foto/correzione/zoom_v4.mts <lista_zoom.json> <uscita.jsonl> <spesa.json> [tetto_usd]
@@ -42,13 +43,16 @@ così piccoli o confusi che non si potrebbe riconoscere nessuno. Rispondi viso_r
 
 const SISTEMA_MARCHIO = `Ricevi due ritagli della stessa zona di una foto di un immobile. Il primo (PRIMA) ha una scritta, un
 logo o una filigrana sovrimpressa da un portale. Il secondo (DOPO) è la stessa zona dopo la pulizia automatica.
-Domanda: nel DOPO resta qualcosa della scritta o del logo del PRIMA? Anche lettere sbiadite, contorni, aloni, sagome
-grigie o tracce di colore nello stesso punto. Le macchie e i dettagli naturali della scena, presenti anche nel PRIMA
-fuori dalla scritta, non contano. Conta invece una pulizia rovinata: al posto della scritta una macchia scura o chiara,
-una zona impastata o sbavata che nel PRIMA non c'era e che si nota (4664382/01: macchia scura sulla facciata).
-NON conta (Daniele, 29/12/2026, caso 4665024/01): una fascia o un riquadro colorato rimasto VUOTO, senza lettere, numeri
-né segni di scritta, dove prima c'era la scritta: è accettato.
-Rispondi resta: true se nel DOPO si nota ancora la scritta, una sua traccia o una macchia lasciata dalla pulizia.`;
+Domanda: nel DOPO si legge ancora una parte della scritta o si riconosce ancora il logo del PRIMA?
+Conta (resta: true): anche UNA sola lettera, cifra o pezzo di parola della scritta che si distingue, anche sbiadito o
+semitrasparente (4658261/32206: restano una «e» e una «t» di fallcoaste.it); la sagoma riconoscibile del logo, per
+esempio il martelletto, uno stemma o il disegno del marchio, anche sbiadita.
+NON conta (resta: false), regola di Daniele del 30/12/2026: aloni, macchie chiare o scure, zone impastate, sbavate o
+sfocate, toni di colore diversi, fasce o riquadri colorati rimasti vuoti, se lì non si legge nessuna lettera e non si
+riconosce il logo (4647431/7892 e 4672254/33208: solo aloni, vanno bene). Le macchie e i dettagli naturali della
+scena non contano mai.
+Rispondi resta: true solo se nel DOPO si legge ancora qualcosa della scritta o si riconosce il logo; in cosa_resta
+scrivi che cosa si legge o si riconosce.`;
 
 type Voce = { chiave: string; tipo: "viso" | "marchio" | "scritta"; img: string; img2?: string };
 const lista = JSON.parse(readFileSync(listaF, "utf8")) as Voce[];
@@ -71,7 +75,7 @@ async function una(r: Voce) {
       : r.tipo === "scritta"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "La scritta è sovrimpressa alla foto o è vera, presente sul posto?" }]
       : [{ type: "text" as const, text: "PRIMA:" }, immagine(await jpg(r.img)), { type: "text" as const, text: "DOPO:" }, immagine(await jpg(r.img2!)),
-         { type: "text" as const, text: "Nel DOPO resta qualcosa della scritta o del logo?" }];
+         { type: "text" as const, text: "Nel DOPO si legge ancora una parte della scritta o si riconosce il logo?" }];
     const m = await client.messages.parse({
       model: MODELLO, max_tokens: 1000,
       system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,

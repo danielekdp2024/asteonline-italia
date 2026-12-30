@@ -6,8 +6,16 @@ Ogni foto PVP acquisita viene controllata e corretta in automatico sul Mac mini.
 ## Percorso di una foto
 1. **Arrivo**: la foto nasce «da_controllare» (migrazione 0035) e così resta fuori dal sito.
 2. **Controllo con Haiku** (`controllo_v4.mts`): marchi dei portali, visi, targhe, nomi, immagini Google, pagine con più foto.
-3. **Secondo controllo dei visi** (`zoom_v4.mts`), sul ritaglio ingrandito. La domanda è «si vede un viso
-   riconoscibile di una persona vera?». Giacche appese, cuscini, ombre e statue non contano. Nel dubbio non si sfoca.
+3. **Visi** (scelta di Daniele del 30/12). Se è una persona vera o una foto di famiglia, anche appesa al muro, il
+   viso si sfoca nei casi seguenti:
+   - il primo controllo, il ricontrollo o il ritaglio ingrandito (`zoom_v4.mts`) lo dicono «riconoscibile»;
+   - il controllo resta in dubbio.
+
+   Il ritaglio ingrandito non annulla più gli altri pareri: **nel dubbio si sfoca**. Se la sfocatura non riesce, la
+   foto va «da guardare». Giacche appese, cuscini, ombre, statue e persone di spalle restano come sono.
+
+   I marchi fermano la foto solo se si legge ancora una lettera o un pezzo di scritta, o se si riconosce il logo.
+   Aloni e macchie senza lettere vanno bene.
 4. **Correzione** (`correzione_v4.py`):
    - marchi: si cercano con i modelli dell'archivio, o se ne trovano i tratti per luce e colore, e si tolgono con LaMa;
    - visi: si copre **solo il viso** con una sfocatura, il corpo resta;

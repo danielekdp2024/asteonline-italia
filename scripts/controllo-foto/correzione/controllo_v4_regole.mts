@@ -35,7 +35,10 @@ l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia
   o righe di testo attorno (la foto si ritaglia dopo). "planimetria".
   "mappa_o_catastale": mappe, estratti catastali, ortofoto. "immagine_google": Street View, Google Maps, Google Earth
   o simili (indizi: scritta Google, sfocature automatiche di volti o targhe, ripresa dal centro della strada, frecce
-  dell'interfaccia, vista satellitare). "vuota_o_illeggibile": nera, bianca, rotta.
+  dell'interfaccia, vista satellitare). Una vista dall'alto o aerea obliqua è "immagine_google" se ha i segni di Google
+  Earth, Maps o del satellite (3D dall'aspetto fuso o di plastica, alberi a «palloncino», interfaccia, scritta) oppure
+  se è una vista aerea e resta il dubbio. Una foto da drone chiaramente vera e una foto presa da balcone, finestra o
+  tetto sono "foto". "vuota_o_illeggibile": nera, bianca, rotta.
 - marchi: ogni logo o scritta sovrimpressa di un portale, di un'agenzia o di un istituto (IVG Istituto Vendite Giudiziarie,
   PBG, Aste Giudiziarie, Fallco, Astalegale, Google, altri), anche chiara, semitrasparente o ripetuta. Una voce per ogni
   copia ben visibile (al massimo 8). NON contano la data o l'ora della fotocamera, né le insegne vere presenti sul posto.

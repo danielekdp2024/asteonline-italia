@@ -14,10 +14,10 @@ describe("foto escluse", () => {
   it("toglie solo le foto escluse: le altre restano, nello stesso ordine", () => {
     expect(senzaEscluse(["a1234567890", "g1234567890", "b1234567890"], new Set(["g1234567890"]))).toEqual(["a1234567890", "b1234567890"]);
   });
-  it("l'elenco vero: 108 immagini (72 online e 36 oltre l'ottava foto), nessun doppione", () => {
+  it("l'elenco vero: 108 immagini del 28/12 (72 online e 36 oltre l'ottava foto) più 4681481/01 del 30/12, nessun doppione", () => {
     const testo = readFileSync("elenchi/foto-escluse.txt", "utf8");
     const s = leggiFotoEscluse(testo);
-    expect(s.size).toBe(108);
+    expect(s.size).toBe(109);
     expect(testo.split("\n").filter((r) => r.includes("non online")).length).toBe(36);
   });
   it("l'elenco delle aste con immagini Google online: 57 aste", () => {

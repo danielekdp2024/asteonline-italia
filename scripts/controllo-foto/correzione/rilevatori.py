@@ -15,11 +15,9 @@ quindi non è l'unico a decidere. Questi rilevatori danno sempre lo stesso risul
     veicolo indicato da Haiku, correzione_v4.py). Sul DOPO una targa trovata dove si è già sfocato non conta: il
     rilevatore vede ancora la forma della targa sfocata;
   - la scritta «È vietata la riproduzione in qualsiasi forma» (Fallco), con l'OCR;
-  - porte, finestre, balconi, scale e muri cambiati dalla pulizia dei marchi (Daniele, 30/12 sera: 4653009, LaMa aveva
-    cancellato una finestra e accorciato una porta): linee dritte della casa che nel PRIMA entrano nella zona del
-    marchio, continuano fuori e nel DOPO lì dentro spariscono (strutture_perse). Non vede un elemento cancellato tutto
-    intero, senza linee che escono dalla zona (la tettoia di 4658261/32206): per quello c'è la domanda a Haiku sulla
-    zona ingrandita PRIMA/DOPO (zoom_v4.mts).
+  - solo come nota nel resoconto, senza fermare la foto: linee dritte della casa (porte, finestre, balconi) che la
+    pulizia dei marchi interrompe (strutture_perse). Decisione di Daniele del 30/12 sera: se togliendo il marchio cambia
+    un elemento della casa la foto si approva lo stesso (4653009, 4664382, 4668689).
 Quello che trovano sull'originale si corregge anche se Haiku non l'ha segnalato; se sul DOPO trovano ancora qualcosa,
 la foto non si approva («da guardare»).
 """
@@ -197,8 +195,7 @@ def rileva(a, escludi_volti=(), gia_sfocate=()):
             "vietata": [list(b) for t, b in righe if VIETATA.search(t)]}
 
 
-# ---------------------------------------------------------------- porte, finestre, balconi, scale, muri
-STRUTTURA = "porte, finestre, balconi, scale o muri cambiati dalla pulizia del marchio"
+# ---------------------------------------------------------------- porte, finestre, balconi: solo nota
 
 
 def _gradienti(a):
@@ -263,29 +260,6 @@ def strutture_perse(a, b, zone):
     return out
 
 
-def linee_casa(a, zone):
-    """Maschera delle linee dritte della casa che attraversano le zone dei marchi (entrano e continuano fuori): nel
-    tentativo stretto LaMa non le tocca (Daniele, 30/12 sera)."""
-    H, W = a.shape[:2]
-    m = np.zeros((H, W), np.uint8)
-    if not zone:
-        return m > 0
-    Z = _zona((H, W), zone)
-    L = max(18, 0.03 * max(H, W))
-    sp = max(2, int(round(0.003 * max(H, W))))
-    for x0, y0, x1, y1 in _segmenti(a):
-        n = math.hypot(x1 - x0, y1 - y0)
-        if n < L:
-            continue
-        t = np.linspace(0, 1, int(n))
-        xs = np.clip(np.round(x0 + (x1 - x0) * t).astype(int), 0, W - 1)
-        ys = np.clip(np.round(y0 + (y1 - y0) * t).astype(int), 0, H - 1)
-        ins = Z[ys, xs]
-        if ins.any() and (~ins).mean() >= 0.25:
-            cv.line(m, (round(x0), round(y0)), (round(x1), round(y1)), 1, sp)
-    return m > 0
-
-
 def conta(r):
     return {k: len(v) for k, v in (r or {}).items()}
 
@@ -303,6 +277,4 @@ def problemi_locali(r):
         out.append(f"il rilevatore trova ancora una targa ({len(r['targhe_rilevatore'])})")
     if r.get("vietata"):
         out.append("si legge ancora «È vietata la riproduzione in qualsiasi forma»")
-    if r.get("strutture"):
-        out.append(f"{STRUTTURA} ({len(r['strutture'])} linee perse)")
     return out

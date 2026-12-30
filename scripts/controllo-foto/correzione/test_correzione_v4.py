@@ -190,8 +190,7 @@ class RilevatoreTarghe(unittest.TestCase):
 
 
 class PorteEFinestre(unittest.TestCase):
-    """Daniele, 30/12 sera (4653009/24250): togliendo il marchio LaMa aveva cancellato una finestra e accorciato una
-    porta. Porte, finestre, balconi, scale e muri non devono sparire, comparire o cambiare forma; aloni e macchie sì."""
+    """Linee della casa interrotte dalla pulizia dei marchi: dal 30/12 sera solo una nota nel resoconto (Daniele)."""
 
     def _muro(self):
         import numpy as np
@@ -213,27 +212,36 @@ class PorteEFinestre(unittest.TestCase):
         b[40:90, 200:300] = 150                    # alone sul muro, lontano dalla porta
         self.assertEqual(R.strutture_perse(a, b, [[190, 30, 320, 100]]), [])
 
-    def test_linee_della_casa_protette_nel_tentativo_stretto(self):
-        import rilevatori as R
-        m = R.linee_casa(self._muro(), [[90, 80, 220, 180]])
-        self.assertTrue(m[150, 120] or m[150, 119] or m[150, 121])    # bordo sinistro della porta, dentro la zona
-        self.assertFalse(m[50, 300])
-
-    def test_linee_perse_fermano_la_foto_e_il_tentativo_dopo_e_stretto(self):
+    def test_linee_perse_sono_solo_una_nota(self):
+        # Daniele, 30/12 sera: porte e finestre cambiate non fermano la foto
         loc = {"volti": [], "targhe": [], "targhe_rilevatore": [], "vietata": [], "strutture": [[120, 100, 120, 320, 80]]}
-        pr = V.problemi(esito([]), None, loc)
-        self.assertTrue(pr)
-        self.assertTrue(V.serve_stretta(pr))
-        self.assertFalse(V.serve_stretta(["traccia del marchio nella zona ingrandita: una e"]))
+        self.assertEqual(V.problemi(esito([]), None, loc), [])
 
-    def test_haiku_dice_forma_cambiata(self):
+
+class ZoneDeiMarchi(unittest.TestCase):
+    """Daniele, 30/12 sera: si ricontrollano tutte le zone dei marchi, non solo le 4 più grandi (4664382/6898: 10)."""
+
+    def _dieci(self):
+        # 10 zone come in 4664382/6898 (856 x 662): loghi, scritte e le due righe in basso
+        return [[184, 394, 316, 440], [495, 272, 640, 323], [167, 504, 681, 595], [97, 0, 390, 91], [185, 602, 714, 653],
+                [600, 100, 700, 140], [20, 200, 90, 240], [400, 150, 470, 190], [760, 300, 840, 340], [300, 300, 360, 330]]
+
+    def test_dieci_zone_tutte_coperte(self):
+        zone = self._dieci()
+        gg = V.gruppi_zone(zone, 662, 856)
+        self.assertLess(len(gg), 10)               # le vicine si uniscono
+        for z in zone:
+            self.assertTrue(any(g[0] <= z[0] and g[1] <= z[1] and g[2] >= min(z[2], 856) and g[3] >= min(z[3], 662) for g in gg), z)
+
+    def test_zona_non_ricontrollata_ferma_la_foto(self):
+        gg = V.gruppi_zone(self._dieci(), 662, 856)
         e = esito([])
-        e["zoom_marchi"] = [{"resta": False, "cosa_resta": "", "forma": True, "cosa_forma": "tettoia sparita"}]
-        pr = V.problemi(e)
-        self.assertTrue(any("tettoia sparita" in p for p in pr))
-        self.assertTrue(V.serve_stretta(pr))
-        e["zoom_marchi"] = [{"resta": False, "cosa_resta": "", "forma": False, "cosa_forma": ""}]
-        self.assertEqual(V.problemi(e), [])        # 4668689/32417: macchia sull'albero, va bene
+        e["zoom_marchi"] = [{"resta": False, "cosa_resta": ""} for _ in gg[:-1]]
+        self.assertTrue(any("non ricontrollate" in p for p in V.problemi(e, zone_zoom=gg)))
+        e["zoom_marchi"].append({"resta": False, "cosa_resta": ""})
+        self.assertEqual(V.problemi(e, zone_zoom=gg), [])
+        e["zoom_marchi"][-1] = {"resta": None, "cosa_resta": "zona non controllata"}
+        self.assertTrue(V.problemi(e, zone_zoom=gg))
 
 
 class TargaSulPuntoSbagliato(unittest.TestCase):

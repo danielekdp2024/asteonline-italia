@@ -474,14 +474,18 @@ def togli_nomi(a, e, larga, fatto):
 
 
 # ---------------------------------------------------------------- marchi
-def togli_marchi(a, e, larga, fatto, zone=None, stretta=False):
-    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito).
-    stretta (Daniele, 30/12 sera, 4653009): la pulizia di prima ha cambiato porte, finestre, balconi o scale; si rifà
-    sui soli tratti del marchio, una passata, e LaMa non tocca le linee dritte della casa che attraversano la zona."""
+def togli_marchi(a, e, larga, fatto, zone=None):
+    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito)."""
     H, W = a.shape[:2]
     zone = [] if zone is None else zone
     copie = MA.trova(a)
     b = a
+    if copie:
+        b, f = MA.pulisci(a, copie, larga)
+        fatto += f
+        for c in copie:
+            zone.append([c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]])
+    # marchi indicati da Haiku dove nessun modello ha trovato nulla: tratti nel riquadro (luce e colore), due passate
     coperti = np.zeros((H, W), bool)
     for c in copie:
         coperti[c["y"]:c["y"] + c["h"], c["x"]:c["x"] + c["w"]] = True
@@ -490,54 +494,45 @@ def togli_marchi(a, e, larga, fatto, zone=None, stretta=False):
         if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
             continue
         bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
-        Rq = rett((H, W), bx)
+        R = rett((H, W), bx)
         # al primo tentativo una scritta dentro un marchio già trovato col modello si lascia al modello; ai tentativi
         # dopo si ripulisce anche lì (4653733/02: restava una «e» della filigrana IVG)
-        if Rq.sum() == 0 or (not larga and (Rq & coperti).sum() > 0.4 * Rq.sum()):
+        if R.sum() == 0 or (not larga and (R & coperti).sum() > 0.4 * R.sum()):
             continue
-        if Rq.mean() > 0.35:            # riquadro troppo grande per una scritta: lo decide il ricontrollo
+        if R.mean() > 0.35:            # riquadro troppo grande per una scritta: lo decide il ricontrollo
             continue
         riq.append(bx)
-    scatole = [[c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]] for c in copie] + [list(map(int, bx)) for bx in riq]
-    proteggi = R.linee_casa(a, scatole) if stretta else None
-    if copie:
-        b, f = MA.pulisci(a, copie, larga and not stretta, stretta, proteggi)
-        fatto += f
-    zone += scatole[:len(copie)]
     if riq:
         tutto = np.zeros((H, W), bool)
-        for _ in range(1 if stretta else 2):
+        for _ in range(2):
             m = np.zeros((H, W), bool)
             for bx in riq:
                 m |= tratti_scritta(b, bx)
             if m.mean() < 1e-5:
                 break
-            md = C.dilata(m, 1 if stretta else 3 if larga else 2)
-            if proteggi is not None:
-                md &= ~proteggi
+            md = C.dilata(m, 3 if larga else 2)
             b = MA.lama(b, md)
             tutto |= md
         b = spegni_colore(b, tutto)
-        zone += scatole[len(copie):]
-        fatto.append(f"scritta sovrimpressa senza modello: LaMa sui tratti nel riquadro di Haiku ({len(riq)})"
-                     + (", tentativo stretto" if stretta else ""))
+        zone += [list(map(int, bx)) for bx in riq]
+        fatto.append(f"scritta sovrimpressa senza modello: LaMa sui tratti nel riquadro di Haiku ({len(riq)})")
     return b, copie
 
 
-def correggi(a, e, larga=False, locali=None, sfocati=None, stretta=False, strutture=None):
+def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None):
     """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui.
     sfocati: dizionario {"visi": [], "targhe": []} in cui si registrano le zone sfocate (x, y, w, h) in pixel.
-    stretta: pulizia dei marchi sui soli tratti (togli_marchi). strutture: lista in cui si aggiungono le linee della
-    casa perse con la pulizia dei marchi (rilevatori.strutture_perse, prima di sfocare visi e targhe)."""
+    linee: lista in cui si aggiungono le linee della casa interrotte dalla pulizia dei marchi (solo nota nel resoconto:
+    dal 30/12 sera porte e finestre cambiate non fermano la foto, decisione di Daniele)."""
     sfocati = {"visi": [], "targhe": []} if sfocati is None else sfocati
     H, W = a.shape[:2]
     if locali is None:
         locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
-    b, copie = togli_marchi(a, e, larga and not stretta, fatto, zone, stretta)
+    b, copie = togli_marchi(a, e, larga, fatto, zone)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
-    if strutture is not None:
-        strutture += R.strutture_perse(a, b, zone)
+    if linee is not None:
+        linee += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"])
     b = togli_targhe(b, e, larga, fatto, locali["targhe"] + locali.get("targhe_rilevatore", []), sfocati["targhe"])
     b = togli_nomi(b, e, larga, fatto)
@@ -549,10 +544,12 @@ ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria":
            "mappa_o_catastale": "mappa o estratto catastale: non va in galleria", "vuota_o_illeggibile": "foto vuota o illeggibile"}
 
 
-def problemi(e, residui=None, locali=None, zone_visi=None):
+def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None):
     """Che cosa impedisce di approvare la foto (lista vuota = pulita).
     locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva.
-    zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi."""
+    zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi.
+    zone_zoom: ritagli delle zone dei marchi da ricontrollare ingranditi (gruppi_zone); se uno non ha la risposta di
+    Haiku la foto non si approva (Daniele, 30/12 sera)."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     out = []
@@ -580,19 +577,40 @@ def problemi(e, residui=None, locali=None, zone_visi=None):
     zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
     if zm:
         out.append("traccia del marchio nella zona ingrandita: " + "; ".join((z.get("cosa_resta") or "verifica non riuscita") for z in zm)[:160])
-    # porte, finestre, balconi, scale e muri non devono sparire, comparire o cambiare forma (Daniele, 30/12 sera)
-    zf = [z for z in e.get("zoom_marchi", []) if z.get("forma") is True]
-    if zf:
-        out.append(f"{R.STRUTTURA}: " + "; ".join((z.get("cosa_forma") or "") for z in zf)[:160])
+    if zone_zoom and e["tipo"] == "foto":
+        fatte = sum(1 for z in e.get("zoom_marchi", []) if z.get("resta") is not None)
+        if fatte < len(zone_zoom):
+            out.append(f"zone del marchio non ricontrollate ingrandite ({len(zone_zoom) - fatte} su {len(zone_zoom)})")
     out += R.problemi_locali(locali)
     if residui:
         out.append("il modello del marchio si ritrova ancora: " + ", ".join(sorted({MA._nome(c["modello"]) for c in residui})))
     return out
 
 
-def serve_stretta(probl):
-    """Il tentativo dopo si fa stretto se questo ha cambiato porte, finestre, balconi, scale o muri."""
-    return any(p.startswith(R.STRUTTURA) for p in probl)
+def gruppi_zone(zone, H, W):
+    """Ritagli da ricontrollare ingranditi per le zone dei marchi [x0,y0,x1,y1] in pixel. Prima si controllavano solo le
+    4 zone più grandi (4664382/6898 ne ha 10, Daniele 30/12 sera): ora tutte, ma le zone vicine si uniscono in un solo
+    ritaglio, purché il ritaglio unito non sia molto più grande dei due separati, per non alzare troppo la spesa.
+    Restituisce [X0,Y0,X1,Y1] in pixel; ogni zona sta dentro almeno un ritaglio."""
+    rr = [list(_ritaglio_wh(H, W, z, 1.3, 0.06)) for z in zone]
+    pad = 0.02 * max(H, W)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    unito = True
+    while unito:
+        unito = False
+        for i in range(len(rr)):
+            for j in range(i + 1, len(rr)):
+                a, b = rr[i], rr[j]
+                vicini = a[0] - pad <= b[2] and b[0] - pad <= a[2] and a[1] - pad <= b[3] and b[1] - pad <= a[3]
+                u = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                if vicini and area(u) <= 1.3 * (area(a) + area(b)):
+                    rr[i] = u
+                    del rr[j]
+                    unito = True
+                    break
+            if unito:
+                break
+    return rr
 
 
 def gia_sfocato(viso, zone):
@@ -703,7 +721,6 @@ def correggi_fase(cart, n, solo=None):
             if e is None:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": ["controllo Haiku non riuscito"]}) + "\n")
                 continue
-            stretta = False
             if n == 1:
                 a = C.carica(path)
                 base_e = e
@@ -714,11 +731,8 @@ def correggi_fase(cart, n, solo=None):
                     continue
                 er = ric.get(i)
                 res = p.get("residui", [])
-                pr = problemi(er, res, p.get("locali_dopo"), p.get("zone_visi"))
-                if not pr:
+                if not problemi(er, res, p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom")):
                     continue                                   # già approvata al primo giro
-                # porte o finestre cambiate: tentativo stretto, e stretto resta anche dopo (Daniele, 30/12 sera)
-                stretta = bool(p.get("stretta")) or serve_stretta(pr)
                 # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
                 # che aveva visto nel PRIMA, e maschere più larghe
                 a = C.carica(path)
@@ -732,12 +746,11 @@ def correggi_fase(cart, n, solo=None):
                 esc = escludi_volti(base_e, *a.shape[:2])
                 loc = R.rileva(a, esc)
                 sf = {"visi": [], "targhe": []}
-                st = []
-                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, stretta=stretta, strutture=st)
+                linee = []
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, linee=linee)
                 # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale); una targa
                 # trovata dove si è già sfocato non conta (il rilevatore vede ancora la forma della targa)
-                loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else dict(loc)
-                loc_dopo["strutture"] = st
+                loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else loc
             except C.VisionErrore as err:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
                 continue
@@ -752,7 +765,8 @@ def correggi_fase(cart, n, solo=None):
                  "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res],
                  "locali_prima": R.conta(loc), "locali_dopo": loc_dopo,
                  "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
-                 "stretta": stretta}
+                 "zone_zoom": gruppi_zone(zone, *a.shape[:2]) if corr and zone else [],
+                 "nota_linee_casa": linee}
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
             fo.flush()
             print(i, r["stato"], "; ".join(fatto)[:160], r["s"], "residui", len(res), flush=True)
@@ -843,12 +857,12 @@ def perizia(cart):
     os.makedirs(f"{cart}/perizia", exist_ok=True)
     cache, out, lp = {}, {}, []
     for i, p in P1.items():
-        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"))
+        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"))
         p2 = P2.get(i)
-        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"))
+        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"), p2.get("zone_zoom"))
         p3 = P3.get(i)
-        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"))
-        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"))):
+        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"), p3.get("zone_zoom"))
+        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"))):
             continue
         padre = i.split("#")[0]
         asta = padre.split("/")[0]
@@ -902,20 +916,20 @@ def esiti(cart):
             return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
         if p1.get("stato") == "da_guardare":
             return {"stato": "da_guardare", "fatto": [], "problemi": p1.get("problemi", []), "dopo": None}
-        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"), p1.get("zone_visi"))
+        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"), p1.get("zone_visi"), p1.get("zone_zoom"))
         if p1.get("stato") == "intatta" and not pr1:
             return {"stato": "approvata", "fatto": ["nulla da correggere"], "problemi": [], "dopo": None, "tentativi": 0}
         # intatta ma il ricontrollo vede ancora qualcosa: vale il secondo (e terzo) tentativo, come per le corrette
         if not pr1:
             return {"stato": "approvata", "fatto": p1["fatto"], "problemi": [], "dopo": f"dopo1/{nome_f(i)}.jpg", "tentativi": 1, "s": p1.get("s")}
         if p2:
-            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"))
+            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"), p2.get("zone_zoom"))
             if not pr2:
                 return {"stato": "approvata", "fatto": p2["fatto"], "problemi": [], "dopo": f"dopo2/{nome_f(i)}.jpg", "tentativi": 2,
                         "s": round(p1.get("s", 0) + p2.get("s", 0), 1)}
             p3 = P3.get(i)
             if p3:
-                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"))
+                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"), p3.get("zone_zoom"))
                 if not pr3:
                     return {"stato": "approvata", "fatto": p3["fatto"], "problemi": [], "dopo": f"dopo3/{nome_f(i)}.jpg", "tentativi": 3,
                             "s": round(p1.get("s", 0) + p2.get("s", 0) + p3.get("s", 0), 1)}
@@ -1058,7 +1072,10 @@ def raddrizza(cart):
 
 # ---------------------------------------------------------------- secondo controllo su ritagli ingranditi
 def _ritaglio(a, bx, k, minimo):
-    H, W = a.shape[:2]
+    return _ritaglio_wh(*a.shape[:2], bx, k, minimo)
+
+
+def _ritaglio_wh(H, W, bx, k, minimo):
     x0, y0, x1, y1 = bx
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     w, h = max((x1 - x0) * k, minimo * W), max((y1 - y0) * k, minimo * H)
@@ -1123,9 +1140,8 @@ def zoom(cart, fase):
                 if o.shape[:2] != a.shape[:2]:
                     continue
                 H, W = a.shape[:2]
-                zz = sorted(pr["zone_marchi"], key=lambda z: -(z[2] - z[0]) * (z[3] - z[1]))[:4]
-                for k, z in enumerate(zz):
-                    R = _ritaglio(a, z, 1.3, 0.06)
+                zz = pr.get("zone_zoom") or gruppi_zone(pr["zone_marchi"], H, W)
+                for k, R in enumerate(zz):
                     q1, q2 = f"{d}/{nome_f(i)}_m{k}_prima.jpg", f"{d}/{nome_f(i)}_m{k}_dopo.jpg"
                     _salva_ingrandito(o, R, q1)
                     _salva_ingrandito(a, R, q2)
@@ -1139,6 +1155,9 @@ def applica(cart, fase):
     """Scrive l'esito del secondo controllo dentro il controllo della fase: persona["zoom"] = True/False (None se la
     verifica non è riuscita) ed esito["zoom_marchi"]."""
     Z = {r["chiave"]: r.get("esito") for r in leggi_jsonl(f"{cart}/zoom_{fase}.jsonl")}
+    # le zone preparate ma senza risposta (errore, tetto) restano «non controllate»: la foto non si approva
+    lz = f"{cart}/lista_zoom_{fase}.json"
+    attese = {x["chiave"] for x in json.load(open(lz))} if os.path.exists(lz) else set()
     files, _ = _fase(cart, fase)
     n = 0
     for f in files:
@@ -1159,9 +1178,9 @@ def applica(cart, fase):
                     z = Z.get(f"{i}|s{k}")
                     m["zoom"] = None if z is None else bool(z["sovrimpressa"])
                     m["zoom_nota"] = (z or {}).get("cosa_e")
-            zm = [{"resta": (Z[c] or {}).get("resta"), "cosa_resta": (Z[c] or {}).get("cosa_resta"),
-                   "forma": (Z[c] or {}).get("forma_cambiata"), "cosa_forma": (Z[c] or {}).get("cosa_cambia")}
-                  for c in sorted(Z) if c.startswith(f"{i}|m")]
+            chiavi = sorted({c for c in Z if c.startswith(f"{i}|m")} | {c for c in attese if c.startswith(f"{i}|m")})
+            zm = [{"resta": (Z.get(c) or {}).get("resta"), "cosa_resta": (Z.get(c) or {}).get("cosa_resta") or ("zona non controllata" if Z.get(c) is None else None)}
+                  for c in chiavi]
             if zm:
                 e["zoom_marchi"] = zm
         with open(f, "w") as fo:

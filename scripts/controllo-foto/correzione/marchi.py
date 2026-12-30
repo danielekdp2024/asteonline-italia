@@ -218,11 +218,16 @@ def _incolla(shape, mm, c, dil=0):
     return out
 
 
-def maschera(shape, copie, larga=False):
+def maschera(shape, copie, larga=False, stretta=False):
+    """stretta (Daniele, 30/12 sera): solo i tratti del marchio, allargati di un pixel, senza margine: si usa quando
+    la pulizia normale ha cambiato porte, finestre, balconi o scale."""
     H, W = shape
     m = np.zeros((H, W), bool)
     for c in copie:
         mm = modelli()[c["modello"]]
+        if stretta:
+            m |= _incolla((H, W), mm["tratti"], c, max(1, int(round(c["w"] / mm["hp"].shape[1]))))
+            continue
         d = max(2, int(round(c["w"] / mm["hp"].shape[1] * (4 if larga else 2))))
         if larga:
             d += max(2, int(0.004 * max(H, W)))
@@ -330,8 +335,9 @@ def _sottrai_forma(a, c, mm):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def pulisci(a, copie, larga=False):
-    """Toglie i marchi trovati. Restituisce (foto, cosa è stato fatto)."""
+def pulisci(a, copie, larga=False, stretta=False, proteggi=None):
+    """Toglie i marchi trovati. Restituisce (foto, cosa è stato fatto).
+    stretta: maschera sui soli tratti del marchio; proteggi: pixel che LaMa non deve toccare (linee della casa)."""
     if not copie:
         return a, []
     H, W = a.shape[:2]
@@ -368,8 +374,10 @@ def pulisci(a, copie, larga=False):
                 m_lama |= cv.dilate(F.astype(np.uint8), ker).astype(bool) & ~cv.erode(F.astype(np.uint8), ker).astype(bool)
             fatto.append(f"{_nome(nome)}: sottrazione della goccia e LaMa sulle lettere ({len(cs)})")
         else:
-            m_lama |= maschera((H, W), cs, larga)
-            fatto.append(f"{_nome(nome)}: LaMa sui tratti ({len(cs)})")
+            m_lama |= maschera((H, W), cs, larga, stretta)
+            fatto.append(f"{_nome(nome)}: LaMa sui tratti ({len(cs)})" + (", tentativo stretto" if stretta else ""))
+    if proteggi is not None:
+        m_lama &= ~proteggi
     b = lama(b, m_lama)
     return b, fatto
 

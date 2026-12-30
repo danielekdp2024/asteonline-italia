@@ -189,5 +189,69 @@ class RilevatoreTarghe(unittest.TestCase):
         self.assertLessEqual(R.CONF_TARGA, 0.36)          # la targa mezza coperta di 4647914/9453 ha 0,36
 
 
+class PorteEFinestre(unittest.TestCase):
+    """Daniele, 30/12 sera (4653009/24250): togliendo il marchio LaMa aveva cancellato una finestra e accorciato una
+    porta. Porte, finestre, balconi, scale e muri non devono sparire, comparire o cambiare forma; aloni e macchie sì."""
+
+    def _muro(self):
+        import numpy as np
+        a = np.full((400, 400, 3), 170, np.uint8)
+        a[100:320, 120:180] = 60                   # porta scura alta 220 px
+        return a
+
+    def test_porta_accorciata_si_trova(self):
+        import rilevatori as R
+        a = self._muro()
+        b = a.copy()
+        b[100:180, 110:190] = 170                  # la pulizia del marchio cancella la parte alta della porta
+        self.assertTrue(R.strutture_perse(a, b, [[90, 80, 220, 180]]))
+
+    def test_alone_sul_muro_va_bene(self):
+        import rilevatori as R
+        a = self._muro()
+        b = a.copy()
+        b[40:90, 200:300] = 150                    # alone sul muro, lontano dalla porta
+        self.assertEqual(R.strutture_perse(a, b, [[190, 30, 320, 100]]), [])
+
+    def test_linee_della_casa_protette_nel_tentativo_stretto(self):
+        import rilevatori as R
+        m = R.linee_casa(self._muro(), [[90, 80, 220, 180]])
+        self.assertTrue(m[150, 120] or m[150, 119] or m[150, 121])    # bordo sinistro della porta, dentro la zona
+        self.assertFalse(m[50, 300])
+
+    def test_linee_perse_fermano_la_foto_e_il_tentativo_dopo_e_stretto(self):
+        loc = {"volti": [], "targhe": [], "targhe_rilevatore": [], "vietata": [], "strutture": [[120, 100, 120, 320, 80]]}
+        pr = V.problemi(esito([]), None, loc)
+        self.assertTrue(pr)
+        self.assertTrue(V.serve_stretta(pr))
+        self.assertFalse(V.serve_stretta(["traccia del marchio nella zona ingrandita: una e"]))
+
+    def test_haiku_dice_forma_cambiata(self):
+        e = esito([])
+        e["zoom_marchi"] = [{"resta": False, "cosa_resta": "", "forma": True, "cosa_forma": "tettoia sparita"}]
+        pr = V.problemi(e)
+        self.assertTrue(any("tettoia sparita" in p for p in pr))
+        self.assertTrue(V.serve_stretta(pr))
+        e["zoom_marchi"] = [{"resta": False, "cosa_resta": "", "forma": False, "cosa_forma": ""}]
+        self.assertEqual(V.problemi(e), [])        # 4668689/32417: macchia sull'albero, va bene
+
+
+class TargaSulPuntoSbagliato(unittest.TestCase):
+    def test_4596143_fascia_su_tutto_il_veicolo(self):
+        # 4596143/14302 ritaglio 2: Haiku mette la targa sul fianco del furgone, la targa vera è sul muso (a destra)
+        import numpy as np
+        from unittest import mock
+        a = np.random.default_rng(1).integers(0, 255, (331, 541, 3), dtype=np.uint8)
+        e = esito([])
+        e["targhe"] = [{"targa_leggibile": False, "dove_veicolo": [200, 640, 330, 750], "dove_targa": [215, 695, 255, 730]}]
+        zone = []
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):
+            V.togli_targhe(a, e, False, [], sfocate=zone)
+        x, y, w, h = zone[0]
+        self.assertLessEqual(x, 162)
+        self.assertGreaterEqual(x + w, 175)       # il muso del furgone (targa vera verso x 162-173)
+        self.assertTrue(y <= 236 <= y + h)
+
+
 if __name__ == "__main__":
     unittest.main()

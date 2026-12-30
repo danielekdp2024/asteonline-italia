@@ -4,6 +4,8 @@
  *                   lo chiede più: il viso si sfoca se un controllo lo dà riconoscibile o è in dubbio (scelta di Daniele).
  *   tipo "marchio": due ritagli della stessa zona, PRIMA e DOPO la pulizia. «Nel DOPO si legge ancora una parte della
  *                   scritta o si riconosce il logo?» Aloni e macchie senza lettere vanno bene (Daniele, 30/12).
+ *                   Dal 30/12 sera anche: «porte, finestre, balconi, scale, tettoie o muri sono spariti, comparsi o
+ *                   hanno cambiato forma?» (4653009: LaMa aveva cancellato una finestra e accorciato una porta).
  *   tipo "scritta": un ritaglio con una scritta che Haiku ha dato come marchio «altro». «È sovrimpressa alla foto o è
  *                   una scritta vera del posto (insegna, cartello)?» Si toglie solo se sovrimpressa.
  * Uso: npx tsx scripts/controllo-foto/correzione/zoom_v4.mts <lista_zoom.json> <uscita.jsonl> <spesa.json> [tetto_usd]
@@ -25,7 +27,10 @@ const prezzo = (i: number, o: number) => (i * 0.1 + o * 0.5) / 1e6;
 const client = new Anthropic({ maxRetries: 4 });
 
 const Viso = z.object({ viso_riconoscibile: z.boolean(), cosa_vedi: z.string().describe("al massimo 12 parole") });
-const Marchio = z.object({ resta: z.boolean(), cosa_resta: z.string().describe("al massimo 12 parole") });
+const Marchio = z.object({
+  resta: z.boolean(), cosa_resta: z.string().describe("al massimo 12 parole"),
+  forma_cambiata: z.boolean(), cosa_cambia: z.string().describe("al massimo 12 parole; vuoto se non cambia niente"),
+});
 const Scritta = z.object({ sovrimpressa: z.boolean(), cosa_e: z.string().describe("al massimo 12 parole") });
 
 const SISTEMA_SCRITTA = `Guardi un ritaglio ingrandito di una foto di un immobile. Domanda: c'è una scritta, un logo o una
@@ -52,7 +57,14 @@ sfocate, toni di colore diversi, fasce o riquadri colorati rimasti vuoti, se lì
 riconosce il logo (4647431/7892 e 4672254/33208: solo aloni, vanno bene). Le macchie e i dettagli naturali della
 scena non contano mai.
 Rispondi resta: true solo se nel DOPO si legge ancora qualcosa della scritta o si riconosce il logo; in cosa_resta
-scrivi che cosa si legge o si riconosce.`;
+scrivi che cosa si legge o si riconosce.
+Seconda domanda (forma_cambiata), regola di Daniele del 30/12/2026 sera: la pulizia non deve cambiare la casa.
+forma_cambiata: true se nel DOPO, rispetto al PRIMA, una porta, una finestra, un balcone, una ringhiera, una scala,
+una tettoia, un muro o un altro elemento della costruzione è sparito, è comparso o ha cambiato forma: per esempio una
+finestra cancellata, una porta accorciata, una tettoia sparita, una ringhiera impastata (4653009/24250, 4658261/32206,
+4664382/6898). Guarda le forme, non i colori: aloni, macchie, toni diversi e zone un po' sfocate sul muro, sul cielo
+o sulle piante NON contano (4668689/32417: macchia sull'albero, va bene). Se forma_cambiata è true, in cosa_cambia
+scrivi quale elemento e come.`;
 
 type Voce = { chiave: string; tipo: "viso" | "marchio" | "scritta"; img: string; img2?: string };
 const lista = JSON.parse(readFileSync(listaF, "utf8")) as Voce[];
@@ -75,7 +87,7 @@ async function una(r: Voce) {
       : r.tipo === "scritta"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "La scritta è sovrimpressa alla foto o è vera, presente sul posto?" }]
       : [{ type: "text" as const, text: "PRIMA:" }, immagine(await jpg(r.img)), { type: "text" as const, text: "DOPO:" }, immagine(await jpg(r.img2!)),
-         { type: "text" as const, text: "Nel DOPO si legge ancora una parte della scritta o si riconosce il logo?" }];
+         { type: "text" as const, text: "Nel DOPO si legge ancora una parte della scritta o si riconosce il logo? E porte, finestre, balconi, scale, tettoie o muri sono spariti, comparsi o hanno cambiato forma?" }];
     const m = await client.messages.parse({
       model: MODELLO, max_tokens: 1000,
       system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,

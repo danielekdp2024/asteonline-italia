@@ -398,6 +398,11 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None):
         mo = max(int(w * (0.8 if larga else 0.5)), int(0.02 * W))
         fx0 = max(vx0, x0 - mo)
         fx1 = min(vx1, x1 + mo) if vx1 > vx0 + 4 else x1 + mo
+        # targa non trovata: il riquadro della targa di Haiku può essere sul punto sbagliato del veicolo (4596143/14302
+        # ritaglio 2: sfocato il fianco del furgone, la targa è sul muso). La fascia prende tutta la larghezza del
+        # veicolo, davanti e dietro (Daniele, 30/12 sera)
+        if vx1 > vx0 + 4 and vx0 <= x0 <= vx1:
+            fx0, fx1 = min(fx0, vx0), max(fx1, vx1)
         # margine minimo: sulle foto piccole il riquadro di Haiku è spostato di qualche pixel (4656992/186)
         mv = max(int(h * (1.5 if larga else 1.0)), int(0.03 * H))
         fy0, fy1 = max(0, y0 - mv), min(H, y1 + mv)
@@ -469,18 +474,14 @@ def togli_nomi(a, e, larga, fatto):
 
 
 # ---------------------------------------------------------------- marchi
-def togli_marchi(a, e, larga, fatto, zone=None):
-    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito)."""
+def togli_marchi(a, e, larga, fatto, zone=None, stretta=False):
+    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito).
+    stretta (Daniele, 30/12 sera, 4653009): la pulizia di prima ha cambiato porte, finestre, balconi o scale; si rifà
+    sui soli tratti del marchio, una passata, e LaMa non tocca le linee dritte della casa che attraversano la zona."""
     H, W = a.shape[:2]
     zone = [] if zone is None else zone
     copie = MA.trova(a)
     b = a
-    if copie:
-        b, f = MA.pulisci(a, copie, larga)
-        fatto += f
-        for c in copie:
-            zone.append([c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]])
-    # marchi indicati da Haiku dove nessun modello ha trovato nulla: tratti nel riquadro (luce e colore), due passate
     coperti = np.zeros((H, W), bool)
     for c in copie:
         coperti[c["y"]:c["y"] + c["h"], c["x"]:c["x"] + c["w"]] = True
@@ -489,41 +490,54 @@ def togli_marchi(a, e, larga, fatto, zone=None):
         if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
             continue
         bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
-        R = rett((H, W), bx)
+        Rq = rett((H, W), bx)
         # al primo tentativo una scritta dentro un marchio già trovato col modello si lascia al modello; ai tentativi
         # dopo si ripulisce anche lì (4653733/02: restava una «e» della filigrana IVG)
-        if R.sum() == 0 or (not larga and (R & coperti).sum() > 0.4 * R.sum()):
+        if Rq.sum() == 0 or (not larga and (Rq & coperti).sum() > 0.4 * Rq.sum()):
             continue
-        if R.mean() > 0.35:            # riquadro troppo grande per una scritta: lo decide il ricontrollo
+        if Rq.mean() > 0.35:            # riquadro troppo grande per una scritta: lo decide il ricontrollo
             continue
         riq.append(bx)
+    scatole = [[c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]] for c in copie] + [list(map(int, bx)) for bx in riq]
+    proteggi = R.linee_casa(a, scatole) if stretta else None
+    if copie:
+        b, f = MA.pulisci(a, copie, larga and not stretta, stretta, proteggi)
+        fatto += f
+    zone += scatole[:len(copie)]
     if riq:
         tutto = np.zeros((H, W), bool)
-        for _ in range(2):
+        for _ in range(1 if stretta else 2):
             m = np.zeros((H, W), bool)
             for bx in riq:
                 m |= tratti_scritta(b, bx)
             if m.mean() < 1e-5:
                 break
-            md = C.dilata(m, 3 if larga else 2)
+            md = C.dilata(m, 1 if stretta else 3 if larga else 2)
+            if proteggi is not None:
+                md &= ~proteggi
             b = MA.lama(b, md)
             tutto |= md
         b = spegni_colore(b, tutto)
-        zone += [list(map(int, bx)) for bx in riq]
-        fatto.append(f"scritta sovrimpressa senza modello: LaMa sui tratti nel riquadro di Haiku ({len(riq)})")
+        zone += scatole[len(copie):]
+        fatto.append(f"scritta sovrimpressa senza modello: LaMa sui tratti nel riquadro di Haiku ({len(riq)})"
+                     + (", tentativo stretto" if stretta else ""))
     return b, copie
 
 
-def correggi(a, e, larga=False, locali=None, sfocati=None):
+def correggi(a, e, larga=False, locali=None, sfocati=None, stretta=False, strutture=None):
     """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui.
-    sfocati: dizionario {"visi": [], "targhe": []} in cui si registrano le zone sfocate (x, y, w, h) in pixel."""
+    sfocati: dizionario {"visi": [], "targhe": []} in cui si registrano le zone sfocate (x, y, w, h) in pixel.
+    stretta: pulizia dei marchi sui soli tratti (togli_marchi). strutture: lista in cui si aggiungono le linee della
+    casa perse con la pulizia dei marchi (rilevatori.strutture_perse, prima di sfocare visi e targhe)."""
     sfocati = {"visi": [], "targhe": []} if sfocati is None else sfocati
     H, W = a.shape[:2]
     if locali is None:
         locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
-    b, copie = togli_marchi(a, e, larga, fatto, zone)
+    b, copie = togli_marchi(a, e, larga and not stretta, fatto, zone, stretta)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
+    if strutture is not None:
+        strutture += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"])
     b = togli_targhe(b, e, larga, fatto, locali["targhe"] + locali.get("targhe_rilevatore", []), sfocati["targhe"])
     b = togli_nomi(b, e, larga, fatto)
@@ -566,10 +580,19 @@ def problemi(e, residui=None, locali=None, zone_visi=None):
     zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
     if zm:
         out.append("traccia del marchio nella zona ingrandita: " + "; ".join((z.get("cosa_resta") or "verifica non riuscita") for z in zm)[:160])
+    # porte, finestre, balconi, scale e muri non devono sparire, comparire o cambiare forma (Daniele, 30/12 sera)
+    zf = [z for z in e.get("zoom_marchi", []) if z.get("forma") is True]
+    if zf:
+        out.append(f"{R.STRUTTURA}: " + "; ".join((z.get("cosa_forma") or "") for z in zf)[:160])
     out += R.problemi_locali(locali)
     if residui:
         out.append("il modello del marchio si ritrova ancora: " + ", ".join(sorted({MA._nome(c["modello"]) for c in residui})))
     return out
+
+
+def serve_stretta(probl):
+    """Il tentativo dopo si fa stretto se questo ha cambiato porte, finestre, balconi, scale o muri."""
+    return any(p.startswith(R.STRUTTURA) for p in probl)
 
 
 def gia_sfocato(viso, zone):
@@ -680,6 +703,7 @@ def correggi_fase(cart, n, solo=None):
             if e is None:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": ["controllo Haiku non riuscito"]}) + "\n")
                 continue
+            stretta = False
             if n == 1:
                 a = C.carica(path)
                 base_e = e
@@ -690,8 +714,11 @@ def correggi_fase(cart, n, solo=None):
                     continue
                 er = ric.get(i)
                 res = p.get("residui", [])
-                if not problemi(er, res, p.get("locali_dopo"), p.get("zone_visi")):
+                pr = problemi(er, res, p.get("locali_dopo"), p.get("zone_visi"))
+                if not pr:
                     continue                                   # già approvata al primo giro
+                # porte o finestre cambiate: tentativo stretto, e stretto resta anche dopo (Daniele, 30/12 sera)
+                stretta = bool(p.get("stretta")) or serve_stretta(pr)
                 # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
                 # che aveva visto nel PRIMA, e maschere più larghe
                 a = C.carica(path)
@@ -705,10 +732,12 @@ def correggi_fase(cart, n, solo=None):
                 esc = escludi_volti(base_e, *a.shape[:2])
                 loc = R.rileva(a, esc)
                 sf = {"visi": [], "targhe": []}
-                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf)
+                st = []
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, stretta=stretta, strutture=st)
                 # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale); una targa
                 # trovata dove si è già sfocato non conta (il rilevatore vede ancora la forma della targa)
-                loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else loc
+                loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else dict(loc)
+                loc_dopo["strutture"] = st
             except C.VisionErrore as err:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
                 continue
@@ -722,7 +751,8 @@ def correggi_fase(cart, n, solo=None):
                  "copie_marchi": [{k: c[k] for k in ("modello", "punteggio")} for c in copie],
                  "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res],
                  "locali_prima": R.conta(loc), "locali_dopo": loc_dopo,
-                 "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2])}
+                 "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
+                 "stretta": stretta}
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
             fo.flush()
             print(i, r["stato"], "; ".join(fatto)[:160], r["s"], "residui", len(res), flush=True)
@@ -1129,7 +1159,8 @@ def applica(cart, fase):
                     z = Z.get(f"{i}|s{k}")
                     m["zoom"] = None if z is None else bool(z["sovrimpressa"])
                     m["zoom_nota"] = (z or {}).get("cosa_e")
-            zm = [{"resta": (Z[c] or {}).get("resta"), "cosa_resta": (Z[c] or {}).get("cosa_resta")}
+            zm = [{"resta": (Z[c] or {}).get("resta"), "cosa_resta": (Z[c] or {}).get("cosa_resta"),
+                   "forma": (Z[c] or {}).get("forma_cambiata"), "cosa_forma": (Z[c] or {}).get("cosa_cambia")}
                   for c in sorted(Z) if c.startswith(f"{i}|m")]
             if zm:
                 e["zoom_marchi"] = zm

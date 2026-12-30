@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Correzione automatica delle foto sul Mac mini, ogni giorno alle 05:15 (Daniele, 28/12/2026, punto 7).
+  Lo installa solo Daniele, dopo l'ok alla PR e alla migrazione 0035:
+    cp scripts/controllo-foto/correzione/it.asteonline.correzione-foto.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/it.asteonline.correzione-foto.plist
+  Anche installato non fa nulla finché l'interruttore (pvp_config.correzione_foto) è spento.
+  Mac spento alle 05:15: il giro non parte e le foto restano «da controllare», fuori dal sito, fino al giorno dopo.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>it.asteonline.correzione-foto</string>
+  <key>WorkingDirectory</key><string>/Users/utente/asteonline-italia</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>npx tsx src/foto/correzione-giro.ts</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>15</integer></dict>
+  <key>StandardOutPath</key><string>/Users/utente/Library/Application Support/AsteControlloFoto/giro/giro.log</string>
+  <key>StandardErrorPath</key><string>/Users/utente/Library/Application Support/AsteControlloFoto/giro/giro.log</string>
+</dict>
+</plist>

@@ -14,6 +14,10 @@ on:
 concurrency:
   group: raccolta-pvp
   cancel-in-progress: false
+  # Fila (29/12/2026): chi arriva mentre un altro lavoro del gruppo gira aspetta il suo turno, in ordine di arrivo
+  # (fino a 100). Senza questa riga GitHub tiene UN solo lavoro in attesa e annulla il precedente. Va tenuta in
+  # TUTTI i flussi del gruppo: un flusso senza, quando arriva, annulla tutti quelli in attesa (provato).
+  queue: max
 jobs:
   htaccess:
     # Database e FTP stanno nell'ambiente «produzione» di GitHub, usabile solo da main (scripts/controllo-ambiente.sh)

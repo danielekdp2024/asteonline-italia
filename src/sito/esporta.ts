@@ -5,6 +5,8 @@
  *   - aste/{id}.json     la scheda completa di ogni asta; per un'asta con il termine delle offerte già passato
  *                        (ASTA_SCADUTA) solo l'avviso per chi apre il link: fuori da indice, ricerca, scheda e foto
  *   - foto/{id}/{n}.webp le foto, ridotte (1200 px e 480 px per le card)
+ *     SOLO le copie corrette delle foto «approvate» (regole foto di Daniele, 28/12/2026: fotoPubblicabili); le foto
+ *     di elenchi/foto-escluse.txt (immagini Google e viste dall'alto) mai
  * Il sito è statico: legge questi file e non tocca mai il database (che resta privato).
  *
  *   npm run sito:esporta                 → dati + foto in sito/dati
@@ -35,7 +37,7 @@ import { regioneSulSito } from "../fasi/contesto.js";
 import { ASTA_IN_VENDITA, ASTA_SCADUTA, TERMINE_CREDIBILE, TERMINE_DA_VERIFICARE } from "../db/repo.js";
 import { ArchivioDrive } from "../storage/archivio.js";
 import { bandiera, cittaTribunale, fotoDichiarate, limiteFoto, limiteFotoValido, modalita, nomeTipologia, occupazione, parole, schedaScaduta, senzaNomi } from "./dati.js";
-import { fotoGalleria, fotoLocali, leggiFotoEscluse, preparaFoto } from "./foto.js";
+import { fotoLocali, leggiFotoEscluse, preparaFoto, sceltaGalleria, type FotoAsta } from "./foto.js";
 import { caloMassimo, esportazioneSospetta, GiroBloccato, limiteVerifica, Pubblicazione, TITOLO_CALO } from "./pubblica.js";
 
 const USCITA = process.env.SITO_DATI ?? "sito/dati";
@@ -99,7 +101,7 @@ interface Riga {
   perizia_esterna: boolean | null;
   ha_perizia: boolean;
   foto_esterne: boolean;
-  foto: string[] | null; // drive_file_id in ordine
+  foto: FotoAsta[] | null; // foto PVP in ordine: originale, stato del controllo, copia corretta
 }
 
 const num = (x: string | null) => (x == null ? null : Number(x));
@@ -109,6 +111,19 @@ async function main() {
   const pub = process.argv.includes("--pubblica") ? await Pubblicazione.apri() : null;
   let fotoOnline = new Set(pub?.manifest.foto ?? []);
   const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
+  // Online va solo la copia corretta delle foto «approvate» (regole foto di Daniele, 28/12/2026). Finché la
+  // migrazione 0035 non è applicata il database non ha lo stato delle foto: tutte valgono «da controllare» e nessuna
+  // foto nuova si prepara (quelle già online restano).
+  const colonne = new Set(
+    (await conn.q<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name = 'immagini' and column_name in ('stato', 'drive_file_id_corretta')",
+    )).map((c) => c.column_name),
+  );
+  const conStato = colonne.has("stato") && colonne.has("drive_file_id_corretta");
+  if (!conStato) console.warn("⚠️  immagini senza stato del controllo (migrazione 0035 non applicata): nessuna foto nuova va online");
+  const campiFoto = conStato
+    ? "'stato', i.stato, 'drive_file_id_corretta', i.drive_file_id_corretta"
+    : "'stato', 'da_controllare', 'drive_file_id_corretta', null";
   const righe = await conn.q<Riga>(
     `select a.id_annuncio, a.categoria, a.tipologie_pvp, a.comune, a.sigla_provincia, a.provincia, a.regione,
             a.tribunale, a.procedura, a.anno_procedura, a.numero_lotto, a.indirizzo, a.descrizione,
@@ -130,7 +145,7 @@ async function main() {
                       and ((l.tipo in ('PERIZ', 'STIMA') or l.nome_file ~* '(perizi|stima)') or ${E_PERIZIA})) ha_perizia,
             -- foto pubbliche: SOLO PVP (Daniele, 19/12). Quelle di astalegale, Aste Giudiziarie e Fallco restano
             -- nell'archivio interno e non vanno mai sul sito, nei PDF, nelle mail o su Aruba.
-            (select array_agg(i.drive_file_id order by i.ordine) from immagini i
+            (select json_agg(json_build_object('drive_file_id', i.drive_file_id, ${campiFoto}) order by i.ordine) from immagini i
               where i.id_annuncio = a.id_annuncio and i.drive_file_id is not null and i.fonte = 'pvp') foto,
             -- foto di altri siti nel database (Fallco, Aste Giudiziarie…): quelle già sul server non valgono come «online»
             exists (select 1 from immagini i where i.id_annuncio = a.id_annuncio and i.fonte <> 'pvp') foto_esterne
@@ -185,15 +200,17 @@ async function main() {
       await writeFile(join(USCITA, "aste", `${id}.json`), JSON.stringify(avviso));
       continue;
     }
+    // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili), senza le escluse
+    // (immagini Google e viste dall'alto, 28/12). Le gallerie già online restano identiche, numero di foto compreso
+    // (Daniele, 29/12: le foto presenti nel sito non si toccano): per loro conta `tutte`, senza esclusioni né stati.
+    const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     const online = fotoOnline.has(id) && !r.foto_esterne;
-    // foto escluse una per una (immagini Google e viste dall'alto, 28/12) solo per le aste nuove: le gallerie già
-    // online restano identiche, numero di foto compreso (Daniele, 29/12: le foto presenti nel sito non si toccano)
-    const foto = fotoGalleria(r.foto ?? [], FOTO_ESCLUSE, online, FOTO_PER_ASTA);
     // le righe arrivano in ordine di data di vendita: il limite lascia per le notti dopo le aste più lontane
     const dirFoto = join(USCITA, "foto", String(id));
     let preparate: number | null = null; // foto pronte in locale per il caricamento
+    const foto = online ? scelta.tutte : scelta.daPreparare;
     if (archivio && foto.length && !online) {
       if (astePreparate < limite) {
         astePreparate++;

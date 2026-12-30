@@ -37,9 +37,9 @@ describe("foto escluse", () => {
     // asta nuova: le escluse restano fuori
     expect(fotoGalleria(otto, escluse, false, 8)).toEqual(otto.filter((x) => x !== g));
   });
-  it("l'esportazione usa fotoGalleria con «online» calcolato prima", () => {
-    const s = readFileSync("src/sito/esporta.ts", "utf8");
-    expect(s).toContain("fotoGalleria(r.foto ?? [], FOTO_ESCLUSE, online, FOTO_PER_ASTA)");
-    expect(s.indexOf("const online = fotoOnline.has(id)")).toBeLessThan(s.indexOf("fotoGalleria(r.foto"));
+  it("la scelta della galleria usa fotoGalleria per le aste online", () => {
+    // con la #141 la scelta passa da sceltaGalleria, che per le aste online usa fotoGalleria(…, true, …)
+    const s = readFileSync("src/sito/foto.ts", "utf8");
+    expect(s).toContain("tutte: fotoGalleria((foto ?? []).map((f) => f.drive_file_id), escluse, true, quante)");
   });
 });

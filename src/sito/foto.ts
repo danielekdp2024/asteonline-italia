@@ -45,6 +45,41 @@ export async function preparaFoto(
   return { nuove: fatte, totale: fatte };
 }
 
+/** Stati del controllo di una foto (regole foto di Daniele, 28/12/2026: online va solo la foto «approvata»). */
+export type StatoFoto = "da_controllare" | "corretta" | "da_guardare" | "approvata" | "esclusa";
+
+/**
+ * Le sole foto che si possono pubblicare: quelle con stato «approvata» e con il file della copia corretta.
+ * L'originale (drive_file_id) non va mai online: si pubblica la copia corretta (drive_file_id_corretta).
+ * Una foto senza stato vale «da_controllare» e resta fuori.
+ */
+export function fotoPubblicabili<T extends { stato?: StatoFoto | null; drive_file_id_corretta?: string | null }>(foto: T[]): T[] {
+  return foto.filter((f) => f.stato === "approvata" && !!f.drive_file_id_corretta);
+}
+
+/** Una foto PVP dell'asta come arriva dal database: originale, stato del controllo, copia corretta. */
+export interface FotoAsta {
+  drive_file_id: string;
+  stato?: StatoFoto | null;
+  drive_file_id_corretta?: string | null;
+}
+
+/**
+ * Le foto dell'asta per la galleria, nell'ordine del PVP, al massimo `quante` (8 sul sito):
+ *  - `tutte`: per un'asta già online, gli stessi originali di prima, nello stesso numero, comprese escluse e foto
+ *    «esclusa» (le foto presenti nel sito non si toccano, Daniele 29/12/2026: si correggono alla fine, con un ok a parte);
+ *  - `daPreparare`: i file da preparare per un'asta nuova. Sono SOLO le copie corrette delle foto «approvate»
+ *    (fotoPubblicabili): una foto da controllare, da guardare o esclusa non va mai online, e l'originale nemmeno.
+ */
+export function sceltaGalleria(foto: FotoAsta[] | null, escluse: Set<string>, quante: number): { tutte: string[]; daPreparare: string[] } {
+  const buone = (foto ?? []).filter((f) => !escluse.has(f.drive_file_id) && f.stato !== "esclusa");
+  return {
+    // asta già online: le stesse foto di prima, senza esclusioni né stati (Daniele, 29/12: non si toccano)
+    tutte: fotoGalleria((foto ?? []).map((f) => f.drive_file_id), escluse, true, quante),
+    daPreparare: fotoPubblicabili(buone).map((f) => f.drive_file_id_corretta as string).slice(0, quante),
+  };
+}
+
 /**
  * Foto da non pubblicare mai, una per una (elenchi/foto-escluse.txt): immagini Google e viste dall'alto (Daniele,
  * 28/12/2026). Una riga per foto: il drive_file_id, poi un commento facoltativo dopo «#». Righe vuote e commenti ignorati.

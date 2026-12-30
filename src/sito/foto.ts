@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import { fotoInFila } from "./dati.js";
+import { fotoDichiarate, fotoInFila } from "./dati.js";
 
 /** Foto in fila già presenti in una cartella (null se la cartella non c'è). */
 export function fotoLocali(dir: string): number | null {
@@ -43,4 +43,115 @@ export async function preparaFoto(
     }
   }
   return { nuove: fatte, totale: fatte };
+}
+
+/** Stati del controllo di una foto (regole foto di Daniele, 28/12/2026: online va solo la foto «approvata»). */
+export type StatoFoto = "da_controllare" | "corretta" | "da_guardare" | "approvata" | "esclusa";
+
+/**
+ * Le sole foto che si possono pubblicare: quelle con stato «approvata» e con il file della copia corretta.
+ * L'originale (drive_file_id) non va mai online: si pubblica la copia corretta (drive_file_id_corretta).
+ * Una foto senza stato vale «da_controllare» e resta fuori.
+ */
+export function fotoPubblicabili<T extends { stato?: StatoFoto | null; drive_file_id_corretta?: string | null }>(foto: T[]): T[] {
+  return foto.filter((f) => f.stato === "approvata" && !!f.drive_file_id_corretta);
+}
+
+/** Una foto PVP dell'asta come arriva dal database: originale, stato del controllo, copia corretta. */
+export interface FotoAsta {
+  drive_file_id: string;
+  stato?: StatoFoto | null;
+  drive_file_id_corretta?: string | null;
+  /** pagina di perizia con più foto: le copie corrette dei ritagli, al posto della pagina (migrazione 0035) */
+  ritagli_corretti?: string[] | null;
+}
+
+/** Foto PVP di un'asta che la correzione controlla (le prime 12, nell'ordine del PVP: CODA_SQL in foto/correzione.ts). */
+export const FOTO_DA_CONTROLLARE_PER_ASTA = 12;
+
+/** Stati che sono un esito del controllo: «da_controllare» e «corretta» (lavoro a metà) non lo sono. */
+const ESITI: ReadonlySet<StatoFoto> = new Set<StatoFoto>(["approvata", "da_guardare", "esclusa"]);
+
+/**
+ * Il controllo dell'asta è finito: ognuna delle sue foto da controllare (le prime 12) ha un esito. Finché non lo è,
+ * l'asta nuova non si pubblica (Daniele, 29/12/2026, correzione A1): con una galleria a metà l'asta risulterebbe
+ * online, uscirebbe dalla coda della fase A e le altre foto non entrerebbero più. Succede quando un lotto si ferma a
+ * metà asta per il tetto di spesa, l'orario o un errore dell'API (la foto torna «da_controllare»).
+ */
+export function controlloFinito(foto: FotoAsta[] | null): boolean {
+  const daControllare = (foto ?? []).slice(0, FOTO_DA_CONTROLLARE_PER_ASTA);
+  return daControllare.length > 0 && daControllare.every((f) => !!f.stato && ESITI.has(f.stato));
+}
+
+/** Le copie corrette delle foto approvate, nell'ordine del PVP, con i ritagli al posto della loro pagina. */
+function copieApprovate(foto: FotoAsta[], escluse: Set<string>, quante: number): string[] {
+  return foto
+    .filter((f) => !escluse.has(f.drive_file_id) && f.stato === "approvata")
+    .flatMap((f) => (f.ritagli_corretti?.length ? f.ritagli_corretti : fotoPubblicabili([f]).map((x) => x.drive_file_id_corretta as string)))
+    .slice(0, quante);
+}
+
+/**
+ * Le foto dell'asta per la galleria, nell'ordine del PVP, al massimo `quante` (8 sul sito):
+ *  - `tutte`: per un'asta già online, gli stessi originali di prima, nello stesso numero, comprese escluse e foto
+ *    «esclusa» (le foto presenti nel sito non si toccano, Daniele 29/12/2026: si correggono alla fine, con un ok a parte);
+ *  - `daPreparare`: i file da preparare per un'asta nuova. Sono SOLO le copie corrette delle foto «approvate»
+ *    (fotoPubblicabili): una foto da controllare, da guardare o esclusa non va mai online, e l'originale nemmeno.
+ *    Restano vuoti finché il controllo dell'asta non è finito (controlloFinito): niente gallerie a metà;
+ *  - `approvate`: quante copie approvate ha l'asta, ritagli compresi (serve al conteggio di una galleria online).
+ */
+export function sceltaGalleria(
+  foto: FotoAsta[] | null,
+  escluse: Set<string>,
+  quante: number,
+): { tutte: string[]; daPreparare: string[]; approvate: number; finito: boolean } {
+  const copie = copieApprovate(foto ?? [], escluse, quante);
+  const finito = controlloFinito(foto);
+  return {
+    // asta già online: le stesse foto di prima, senza esclusioni né stati (Daniele, 29/12: non si toccano)
+    tutte: fotoGalleria((foto ?? []).map((f) => f.drive_file_id), escluse, true, quante),
+    daPreparare: finito ? copie : [],
+    approvate: copie.length,
+    finito,
+  };
+}
+
+/**
+ * Il numero di foto da scrivere nell'indice e nella scheda (correzione A2, Daniele 29/12/2026).
+ * Asta nuova: le foto preparate. Asta online: le foto contate sul server (manifest.fotoN), senza superare le foto
+ * che l'asta può avere. Per una galleria pubblicata dalla fase A il tetto sono le copie approvate, ritagli compresi:
+ * contando gli originali, una pagina da cui escono 3 ritagli dichiarerebbe 3 foto il primo giorno e 1 dal giorno dopo.
+ * Le gallerie già online oggi non hanno copie approvate, quindi il conteggio resta quello di prima (originali).
+ */
+export function fotoDaDichiarare(
+  scelta: { tutte: string[]; daPreparare: string[]; approvate: number },
+  o: { online: boolean; manifestNoto: boolean; contate?: number | null; preparate?: number | null },
+): number {
+  if (!o.online) return fotoDichiarate(scelta.daPreparare.length, { ...o, contate: null });
+  return fotoDichiarate(Math.max(scelta.tutte.length, scelta.approvate), { ...o, preparate: null });
+}
+
+/**
+ * Foto da non pubblicare mai, una per una (elenchi/foto-escluse.txt): immagini Google e viste dall'alto (Daniele,
+ * 28/12/2026). Una riga per foto: il drive_file_id, poi un commento facoltativo dopo «#». Righe vuote e commenti ignorati.
+ */
+export function leggiFotoEscluse(testo: string): Set<string> {
+  const ids = testo.split(/\r?\n/).map((r) => r.replace(/#.*$/, "").trim()).filter(Boolean);
+  for (const r of ids) if (!/^[A-Za-z0-9_-]{10,}$/.test(r)) throw new Error(`riga non valida in foto-escluse: «${r}»`);
+  return new Set(ids);
+}
+
+/** Le foto di un'asta senza quelle escluse, nello stesso ordine: le altre foto della galleria restano. */
+export function senzaEscluse(fileIds: string[], escluse: Set<string>): string[] {
+  return fileIds.filter((f) => !escluse.has(f));
+}
+
+/**
+ * Le foto della galleria di un'asta, al massimo `quante`. Per un'asta già online sono le stesse di prima, nello stesso
+ * numero: le foto presenti nel sito non si tolgono, non si sostituiscono e non cambia il loro numero nella scheda
+ * (Daniele, 29/12/2026), anche se tra loro c'è una foto dell'elenco delle escluse; si correggono alla fine, con un ok
+ * a parte. Per un'asta nuova le escluse restano fuori.
+ */
+export function fotoGalleria(fileIds: string[], escluse: Set<string>, online: boolean, quante: number): string[] {
+  return (online ? fileIds : senzaEscluse(fileIds, escluse)).slice(0, quante);
 }

@@ -10,6 +10,7 @@
  *     perizia non letta il campo manca: da questo campo i due casi non si distinguono.
  * `verificaPubblico` è il controllo che ferma l'esportazione se un file li contiene (test/sito-valori-veri.test.ts).
  */
+import type { FotoAsta } from "./foto.js";
 import { problemiGravi } from "./problemi-gravi.js";
 import { ammessaAiRibassi } from "./ribassi.js";
 import { bandiera, cittaTribunale, modalita, nomeTipologia, parole, senzaNomi } from "./dati.js";
@@ -87,7 +88,8 @@ export interface Riga {
   perizia_esterna: boolean | null;
   ha_perizia: boolean;
   foto_esterne: boolean;
-  foto: string[] | null; // drive_file_id in ordine
+  /** foto PVP in ordine: originale, stato del controllo, copia corretta (correzione automatica, #144) */
+  foto: FotoAsta[] | null;
 }
 
 export const num = (x: string | null) => (x == null ? null : Number(x));

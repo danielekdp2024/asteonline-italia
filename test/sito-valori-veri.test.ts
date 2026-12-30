@@ -33,7 +33,7 @@ const riga = (campi: Partial<Riga> = {}): Riga => ({
   valore_stima: "95000.00", riscaldamento: "autonomo", piani_edificio: 4,
   descrizione_ai: "Appartamento di 58 mq al secondo piano con ascensore. L'immobile è occupato dal debitore. Sono state rilevate difformità " +
     "interne sanabili con CILA in sanatoria. Completano la proprietà una cantina e un posto auto.",
-  perizia_esterna: false, ha_perizia: true, foto_esterne: false, foto: ["a", "b"],
+  perizia_esterna: false, ha_perizia: true, foto_esterne: false, foto: [{ drive_file_id: "a" }, { drive_file_id: "b" }],
   ...campi,
 });
 const pubblici = (r: Riga) => {

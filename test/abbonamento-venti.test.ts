@@ -21,8 +21,12 @@ describe("abbonamento: fino a 20 al mese", () => {
     expect(c.match(/fino a (\d+) (?:al mese|per ogni mese pagato)/g)).toEqual(["fino a 20 al mese", "fino a 20 per ogni mese pagato"]);
   });
 
-  it("il vecchio limite di 50 non resta in nessuna pagina (l'informativa privacy ha la sua prova)", () => {
-    for (const f of PAGINE.filter((f) => f !== "privacy.html")) expect(pagina(f), f).not.toMatch(/fino a 50\b/);
+  it("il vecchio limite di 50 non resta in nessuna pagina", () => {
+    for (const f of PAGINE) expect(pagina(f), f).not.toMatch(/fino a 50\b/);
+  });
+
+  it("l'informativa privacy cambia solo nel numero", () => {
+    expect(pagina("privacy.html")).toContain("<li>abbonamento mensile: 29 € al mese, fino a 20 schede al mese.</li>");
   });
 
   it("i prezzi non cambiano: 9, 15, 19 e 29 € al mese", () => {

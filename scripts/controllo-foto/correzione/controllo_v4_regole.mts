@@ -43,7 +43,8 @@ l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia
   PBG, Aste Giudiziarie, Fallco, Astalegale, Google, altri), anche chiara, semitrasparente o ripetuta. Una voce per ogni
   copia ben visibile (al massimo 8). NON contano la data o l'ora della fotocamera, né le insegne vere presenti sul posto.
   Il nome del modello del telefono stampato sulla foto (es. "Galaxy ...", "Shot on ...") va indicato come "altro".
-- persone: solo persone VERE (o fotografie vere di persone). NON sono persone: giacche o vestiti appesi, cuscini,
+- persone: solo persone VERE (o fotografie vere di persone). Elenca OGNI persona vera con il viso visibile, anche
+  piccola, lontana, sul bordo o in fondo alla foto: il viso si sfoca anche se non è riconoscibile. NON sono persone: giacche o vestiti appesi, cuscini,
   ombre, manichini, sagome di mobili, riflessi confusi. La domanda da farsi è: «si vede un viso riconoscibile di una
   persona vera?». tipo: "persona_vera" (sul posto, anche riflessa); "foto_di_famiglia" per fotografie di persone
   appese o incorniciate; "in_tv_o_schermo" per persone su TV o monitor; "quadro_poster_o_statua" per dipinti, poster,

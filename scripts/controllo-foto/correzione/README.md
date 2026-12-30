@@ -6,13 +6,29 @@ Ogni foto PVP acquisita viene controllata e corretta in automatico sul Mac mini.
 ## Percorso di una foto
 1. **Arrivo**: la foto nasce «da_controllare» (migrazione 0035) e così resta fuori dal sito.
 2. **Controllo con Haiku** (`controllo_v4.mts`): marchi dei portali, visi, targhe, nomi, immagini Google, pagine con più foto.
-3. **Visi** (scelta di Daniele del 30/12). Se è una persona vera o una foto di famiglia, anche appesa al muro, il
-   viso si sfoca nei casi seguenti:
-   - il primo controllo, il ricontrollo o il ritaglio ingrandito (`zoom_v4.mts`) lo dicono «riconoscibile»;
-   - il controllo resta in dubbio.
+3. **Rilevatori locali** (`rilevatori.py`, gratis, sempre la stessa risposta; Daniele, 30/12 sera). Girano su ogni
+   foto prima della correzione e sul DOPO, perché il controllo con l'AI non dà sempre la stessa risposta
+   (4647914/9453):
+   - visi con Apple Vision;
+   - targhe con l'OCR del Mac;
+   - la scritta «È vietata la riproduzione in qualsiasi forma» con l'OCR.
 
-   Il ritaglio ingrandito non annulla più gli altri pareri: **nel dubbio si sfoca**. Se la sfocatura non riesce, la
-   foto va «da guardare». Giacche appese, cuscini, ombre, statue e persone di spalle restano come sono.
+   Quello che trovano si corregge anche se Haiku non l'ha segnalato. Se sul DOPO trovano ancora qualcosa, la foto va
+   «da guardare». Limite: l'OCR legge solo le targhe abbastanza grandi; il rilevatore YuNet non riconosce le targhe
+   europee e si usa solo sul veicolo indicato da Haiku. Per questo **ogni targa che Haiku vede si sfoca**, anche se la
+   dà non leggibile.
+
+   **Visi** (scelte di Daniele del 30/12):
+   - si sfoca ogni persona vera con il viso visibile, anche piccolo o dato «non riconoscibile»;
+   - si sfoca il viso che il primo controllo, il ricontrollo o il ritaglio ingrandito (`zoom_v4.mts`) danno
+     «riconoscibile», e quello su cui il controllo resta in dubbio: **nel dubbio si sfoca**.
+
+   Restano come sono:
+   - solo le persone di spalle o con il viso già coperto;
+   - quadri, statue e TV, quando il controllo ne è sicuro.
+
+   La sfocatura copre il viso trovato da Apple Vision o, se manca, un riquadro ragionevole attorno alla testa. Se il
+   viso è già sfocato, il ricontrollo è solo in dubbio e Vision non trova più un viso, la foto si approva.
 
    I marchi fermano la foto solo se si legge ancora una lettera o un pezzo di scritta, o se si riconosce il logo.
    Aloni e macchie senza lettere vanno bene.

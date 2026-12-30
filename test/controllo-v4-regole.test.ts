@@ -13,6 +13,11 @@ describe("regole del controllo v4: una sola fonte per le chiamate singole e il B
     expect(testo).not.toContain("ogni vista dall'alto");
   });
 
+  it("la regola dei visi visibili (Daniele, 30/12 sera) è nel testo delle istruzioni", () => {
+    expect(testo).toContain("Elenca OGNI persona vera con il viso visibile, anche piccola, lontana, sul bordo o in fondo alla foto");
+    expect(testo).toContain("il viso si sfoca anche se non è riconoscibile");
+  });
+
   it("controllo_v4 e controllo_v4_batch usano SISTEMA delle regole, senza una copia propria", () => {
     for (const f of ["controllo_v4.mts", "controllo_v4_batch.mts"]) {
       const src = readFileSync(`${dir}/${f}`, "utf8");

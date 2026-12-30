@@ -19,8 +19,16 @@ Correzioni:
   - ricontrollo dei marchi: la zona dove c'era la scritta si ritaglia PRIMA e DOPO, ingrandita, e Haiku dice se si
     legge ancora una parte della scritta o si riconosce il logo (zoom_v4.mts); se sì, la foto non è approvata. Aloni e
     macchie senza lettere vanno bene (Daniele, 30/12: 4647431/7892 e 4672254/33208 sì, 4658261/32206 no);
+  - rilevatori locali (rilevatori.py, gratis, sempre la stessa risposta), su ogni foto prima della correzione e sul
+    DOPO (Daniele, 30/12, dopo la prova da 36: Haiku non è l'unico a decidere): visi con Apple Vision, targhe con
+    l'OCR, scritta Fallco «È vietata la riproduzione in qualsiasi forma» con l'OCR. Quello che trovano si corregge anche
+    se Haiku non l'ha segnalato; se sul DOPO trovano ancora qualcosa, la foto va «da guardare»;
+  - visi (30/12 sera): si sfoca ogni persona vera con il viso visibile, anche piccolo o dato «non riconoscibile»;
+    restano come sono solo le persone di spalle o con il viso già coperto, e quadri, statue e TV quando il controllo ne
+    è sicuro. La sfocatura copre il viso trovato da Apple Vision o, se manca, un riquadro ragionevole attorno alla
+    testa. Viso già sfocato, ricontrollo solo in dubbio e Vision che non trova più un viso: si approva (4640301/16421);
   - targhe: ingrandimento del veicolo indicato da Haiku, ricerca della targa (rilevatore YuNet e OCR); se non si
-    localizza, si sfoca la fascia del paraurti;
+    localizza, si sfoca la fascia del paraurti. Le targhe che Haiku dà non leggibili si sfocano lo stesso (4656992/186);
   - nomi: OCR del Mac per trovare la scritta indicata da Haiku, sfocatura; se non la trova, sfocatura del riquadro.
 
 Uso (le fasi Haiku girano in mezzo, vedi prova_v3.sh):
@@ -49,6 +57,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 import correzione as C  # noqa: E402  (Apple Vision, LaMa a 512, sfocature, OCR)
 import marchi as MA  # noqa: E402
+import rilevatori as R  # noqa: E402  (visi, targhe e scritta Fallco: rilevatori locali, gratis)
 
 BASE = os.path.expanduser("~/Library/Application Support/AsteControlloFoto")
 LPD = f"{BASE}/modelli/yunet_lpd"
@@ -238,43 +247,86 @@ VERI = ("persona_vera", "foto_di_famiglia")
 def viso_da_coprire(p):
     """Scelta di Daniele del 30/12: si sfoca il viso di una persona vera o di una foto di famiglia se un controllo lo dà
     riconoscibile (viso_riconoscibile del controllo o zoom True del ritaglio ingrandito) o se il controllo è in dubbio
-    su quel viso (sicuro: false). Il ritaglio ingrandito che dice «non riconoscibile» non annulla più nulla.
-    Resta com'è solo la persona data non riconoscibile con sicurezza (di spalle, viso non visibile, già coperto)."""
+    su quel viso (sicuro: false). Dopo la prova da 36 (30/12 sera) si sfoca anche ogni viso VISIBILE, piccolo o dato
+    «non riconoscibile»: lo trova Apple Vision (togli_persone). Resta com'è solo la persona di spalle o con il viso già
+    coperto, cioè data non riconoscibile con sicurezza e senza un viso che Vision trovi."""
     if p.get("tipo") not in VERI:
         return False
     return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True or p.get("sicuro") is False
 
 
-def togli_persone(a, e, larga, fatto):
+def escludi_volti(e, H, W):
+    """Riquadri di quadri, statue, poster e TV che il controllo dà con sicurezza: i loro visi non si toccano."""
+    return [box_px(p["viso"], H, W, 1.3) for p in (e or {}).get("persone", [])
+            if p.get("tipo") not in VERI and p.get("sicuro") is not False and p.get("viso")]
+
+
+def volti_nel_riquadro(a, b):
+    """Apple Vision su un ingrandimento del riquadro: i visi piccoli che sulla foto intera sfuggono."""
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = b
+    crop = a[y0:y1, x0:x1]
+    if crop.size == 0 or min(crop.shape[:2]) < 4:
+        return []
+    try:
+        vv = R.volti(crop)
+    except C.VisionErrore:
+        return []
+    return [(vx + x0, vy + y0, vw, vh) for vx, vy, vw, vh in (v["box"] for v in vv)]
+
+
+def testa(viso, H, W):
+    """Riquadro ragionevole attorno alla testa quando Vision non trova il viso (Daniele, 30/12: in 4659004/1773,
+    4647431/7892 e 4664139/8714 gli ovali coprivano molto più del viso). Se il riquadro di Haiku è alto e stretto
+    (testa e corpo) si prende il quadrato in alto; il lato non supera il 30% del lato corto della foto."""
+    x0, y0, x1, y1 = box_px(viso, H, W, 1.0)
+    w, h = max(2, x1 - x0), max(2, y1 - y0)
+    lato = min(w, h, int(0.30 * min(H, W)))
+    lato = max(lato, int(0.02 * min(H, W)), 6)
+    cx = (x0 + x1) / 2
+    cy = y0 + lato / 2 if h > 1.4 * w else (y0 + y1) / 2
+    return (cx - lato / 2, cy - lato / 2, lato, lato)
+
+
+def togli_persone(a, e, larga, fatto, volti_locali=()):
+    """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
+    e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
     H, W = a.shape[:2]
     pp = e.get("persone", [])
-    coprire = [p for p in pp if viso_da_coprire(p)]
-    lasciate = [p for p in pp if not viso_da_coprire(p)]
-    if lasciate:
-        tipi = sorted({("in TV o schermo" if p.get("tipo") == "in_tv_o_schermo" else "quadro, poster o statua" if p.get("tipo") == "quadro_poster_o_statua"
-                        else "viso non riconoscibile") for p in lasciate})
-        fatto.append("persone non toccate: " + ", ".join(tipi))
-    if not coprire:
-        return a
-    volti = []
-    try:
-        volti, _ = persone_vision(a)
-    except C.VisionErrore as err:
-        fatto.append(f"Apple Vision: {err}")
-    b = a
-    for p in coprire:
+    k = 1.4 if larga else 1.25
+    zone, usati, lasciate = [], set(), []
+    for p in pp:
+        if p.get("tipo") not in VERI or not p.get("viso"):
+            if p.get("tipo") in ("in_tv_o_schermo", "quadro_poster_o_statua") and p.get("sicuro") is not False:
+                lasciate.append("in TV o schermo" if p["tipo"] == "in_tv_o_schermo" else "quadro, poster o statua")
+            continue
         bx = box_px(p["viso"], H, W, 1.6)
-        z = None
-        for v in volti:
-            vx, vy, vw, vh = v["box"]
-            if bx[0] <= vx + vw / 2 <= bx[2] and bx[1] <= vy + vh / 2 <= bx[3]:
-                zz = C.ellisse((H, W), v["box"], 1.8 if larga else 1.5)
-                z = zz if z is None else (z | zz)
-        if z is None:
-            bb = box_px(p["viso"], H, W)
-            z = C.ellisse((H, W), (bb[0], bb[1], max(2, bb[2] - bb[0]), max(2, bb[3] - bb[1])), 1.7 if larga else 1.4)
-        b = C.sfoca(b, z, 0.04 if larga else 0.03, 0.35)
-        fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+        miei = [j for j, v in enumerate(volti_locali) if j not in usati and R.dentro(v["box"], bx)]
+        if miei:
+            usati |= set(miei)
+            zone += [volti_locali[j]["box"] for j in miei]
+            fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+            continue
+        trovati = volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2))
+        if trovati:
+            zone += trovati
+            fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+        elif viso_da_coprire(p):
+            zone.append(testa(p["viso"], H, W))
+            fatto.append("viso coperto (riquadro attorno alla testa)")
+        else:
+            lasciate.append("di spalle o viso non visibile")
+    # visi trovati da Apple Vision che il controllo non ha segnalato (fuori da quadri, statue e TV sicuri)
+    esc = escludi_volti(e, H, W)
+    altri = [v["box"] for j, v in enumerate(volti_locali) if j not in usati and not any(R.dentro(v["box"], r) for r in esc)]
+    if altri:
+        zone += altri
+        fatto.append(f"viso trovato da Apple Vision e sfocato ({len(altri)})")
+    if lasciate:
+        fatto.append("persone non toccate: " + ", ".join(sorted(set(lasciate))))
+    b = a
+    for z in zone:
+        b = C.sfoca(b, C.ellisse((H, W), z, k), 0.03 if larga else 0.025, 0.35)
     return b
 
 
@@ -317,12 +369,12 @@ def trova_targa(a, b):
     return cand or None
 
 
-def togli_targhe(a, e, larga, fatto):
+def togli_targhe(a, e, larga, fatto, targhe_locali=()):
+    """Ogni targa che Haiku vede si sfoca, anche se la dà non leggibile (Daniele, 30/12: 4656992/186, targhe piccole);
+    in più le targhe che l'OCR legge, anche se Haiku non le ha viste (4647914/9453)."""
     H, W = a.shape[:2]
     b = a
     for t in e.get("targhe", []):
-        if not t["targa_leggibile"]:
-            continue
         bt = box_px(t["dove_targa"], H, W, 2.2)
         polys = trova_targa(a, bt)
         if polys and not larga:
@@ -334,14 +386,37 @@ def togli_targhe(a, e, larga, fatto):
         x0, y0, x1, y1 = box_px(t["dove_targa"], H, W, 1.0)
         vx0, vy0, vx1, vy1 = box_px(t["dove_veicolo"], H, W, 1.0)
         w, h = x1 - x0, y1 - y0
-        fx0 = max(vx0, x0 - int(w * (0.8 if larga else 0.5)))
-        fx1 = min(vx1, x1 + int(w * (0.8 if larga else 0.5))) if vx1 > vx0 + 4 else x1 + int(w * 0.5)
-        fy0, fy1 = max(0, y0 - int(h * (1.5 if larga else 1.0))), min(H, y1 + int(h * (1.5 if larga else 1.0)))
+        mo = max(int(w * (0.8 if larga else 0.5)), int(0.02 * W))
+        fx0 = max(vx0, x0 - mo)
+        fx1 = min(vx1, x1 + mo) if vx1 > vx0 + 4 else x1 + mo
+        # margine minimo: sulle foto piccole il riquadro di Haiku è spostato di qualche pixel (4656992/186)
+        mv = max(int(h * (1.5 if larga else 1.0)), int(0.03 * H))
+        fy0, fy1 = max(0, y0 - mv), min(H, y1 + mv)
         if fx1 <= fx0 + 4:
             fx0, fx1 = max(0, x0 - w // 2), min(W, x1 + w // 2)
         b = C.sfoca(b, rett((H, W), (fx0, fy0, fx1, fy1)), 0.012 if not larga else 0.02)
-        fatto.append("targa non localizzata: sfocata la fascia del paraurti" if not polys else "targa: sfocata la fascia del paraurti (secondo tentativo)")
+        fatto.append(("targa non localizzata: sfocata la fascia del paraurti" if t["targa_leggibile"] else "targa piccola: sfocata la fascia del paraurti")
+                     if not polys else "targa: sfocata la fascia del paraurti (secondo tentativo)")
+    for x, y, w, h in targhe_locali:
+        p = 0.35 if larga else 0.2
+        b = C.sfoca(b, rett((H, W), (int(x - p * w), int(y - 0.8 * h), int(x + w + p * w), int(y + h + 0.8 * h))), 0.012)
+        fatto.append("targa letta dall'OCR e sfocata")
     return b
+
+
+def togli_vietata(a, riquadri, larga, fatto, zone):
+    """Scritta Fallco «È vietata la riproduzione in qualsiasi forma» trovata dall'OCR: LaMa sulla riga (4647431/7892)."""
+    if not riquadri:
+        return a
+    H, W = a.shape[:2]
+    m = np.zeros((H, W), bool)
+    for x, y, w, h in riquadri:
+        p = (0.6 if larga else 0.35) * h
+        bx = (int(max(0, x - p)), int(max(0, y - p)), int(min(W, x + w + p)), int(min(H, y + h + p)))
+        m |= rett((H, W), bx)
+        zone.append(list(bx))
+    fatto.append("scritta «È vietata la riproduzione» cancellata (LaMa)")
+    return MA.lama(a, m)
 
 
 # ---------------------------------------------------------------- nomi
@@ -430,11 +505,16 @@ def togli_marchi(a, e, larga, fatto, zone=None):
     return b, copie
 
 
-def correggi(a, e, larga=False):
+def correggi(a, e, larga=False, locali=None):
+    """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui."""
+    H, W = a.shape[:2]
+    if locali is None:
+        locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
     b, copie = togli_marchi(a, e, larga, fatto, zone)
-    b = togli_persone(b, e, larga, fatto)
-    b = togli_targhe(b, e, larga, fatto)
+    b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
+    b = togli_persone(b, e, larga, fatto, locali["volti"])
+    b = togli_targhe(b, e, larga, fatto, locali["targhe"])
     b = togli_nomi(b, e, larga, fatto)
     return b, fatto, copie, zone
 
@@ -444,8 +524,9 @@ ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria":
            "mappa_o_catastale": "mappa o estratto catastale: non va in galleria", "vuota_o_illeggibile": "foto vuota o illeggibile"}
 
 
-def problemi(e, residui=None):
-    """Che cosa impedisce di approvare la foto (lista vuota = pulita)."""
+def problemi(e, residui=None, locali=None):
+    """Che cosa impedisce di approvare la foto (lista vuota = pulita).
+    locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     out = []
@@ -459,6 +540,10 @@ def problemi(e, residui=None):
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
     # regola della correzione; il ritaglio ingrandito non lo annulla
     pp = [p for p in e.get("persone", []) if viso_da_coprire(p)]
+    # Daniele, 30/12 (4640301/16421): viso già sfocato, il ricontrollo è solo in dubbio e Apple Vision non trova più un
+    # viso sul DOPO → non è un problema
+    if locali is not None and not locali.get("volti"):
+        pp = [p for p in pp if p.get("viso_riconoscibile") or p.get("zoom") is True]
     if pp:
         out.append(f"viso ancora riconoscibile o dubbio ({len(pp)})")
     if any(t["targa_leggibile"] for t in e.get("targhe", [])):
@@ -468,6 +553,7 @@ def problemi(e, residui=None):
     zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
     if zm:
         out.append("traccia del marchio nella zona ingrandita: " + "; ".join((z.get("cosa_resta") or "verifica non riuscita") for z in zm)[:160])
+    out += R.problemi_locali(locali)
     if residui:
         out.append("il modello del marchio si ritrova ancora: " + ", ".join(sorted({MA._nome(c["modello"]) for c in residui})))
     return out
@@ -579,7 +665,7 @@ def correggi_fase(cart, n, solo=None):
                     continue
                 er = ric.get(i)
                 res = p.get("residui", [])
-                if not problemi(er, res):
+                if not problemi(er, res, p.get("locali_dopo")):
                     continue                                   # già approvata al primo giro
                 # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
                 # che aveva visto nel PRIMA, e maschere più larghe
@@ -591,7 +677,11 @@ def correggi_fase(cart, n, solo=None):
                         for k in ("marchi", "persone", "targhe", "nomi"):
                             base_e[k] = (base_e.get(k) or []) + (x.get(k) or [])
             try:
-                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1))
+                esc = escludi_volti(base_e, *a.shape[:2])
+                loc = R.rileva(a, esc)
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc)
+                # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale)
+                loc_dopo = R.rileva(b, esc) if not np.array_equal(a, b) else loc
             except C.VisionErrore as err:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
                 continue
@@ -603,7 +693,8 @@ def correggi_fase(cart, n, solo=None):
             corr = [f for f in fatto if not f.startswith("persone non toccate")]
             r = {"id": i, "stato": "corretta" if corr else "intatta", "fatto": fatto, "s": round(time.time() - t, 1), "zone_marchi": zone,
                  "copie_marchi": [{k: c[k] for k in ("modello", "punteggio")} for c in copie],
-                 "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res]}
+                 "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res],
+                 "locali_prima": R.conta(loc), "locali_dopo": loc_dopo}
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
             fo.flush()
             print(i, r["stato"], "; ".join(fatto)[:160], r["s"], "residui", len(res), flush=True)
@@ -694,12 +785,12 @@ def perizia(cart):
     os.makedirs(f"{cart}/perizia", exist_ok=True)
     cache, out, lp = {}, {}, []
     for i, p in P1.items():
-        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"))
+        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"))
         p2 = P2.get(i)
-        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"))
+        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"))
         p3 = P3.get(i)
-        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"))
-        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"))):
+        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"))
+        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"))):
             continue
         padre = i.split("#")[0]
         asta = padre.split("/")[0]
@@ -753,20 +844,20 @@ def esiti(cart):
             return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
         if p1.get("stato") == "da_guardare":
             return {"stato": "da_guardare", "fatto": [], "problemi": p1.get("problemi", []), "dopo": None}
-        pr1 = problemi(R1.get(i), p1.get("residui"))
+        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"))
         if p1.get("stato") == "intatta" and not pr1:
             return {"stato": "approvata", "fatto": ["nulla da correggere"], "problemi": [], "dopo": None, "tentativi": 0}
         # intatta ma il ricontrollo vede ancora qualcosa: vale il secondo (e terzo) tentativo, come per le corrette
         if not pr1:
             return {"stato": "approvata", "fatto": p1["fatto"], "problemi": [], "dopo": f"dopo1/{nome_f(i)}.jpg", "tentativi": 1, "s": p1.get("s")}
         if p2:
-            pr2 = problemi(R2.get(i), p2.get("residui"))
+            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"))
             if not pr2:
                 return {"stato": "approvata", "fatto": p2["fatto"], "problemi": [], "dopo": f"dopo2/{nome_f(i)}.jpg", "tentativi": 2,
                         "s": round(p1.get("s", 0) + p2.get("s", 0), 1)}
             p3 = P3.get(i)
             if p3:
-                pr3 = problemi(R3.get(i), p3.get("residui"))
+                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"))
                 if not pr3:
                     return {"stato": "approvata", "fatto": p3["fatto"], "problemi": [], "dopo": f"dopo3/{nome_f(i)}.jpg", "tentativi": 3,
                             "s": round(p1.get("s", 0) + p2.get("s", 0) + p3.get("s", 0), 1)}
@@ -775,7 +866,15 @@ def esiti(cart):
             pr2 = pr1
         z = PZ.get(i)
         if z and z.get("trovata"):
-            prz = problemi(RP.get(i))
+            fz = f"{cart}/perizia/{nome_f(i)}.jpg"
+            loc_z = None
+            if os.path.exists(fz):
+                az = C.carica(fz)
+                try:
+                    loc_z = R.rileva(az, escludi_volti(E0.get(i), *az.shape[:2]))
+                except C.VisionErrore:
+                    loc_z = {"volti": [None], "targhe": [], "vietata": []}     # non verificata: non si approva
+            prz = problemi(RP.get(i), None, loc_z)
             if not prz:
                 return {"stato": "approvata", "fatto": [f"usata la stessa foto pulita dagli allegati PVP ({z['da']})"], "problemi": [],
                         "dopo": f"perizia/{nome_f(i)}.jpg", "tentativi": 3}

@@ -1,4 +1,4 @@
-"""Prove automatiche della regola sui visi (scelta di Daniele del 30/12/2026, dopo la prova con le foto difficili).
+"""Prove automatiche delle regole su visi, marchi, targhe e rilevatori locali (scelte di Daniele del 30/12/2026).
 
 Uso (dalla cartella del programma, con il Python della pulizia):
   "$HOME/Library/Application Support/AstePulizia/venv/bin/python" -m unittest test_correzione_v4 -v
@@ -58,6 +58,92 @@ class Marchi(unittest.TestCase):
         e = esito([])
         e["zoom_marchi"] = [{"resta": True, "cosa_resta": "si leggono una e e una t"}]
         self.assertTrue(V.problemi(e))
+
+
+class RilevatoriLocali(unittest.TestCase):
+    """Daniele, 30/12 sera, dopo la prova da 36: rilevatori locali su ogni foto e sul DOPO."""
+
+    def test_schema_delle_targhe(self):
+        import rilevatori as R
+        for t in ("BT 191XN", "BT 191XNFR", "CH 003LF", "EL 150DX", "AB123CD"):
+            self.assertTrue(R.e_targa(t), t)
+        # scritte che non sono targhe (falsi positivi visti sulle 36 foto)
+        for t in ("foto 1", "Civ. 14", "Foglio: 11", "GIUDIZIA", "Giustizia PDG 21/07/09", "Giustiziaivg.it",
+                  "Istituto Vendite Giudiziarie", "0100000010", "Manesseno, Liguria"):
+            self.assertFalse(R.e_targa(t), t)
+
+    def test_scritta_vietata(self):
+        import rilevatori as R
+        for t in ("È vietata la riproduzione in qualsiasi forma", "E vietata la riproduzione in qualsia si forma",
+                  "oduzione in qualsiasi forma"):
+            self.assertTrue(R.VIETATA.search(t), t)
+        self.assertFalse(R.VIETATA.search("Vietato fumare"))
+
+    def test_16421_viso_gia_sfocato_ricontrollo_in_dubbio_vision_niente_si_approva(self):
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [700, 420, 760, 500]}
+        self.assertTrue(V.problemi(esito([p])))                                   # senza rilevatori: dubbio
+        self.assertEqual(V.problemi(esito([p]), None, {"volti": [], "targhe": [], "vietata": []}), [])
+        # se Vision trova ancora un viso sul DOPO, no
+        self.assertTrue(V.problemi(esito([p]), None, {"volti": [{"box": (1, 1, 5, 5)}], "targhe": [], "vietata": []}))
+        # e un viso dato riconoscibile dal ricontrollo resta un problema anche se Vision non lo trova
+        q = dict(p, viso_riconoscibile=True)
+        self.assertTrue(V.problemi(esito([q]), None, {"volti": [], "targhe": [], "vietata": []}))
+
+    def test_sul_dopo_i_rilevatori_fermano_la_foto(self):
+        for loc in ({"volti": [{"box": (1, 1, 5, 5)}], "targhe": [], "vietata": []},
+                    {"volti": [], "targhe": [[1, 1, 20, 5]], "vietata": []},
+                    {"volti": [], "targhe": [], "vietata": [[1, 1, 200, 10]]}):
+            self.assertTrue(V.problemi(esito([]), None, loc), loc)
+
+    def test_ovale_limitato_alla_testa(self):
+        # 1773, 7892, 8714: riquadro di Haiku grande (testa e corpo) → quadrato in alto, al massimo il 30% del lato corto
+        H, W = 480, 640
+        x, y, w, h = V.testa([0, 300, 200, 1000], H, W)
+        self.assertLessEqual(w, 0.30 * H + 1)
+        self.assertEqual(w, h)
+        self.assertLess(y, 0.3 * 1000 * H / 1000 + w)
+
+    def test_viso_visibile_dato_non_riconoscibile_si_sfoca(self):
+        # 4680433/41627: persona vera data «non riconoscibile, sicuro», ma Apple Vision trova il viso → si sfoca
+        import numpy as np
+        a = np.full((450, 600, 3), 120, np.uint8)
+        a[400:430, 510:530] = 200
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True, "viso": [840, 870, 915, 1000]}
+        fatto = []
+        b = V.togli_persone(a, esito([p]), False, fatto, [{"box": (510, 400, 20, 30), "conf": 0.6}])
+        self.assertIn("viso coperto (sfocatura)", fatto)
+        self.assertFalse(np.array_equal(a, b))
+
+    def test_quadro_sicuro_non_si_tocca_anche_se_vision_vede_un_viso(self):
+        import numpy as np
+        a = np.full((400, 400, 3), 120, np.uint8)
+        p = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "sicuro": True, "viso": [100, 100, 300, 300]}
+        fatto = []
+        b = V.togli_persone(a, esito([p]), False, fatto, [{"box": (60, 60, 40, 40), "conf": 0.7}])
+        self.assertTrue(np.array_equal(a, b))
+        self.assertIn("persone non toccate: quadro, poster o statua", fatto)
+
+    def test_viso_trovato_solo_da_vision_si_sfoca(self):
+        import numpy as np
+        a = np.full((400, 400, 3), 120, np.uint8)
+        a[200:240, 200:230] = 220
+        fatto = []
+        b = V.togli_persone(a, esito([]), False, fatto, [{"box": (200, 200, 30, 40), "conf": 0.7}])
+        self.assertIn("viso trovato da Apple Vision e sfocato (1)", fatto)
+        self.assertFalse(np.array_equal(a, b))
+
+    def test_targa_data_non_leggibile_si_sfoca(self):
+        # 4656992/186: Haiku vede la targa ma la dà non leggibile → si sfoca lo stesso
+        import numpy as np
+        a = np.random.default_rng(0).integers(0, 255, (443, 338, 3), dtype=np.uint8)
+        e = esito([])
+        e["targhe"] = [{"targa_leggibile": False, "dove_veicolo": [83, 639, 390, 813], "dove_targa": [281, 752, 331, 768]}]
+        fatto = []
+        from unittest import mock
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):     # niente OCR né rilevatore in questa prova
+            b = V.togli_targhe(a, e, False, fatto)
+        self.assertEqual(fatto, ["targa piccola: sfocata la fascia del paraurti"])
+        self.assertFalse(np.array_equal(a, b))
 
 
 if __name__ == "__main__":

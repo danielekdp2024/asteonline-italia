@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { connettiPostgres } from "../../../src/db/repo.js";
 import { Drive } from "../../../src/storage/drive.js";
 import { astePrima } from "../../../src/sito/gallerie-da-rifare.js";
+import { leggiFotoEscluse } from "../../../src/sito/foto.js";
 import { asteConFotoOnline, CODA_SQL, decisione, nomeFile, type Esito } from "../../../src/foto/correzione.js";
 
 const SITO = process.env.SITO_URL ?? "https://www.asteonlineitalia.it";
@@ -54,10 +55,13 @@ try {
          from immagini i join aste a on a.id_annuncio = i.id_annuncio where i.id = any($1::bigint[]) and i.stato = 'da_controllare'`,
       [scelte.map((s) => s.id_img)],
     );
+    // come il giro vero: le foto dell'elenco delle escluse (Google e viste dall'alto) sono «esclusa» senza controllo
+    const escluse = leggiFotoEscluse(readFileSync(new URL("../../../elenchi/foto-escluse.txt", import.meta.url), "utf8"));
+    const fuori = righe.filter((r) => escluse.has(r.drive_file_id));
     const lista = [];
-    for (const r of righe) lista.push({ ...(await scarica(r)), gruppo: scelte.find((s) => s.id_img === Number(r.id))!.categoria_prova });
+    for (const r of righe.filter((r) => !escluse.has(r.drive_file_id))) lista.push({ ...(await scarica(r)), gruppo: scelte.find((s) => s.id_img === Number(r.id))!.categoria_prova });
     writeFileSync(join(dir, "lista.json"), JSON.stringify(lista));
-    console.log(`${lista.length} foto scelte in lista (${scelte.length} chieste)`);
+    console.log(`${lista.length} foto scelte in lista (${scelte.length} chieste, ${fuori.length} nell'elenco delle escluse)`);
     const t0 = Date.now();
     const giro = spawnSync("zsh", [SCRIPT, dir, String(Number(tettoS || 0.2))], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1" } });
     const sp = existsSync(join(dir, "spesa.json")) ? JSON.parse(readFileSync(join(dir, "spesa.json"), "utf8")).dollari : 0;
@@ -69,6 +73,11 @@ try {
       conteggi[d.stato] = (conteggi[d.stato] ?? 0) + 1;
       return JSON.stringify({ id: e.id, ...d });
     });
+    for (const r of fuori) {
+      conteggi.esclusa = (conteggi.esclusa ?? 0) + 1;
+      righeD.push(JSON.stringify({ id: `${r.id_annuncio}/${r.id}`, stato: "esclusa", copia: null, ritagli: [], motivo: "elenchi/foto-escluse.txt",
+        gruppo: scelte.find((s) => s.id_img === Number(r.id))!.categoria_prova }));
+    }
     writeFileSync(join(dir, "decisioni.jsonl"), righeD.join("\n") + "\n");
     console.log(`📦 ${lista.length} foto, ${esiti.length} esiti, ${sp.toFixed(4)} $, ${Math.round((Date.now() - t0) / 1000)} s (uscita ${giro.status})`);
     console.log(`   ${JSON.stringify(conteggi)} (prova: niente scritto su Drive né nel database)`);

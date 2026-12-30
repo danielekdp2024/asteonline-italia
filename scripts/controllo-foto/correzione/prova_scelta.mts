@@ -1,0 +1,80 @@
+/**
+ * Prova del giro della correzione su foto SCELTE (Daniele, 30/12/2026: «seconda prova con foto difficili»).
+ * È il giro vero (src/foto/correzione-giro.ts) senza la scelta dalla coda: stessa lista, stesso prova_v4.sh, stessa
+ * decisione(); come --prova NON scrive su Drive, nel database o sul sito, e non tocca il conto della spesa del giro.
+ * Va copiato e lanciato dentro una copia di main (es. ~/asteonline-italia-prova20), perché importa il codice di main:
+ *
+ *   npx tsx scripts/controllo-foto/correzione/prova_scelta.mts --gruppo <N> <cartella>
+ *       → le prime N foto della coda vera (CODA_SQL, solo A, aste senza foto online), scaricate da Drive in sola lettura,
+ *         con gruppo.json. Servono per la scelta con i rivelatori locali (scegli_difficili.py).
+ *   npx tsx scripts/controllo-foto/correzione/prova_scelta.mts --prova <scelte.json> <cartella> [tetto_usd]
+ *       → scelte.json: [{"id_img": 123, "categoria_prova": "marchi"}...]; lista.json come il giro, prova_v4.sh, esiti con
+ *         decisione() in decisioni.jsonl.
+ */
+import "dotenv/config";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { connettiPostgres } from "../../../src/db/repo.js";
+import { Drive } from "../../../src/storage/drive.js";
+import { astePrima } from "../../../src/sito/gallerie-da-rifare.js";
+import { asteConFotoOnline, CODA_SQL, decisione, nomeFile, type Esito } from "../../../src/foto/correzione.js";
+
+const SITO = process.env.SITO_URL ?? "https://www.asteonlineitalia.it";
+const SCRIPT = new URL("./prova_v4.sh", import.meta.url).pathname;
+const [modo, arg, dir, tettoS] = process.argv.slice(2);
+type Riga = { id: string; id_annuncio: string; ordine: number; drive_file_id: string; provincia: string; categoria: string; vendita: string };
+
+const conn = await connettiPostgres(process.env.DATABASE_URL ?? "");
+const drive = new Drive();
+try {
+  await conn.q("set default_transaction_read_only = on"); // solo lettura, per sicurezza
+  mkdirSync(join(dir, "originali"), { recursive: true });
+  const scarica = async (r: Riga) => {
+    const id = `${r.id_annuncio}/${r.id}`;
+    const p = join(dir, "originali", `${nomeFile(id)}.jpg`);
+    if (!existsSync(p)) writeFileSync(p, await drive.scarica(r.drive_file_id));
+    return { id, path: p, id_img: Number(r.id), asta: Number(r.id_annuncio), provincia: r.provincia, categoria: r.categoria, vendita: r.vendita, drive_file_id: r.drive_file_id };
+  };
+  if (modo === "--gruppo") {
+    const risposta = await fetch(`${SITO}/dati/indice.json`, { headers: { "user-agent": "correzione-foto" } });
+    const online = asteConFotoOnline(await risposta.json());
+    const righe = await conn.q<Riga>(CODA_SQL, [Number(arg), astePrima(), online, true, false]);
+    const gruppo = [];
+    for (const r of righe) {
+      try { gruppo.push(await scarica(r)); } catch (err) { console.warn(`${r.id}: non scaricata (${err instanceof Error ? err.message : err})`); }
+    }
+    writeFileSync(join(dir, "gruppo.json"), JSON.stringify(gruppo));
+    console.log(`${gruppo.length} foto della coda scaricate in ${dir}`);
+  } else if (modo === "--prova") {
+    const scelte = JSON.parse(readFileSync(arg, "utf8")) as { id_img: number; categoria_prova: string }[];
+    const righe = await conn.q<Riga>(
+      `select i.id, i.id_annuncio, i.ordine, i.drive_file_id, coalesce(a.sigla_provincia, 'XX') provincia, a.categoria,
+              to_char(a.data_ora_vendita, 'YYYY-MM-DD') vendita
+         from immagini i join aste a on a.id_annuncio = i.id_annuncio where i.id = any($1::bigint[]) and i.stato = 'da_controllare'`,
+      [scelte.map((s) => s.id_img)],
+    );
+    const lista = [];
+    for (const r of righe) lista.push({ ...(await scarica(r)), gruppo: scelte.find((s) => s.id_img === Number(r.id))!.categoria_prova });
+    writeFileSync(join(dir, "lista.json"), JSON.stringify(lista));
+    console.log(`${lista.length} foto scelte in lista (${scelte.length} chieste)`);
+    const t0 = Date.now();
+    const giro = spawnSync("zsh", [SCRIPT, dir, String(Number(tettoS || 0.2))], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, SENZA_FOGLIO: "1" } });
+    const sp = existsSync(join(dir, "spesa.json")) ? JSON.parse(readFileSync(join(dir, "spesa.json"), "utf8")).dollari : 0;
+    const esiti = (existsSync(join(dir, "esiti.jsonl")) ? readFileSync(join(dir, "esiti.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []) as (Esito & { id: string })[];
+    const perId = new Map(esiti.map((e) => [e.id, e]));
+    const conteggi: Record<string, number> = {};
+    const righeD = esiti.map((e) => {
+      const d = decisione(e, perId);
+      conteggi[d.stato] = (conteggi[d.stato] ?? 0) + 1;
+      return JSON.stringify({ id: e.id, ...d });
+    });
+    writeFileSync(join(dir, "decisioni.jsonl"), righeD.join("\n") + "\n");
+    console.log(`📦 ${lista.length} foto, ${esiti.length} esiti, ${sp.toFixed(4)} $, ${Math.round((Date.now() - t0) / 1000)} s (uscita ${giro.status})`);
+    console.log(`   ${JSON.stringify(conteggi)} (prova: niente scritto su Drive né nel database)`);
+  } else {
+    throw new Error("uso: --gruppo <N> <cartella> oppure --prova <scelte.json> <cartella> [tetto]");
+  }
+} finally {
+  await conn.chiudi();
+}

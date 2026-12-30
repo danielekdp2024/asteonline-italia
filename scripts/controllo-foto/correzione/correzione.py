@@ -162,6 +162,8 @@ def lama(a, m):
 def sfoca(a, m, forza=0.035, grigio=0.0):
     """Sfocatura forte (e alone grigio facoltativo) dentro la zona m, con bordo sfumato."""
     H, W = m.shape
+    if not m.any():           # zona vuota (riquadro fuori dalla foto, prova del 30/12 sera): niente da sfocare
+        return a
     s = max(6, forza * max(H, W))
     ys, xs = np.where(m)
     pad = int(3 * s)

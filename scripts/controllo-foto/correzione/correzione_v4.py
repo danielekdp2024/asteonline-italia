@@ -474,6 +474,99 @@ def togli_nomi(a, e, larga, fatto):
 
 
 # ---------------------------------------------------------------- marchi
+_NON_FILIGRANA = ("logo", "copyright", "vietata", "riproduzione", "avviso")
+_SI_FILIGRANA = ("www", "sito", ".it", "filigrana", "fallcoaste", "semitrasparente", "sovrimpress")
+
+
+def filigrana_fallco(k):
+    """La scritta Fallco «www.fallcoaste.it» al centro della foto (non il logo in alto, non l'avviso in basso)."""
+    d = (k.get("descrizione") or "").lower()
+    return (k.get("portale") or "").lower() == "fallco" and not any(p in d for p in _NON_FILIGRANA) \
+        and any(p in d for p in _SI_FILIGRANA)
+
+
+def riga_fallco(bx, W):
+    """La scritta «www.fallcoaste.it» è sempre centrata in orizzontale nella foto (14 foto su 14 dell'archivio
+    Fallco, 30/12). Haiku spesso ne indica solo una parte (4658261/32206: «fallcoaste.it» senza «www.», e le «w»
+    restavano): la riga intera è l'unione del riquadro e del suo specchio rispetto al centro, più un margine di
+    mezza altezza della riga ai due lati."""
+    x0, y0, x1, y1 = bx
+    m = int(0.5 * (y1 - y0))
+    return max(0, min(x0, W - x1) - m), y0, min(W, max(x1, W - x0) + m), y1
+
+
+_WWW = None
+
+
+def _modello_www():
+    """Modello della scritta «www.fallcoaste.it»: Arial Bold (stessa forma della filigrana: somiglianza 0,44-0,54 sulle
+    foto nitide 4662563/23369 e 4647431/7892), salvato come immagine in modelli/ per non dipendere dai caratteri del Mac."""
+    global _WWW
+    if _WWW is None:
+        _WWW = np.array(Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelli", "fallco_www.png")).convert("L")).astype(np.float32)
+    return _WWW
+
+
+def trova_www(a, bx):
+    """Posizione della scritta Fallco nella riga bx (già allargata con riga_fallco): ricerca del modello su larghezze dal
+    25 al 95% della foto, centro orizzontale tra 44% e 56% (la scritta è centrata). Restituisce (punteggio, x, y, t) con t
+    il modello alla misura trovata, oppure None."""
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = bx
+    h = y1 - y0
+    # la scritta sta anche al centro in verticale: si cerca almeno tra il 30 e il 70% dell'altezza (4647431/7892, giro 1:
+    # Haiku aveva indicato la riga sopra)
+    Y0, Y1 = int(max(0, min(y0 - h, 0.3 * H))), int(min(H, max(y1 + h, 0.7 * H)))
+    L = a[Y0:Y1].astype(np.float32).mean(2)
+    L = L - cv.GaussianBlur(L, (0, 0), 3)
+    T = _modello_www()
+    best = None
+    for wf in np.arange(0.25, 0.951, 0.01):
+        s = wf * W / T.shape[1]
+        t = cv.resize(T, None, fx=s, fy=s, interpolation=cv.INTER_AREA)
+        if t.shape[0] < 8 or t.shape[0] >= L.shape[0] or t.shape[1] >= W:
+            continue
+        th = t - cv.GaussianBlur(t, (0, 0), 3)
+        r = np.nan_to_num(cv.matchTemplate(L, th, cv.TM_CCOEFF_NORMED))
+        # solo posizioni con il centro vicino al centro della foto
+        cx = np.arange(r.shape[1]) + t.shape[1] / 2
+        r[:, (cx < 0.44 * W) | (cx > 0.56 * W)] = -1
+        _, mx, _, (x, y) = cv.minMaxLoc(r)
+        if best is None or mx > best[0]:
+            best = (float(mx), int(x), int(y + Y0), t)
+    if not best:
+        return None
+    # punteggio alto: vale ovunque nella fascia; punteggio basso: solo se la riga trovata è quella indicata da Haiku
+    yb0, yb1 = best[2], best[2] + best[3].shape[0]
+    sovrapposta = min(yb1, y1) - max(yb0, y0) > 0.5 * min(yb1 - yb0, y1 - y0)
+    return best if best[0] >= SOGLIA_WWW or (best[0] >= SOGLIA_WWW_RIGA and sovrapposta) else None
+
+
+# prova 30/12 sulla prova da 45: con la scritta 0,28 (4658261/32206, chiara su facciata chiara) - 0,56; senza la scritta
+# fino a 0,29 (4664139/8714) e 0,24 sul DOPO già pulito di 4658261. Sotto 0,35 vale solo sulla riga indicata da Haiku.
+SOGLIA_WWW = 0.35
+SOGLIA_WWW_RIGA = 0.2
+
+
+def togli_www(b, bx, larga):
+    """Scritta Fallco: LaMa sulla forma esatta delle lettere del modello, allargata di qualche pixel; due passate (la
+    seconda cerca di nuovo la scritta dove è rimasta). Restituisce (foto, riquadro della scritta) o (b, None)."""
+    H, W = b.shape[:2]
+    p = trova_www(b, bx)
+    if p is None:
+        return b, None
+    _, x, y, t = p
+    m = np.zeros((H, W), bool)
+    hh, ww = t.shape
+    m[y:y + hh, x:x + ww] = t[: H - y, : W - x] > 60
+    k = max(3, int(round(hh * (0.12 if larga else 0.09))))
+    md = cv.dilate(m.astype(np.uint8), cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))) > 0
+    b = MA.lama(b, md)
+    b = spegni_colore(b, md)
+    q = int(0.3 * hh)
+    return b, [max(0, x - q), max(0, y - q), min(W, x + ww + q), min(H, y + hh + q)]
+
+
 def togli_marchi(a, e, larga, fatto, zone=None):
     """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito)."""
     H, W = a.shape[:2]
@@ -489,11 +582,25 @@ def togli_marchi(a, e, larga, fatto, zone=None):
     coperti = np.zeros((H, W), bool)
     for c in copie:
         coperti[c["y"]:c["y"] + c["h"], c["x"]:c["x"] + c["w"]] = True
-    riq = []
+    riq, www = [], []
     for k in e.get("marchi", []):
         if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
             continue
         bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
+        if filigrana_fallco(k):
+            if www:              # scritta Fallco già tolta col modello (secondo tentativo: Haiku la ripete)
+                continue
+            bx = riga_fallco(bx, W)
+            b, zw = togli_www(b, bx, larga)
+            if zw:
+                www.append(zw)
+                zone.append(list(map(int, zw)))
+                # il riquadro di Haiku si ricontrolla anche lui se non sta nella riga trovata col modello
+                bh = box_px(k["dove"], H, W, 1.0)
+                if not (bh[0] >= zw[0] and bh[1] >= zw[1] and bh[2] <= zw[2] and bh[3] <= zw[3]):
+                    zone.append(list(map(int, bh)))
+                fatto.append("scritta «www.fallcoaste.it» cancellata col modello della scritta (LaMa sulle lettere)")
+                continue
         R = rett((H, W), bx)
         # al primo tentativo una scritta dentro un marchio già trovato col modello si lascia al modello; ai tentativi
         # dopo si ripulisce anche lì (4653733/02: restava una «e» della filigrana IVG)

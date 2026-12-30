@@ -261,5 +261,71 @@ class TargaSulPuntoSbagliato(unittest.TestCase):
         self.assertTrue(y <= 236 <= y + h)
 
 
+FOTO_4658261 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova5_giro3/prima/4658261_32206.jpg")
+# risposta di Haiku salvata nel giro 3: la filigrana indicata copre solo «fallcoaste.it», non «www.»
+MARCHI_4658261 = [{"portale": "fallco", "descrizione": "logo FALLCO ASTE in alto a sinistra", "dove": [10, 8, 240, 120]},
+                  {"portale": "fallco", "descrizione": "filigrana semitrasparente con sito del portale a destra", "dove": [400, 460, 905, 545]},
+                  {"portale": "fallco", "descrizione": "scritta di copyright in basso al centro", "dove": [271, 965, 757, 995]}]
+
+
+class RigaFallco(unittest.TestCase):
+    def test_quale_marchio_e_la_filigrana(self):
+        f = [V.filigrana_fallco(k) for k in MARCHI_4658261]
+        self.assertEqual(f, [False, True, False])
+        self.assertTrue(V.filigrana_fallco({"portale": "fallco", "descrizione": "Scritta semitrasparente falco.net.it al centro a destra"}))
+        self.assertFalse(V.filigrana_fallco({"portale": "ivg", "descrizione": "scritta www.ivg.it"}))
+
+    def test_riga_intera_dallo_specchio(self):
+        # 4658261 (443 px): Haiku indica x 177-401; la scritta è centrata, quindi la riga va almeno da 42 a 401
+        x0, y0, x1, y1 = V.riga_fallco((177, 277, 401, 328), 443)
+        self.assertLessEqual(x0, 42)
+        self.assertGreaterEqual(x1, 401)
+        self.assertEqual((y0, y1), (277, 328))
+
+    def test_scritta_finta_tolta_tutta(self):
+        # scritta chiara semitrasparente al centro su un fondo a righe; Haiku ne indica solo la metà destra
+        import numpy as np
+        import cv2 as cv
+        H, W = 500, 700
+        g = np.random.default_rng(2).normal(150, 12, (H, W)).astype(np.float32)
+        g[:, ::40] -= 40
+        T = V._modello_www()
+        s = 370 / T.shape[1]
+        t = cv.resize(T, None, fx=s, fy=s, interpolation=cv.INTER_AREA) / 255.0
+        y, x = 230, (W - t.shape[1]) // 2
+        a = np.repeat(g[..., None], 3, 2)
+        a[y:y + t.shape[0], x:x + t.shape[1]] += (255 - a[y:y + t.shape[0], x:x + t.shape[1]]) * 0.45 * t[..., None]
+        a = np.clip(a, 0, 255).astype(np.uint8)
+        e = esito([])
+        e["marchi"] = [{"portale": "fallco", "descrizione": "scritta fallcoaste.it", "dove": [500, 455, 780, 545]}]
+        zone, fatto = [], []
+        b, _ = V.togli_marchi(a, e, False, fatto, zone)
+        self.assertTrue(any(z[0] <= x and z[2] >= x + t.shape[1] for z in zone), zone)
+        # dove c'erano le «www» (primo quarto della scritta) la scritta non c'è più
+        q = (slice(y, y + t.shape[0]), slice(x, x + t.shape[1] // 4))
+        dentro = t[:, : t.shape[1] // 4] > 0.5
+        prima = a[q].mean(2)[dentro].mean() - a[q].mean(2)[~dentro].mean()
+        dopo = b[q].mean(2)[dentro].mean() - b[q].mean(2)[~dentro].mean()
+        self.assertGreater(prima, 25)
+        self.assertLess(abs(dopo), 6)
+
+    @unittest.skipUnless(os.path.exists(FOTO_4658261), "foto della prova da 45 non presente su questo Mac")
+    def test_4658261_zona_contiene_www(self):
+        # Daniele 30/12 sera: la «w» rimasta sta a sinistra del riquadro di Haiku; la zona pulita e ricontrollata deve
+        # coprire tutta la riga «www.fallcoaste.it»
+        a = V.C.carica(FOTO_4658261)
+        e = esito([])
+        e["marchi"] = MARCHI_4658261
+        zone, fatto = [], []
+        V.togli_marchi(a, e, False, fatto, zone)
+        riga = [z for z in zone if z[1] < 300 < z[3]]
+        self.assertTrue(riga, zone)
+        self.assertLessEqual(min(z[0] for z in riga), 60)      # le «www» (dalla x 60 circa)
+        self.assertGreaterEqual(max(z[2] for z in riga), 405)  # fino a «.it»
+        self.assertTrue(any("www.fallcoaste.it" in f for f in fatto))
+        zz = V.gruppi_zone(zone, *a.shape[:2])
+        self.assertTrue(any(R[0] <= 60 and R[2] >= 405 and R[1] <= 290 and R[3] >= 320 for R in zz), zz)
+
+
 if __name__ == "__main__":
     unittest.main()

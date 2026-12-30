@@ -10,12 +10,15 @@ Correzioni:
   - pagina con più foto o testo: si ritagliano le foto; ogni ritaglio rifà il percorso da capo;
   - marchi: modelli dell'archivio trovati per somiglianza a scale diverse, maschera dei soli tratti (marchi.py);
     marchi senza modello (scritte sovrimpresse «altro»): tratti trovati nel riquadro indicato da Haiku;
-  - persone (regola del 28/12 sera): si copre SOLO il viso riconoscibile di una persona vera (sfocatura), il corpo
-    resta; viso già coperto, persona di spalle o viso non visibile: la foto non si tocca. Ogni viso indicato da Haiku
-    si verifica prima su un ritaglio ingrandito (zoom_v4.mts): si copre solo se il secondo controllo lo conferma, mai
-    per un dubbio. Niente LaMa sulle persone. TV, quadri e poster: non si toccano; foto di famiglia: si coprono i visi;
-  - ricontrollo dei marchi: la zona dove c'era la scritta si ritaglia PRIMA e DOPO, ingrandita, e Haiku dice se resta
-    una traccia (zoom_v4.mts); se resta, la foto non è approvata;
+  - persone (scelta di Daniele del 30/12, dopo la prova difficile): il viso di una persona vera o di una foto di
+    famiglia (anche appesa al muro) si sfoca se almeno uno tra primo controllo, ricontrollo e ritaglio ingrandito
+    dice «riconoscibile», o se il controllo è in dubbio su quel viso (sicuro: false). Il ritaglio ingrandito non annulla
+    più gli altri (4659004/1773, 4637499/16468: visi sfocati sul ritaglio, lasciati com'erano). Il corpo resta; niente
+    LaMa sulle persone. Se dopo tre tentativi il viso si vede ancora: «da guardare». Giacche, cuscini, ombre, statue,
+    TV, quadri, poster e persone di spalle (viso non riconoscibile, controllo sicuro) restano come sono;
+  - ricontrollo dei marchi: la zona dove c'era la scritta si ritaglia PRIMA e DOPO, ingrandita, e Haiku dice se si
+    legge ancora una parte della scritta o si riconosce il logo (zoom_v4.mts); se sì, la foto non è approvata. Aloni e
+    macchie senza lettere vanno bene (Daniele, 30/12: 4647431/7892 e 4672254/33208 sì, 4658261/32206 no);
   - targhe: ingrandimento del veicolo indicato da Haiku, ricerca della targa (rilevatore YuNet e OCR); se non si
     localizza, si sfoca la fascia del paraurti;
   - nomi: OCR del Mac per trovare la scritta indicata da Haiku, sfocatura; se non la trova, sfocatura del riquadro.
@@ -233,9 +236,13 @@ VERI = ("persona_vera", "foto_di_famiglia")
 
 
 def viso_da_coprire(p):
-    """Regola del 28/12 sera: si copre solo un viso riconoscibile di una persona vera (o di una foto di famiglia),
-    confermato dal secondo controllo sul ritaglio ingrandito. Senza conferma non si tocca nulla."""
-    return p.get("tipo") in VERI and p.get("viso_riconoscibile") and p.get("zoom") is True
+    """Scelta di Daniele del 30/12: si sfoca il viso di una persona vera o di una foto di famiglia se un controllo lo dà
+    riconoscibile (viso_riconoscibile del controllo o zoom True del ritaglio ingrandito) o se il controllo è in dubbio
+    su quel viso (sicuro: false). Il ritaglio ingrandito che dice «non riconoscibile» non annulla più nulla.
+    Resta com'è solo la persona data non riconoscibile con sicurezza (di spalle, viso non visibile, già coperto)."""
+    if p.get("tipo") not in VERI:
+        return False
+    return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True or p.get("sicuro") is False
 
 
 def togli_persone(a, e, larga, fatto):
@@ -245,7 +252,7 @@ def togli_persone(a, e, larga, fatto):
     lasciate = [p for p in pp if not viso_da_coprire(p)]
     if lasciate:
         tipi = sorted({("in TV o schermo" if p.get("tipo") == "in_tv_o_schermo" else "quadro, poster o statua" if p.get("tipo") == "quadro_poster_o_statua"
-                        else "viso non riconoscibile" if not p.get("viso_riconoscibile") else "non confermata dal ritaglio ingrandito") for p in lasciate})
+                        else "viso non riconoscibile") for p in lasciate})
         fatto.append("persone non toccate: " + ", ".join(tipi))
     if not coprire:
         return a
@@ -449,13 +456,11 @@ def problemi(e, residui=None):
     mm = [m for m in e.get("marchi", []) if m.get("zoom") is not False]
     if mm:
         out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
-    # persone: conta solo un viso riconoscibile confermato sul ritaglio ingrandito; verifica non riuscita = da guardare
-    pp = [p for p in e.get("persone", []) if p.get("tipo") in VERI and p.get("viso_riconoscibile")]
-    conf = [p for p in pp if p.get("zoom") is True]
-    if conf:
-        out.append(f"viso ancora riconoscibile ({len(conf)})")
-    if any(p.get("zoom") is None for p in pp):
-        out.append("verifica del viso sul ritaglio non riuscita")
+    # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
+    # regola della correzione; il ritaglio ingrandito non lo annulla
+    pp = [p for p in e.get("persone", []) if viso_da_coprire(p)]
+    if pp:
+        out.append(f"viso ancora riconoscibile o dubbio ({len(pp)})")
     if any(t["targa_leggibile"] for t in e.get("targhe", [])):
         out.append("targa ancora leggibile")
     if e.get("nomi"):
@@ -929,8 +934,7 @@ def _immagine(cart, i, cartella):
 
 
 def zoom(cart, fase):
-    """Prepara i ritagli ingranditi: un viso per ogni persona vera con viso riconoscibile; per le fasi 1 e 2 anche le
-    zone dei marchi, PRIMA e DOPO. Scrive lista_zoom_<fase>.json."""
+    """Prepara i ritagli ingranditi: scritte «altro» da verificare e, per le fasi 1 e 2, le zone dei marchi PRIMA e DOPO. Scrive lista_zoom_<fase>.json."""
     files, cartella = _fase(cart, fase)
     d = f"{cart}/zoom_{fase}"
     os.makedirs(d, exist_ok=True)
@@ -946,13 +950,8 @@ def zoom(cart, fase):
             if not os.path.exists(img):
                 continue
             a = None
-            for k, p in enumerate(e.get("persone", [])):
-                if p.get("tipo") in VERI and p.get("viso_riconoscibile"):
-                    a = C.carica(img) if a is None else a
-                    H, W = a.shape[:2]
-                    q = f"{d}/{nome_f(i)}_p{k}.jpg"
-                    _salva_ingrandito(a, _ritaglio(a, box_px(p["viso"], H, W), 3.0, 0.12), q)
-                    lista.append({"chiave": f"{i}|p{k}", "tipo": "viso", "img": q})
+            # visi: dal 30/12 il ritaglio ingrandito non può più annullare il «riconoscibile» degli altri controlli e si
+            # fa solo per un viso già dato riconoscibile, quindi non cambierebbe nulla: non si chiede più (spesa zero)
             for k, m in enumerate(e.get("marchi", [])):
                 if m.get("portale") == "altro":
                     a = C.carica(img) if a is None else a

@@ -10,13 +10,17 @@ Ogni foto PVP acquisita viene controllata e corretta in automatico sul Mac mini.
    foto prima della correzione e sul DOPO, perché il controllo con l'AI non dà sempre la stessa risposta
    (4647914/9453):
    - visi con Apple Vision;
-   - targhe con l'OCR del Mac;
+   - targhe con l'OCR del Mac e con il rilevatore YOLO di open-image-models (`yolo-v9-t-640-license-plate-end2end`,
+     ONNX, solo CPU, a riquadri di 640 px, soglia 0,35);
    - la scritta «È vietata la riproduzione in qualsiasi forma» con l'OCR.
 
    Quello che trovano si corregge anche se Haiku non l'ha segnalato. Se sul DOPO trovano ancora qualcosa, la foto va
-   «da guardare». Limite: l'OCR legge solo le targhe abbastanza grandi; il rilevatore YuNet non riconosce le targhe
-   europee e si usa solo sul veicolo indicato da Haiku. Per questo **ogni targa che Haiku vede si sfoca**, anche se la
-   dà non leggibile.
+   «da guardare»; una targa del rilevatore dentro una zona già sfocata non conta. Anche **ogni targa che Haiku vede si
+   sfoca**, anche se la dà non leggibile. YuNet resta solo sul veicolo indicato da Haiku.
+
+   Installazione nel venv di AstePulizia: `pip install "open-image-models[onnx]==0.6.0"`; il modello (circa 8 MB) si
+   scarica al primo uso in `~/.cache/open-image-models/`. Licenza: MIT per il codice e i modelli pubblicati dal
+   progetto; l'architettura YOLOv9 originale è GPL-3.0, ma qui il modello si usa solo sul Mac, senza distribuirlo.
 
    **Visi** (scelte di Daniele del 30/12):
    - si sfoca ogni persona vera con il viso visibile, anche piccolo o dato «non riconoscibile»;
@@ -28,7 +32,9 @@ Ogni foto PVP acquisita viene controllata e corretta in automatico sul Mac mini.
    - quadri, statue e TV, quando il controllo ne è sicuro.
 
    La sfocatura copre il viso trovato da Apple Vision o, se manca, un riquadro ragionevole attorno alla testa. Se il
-   viso è già sfocato, il ricontrollo è solo in dubbio e Vision non trova più un viso, la foto si approva.
+   viso è già sfocato **in quel tentativo** (il suo riquadro cade su una zona sfocata, registrata in `zone_visi`), il
+   ricontrollo è solo in dubbio e Vision non trova più un viso, la foto si approva. Un viso in dubbio dove non si è
+   sfocato niente resta un problema: il tentativo seguente lo sfoca.
 
    I marchi fermano la foto solo se si legge ancora una lettera o un pezzo di scritta, o se si riconosce il logo.
    Aloni e macchie senza lettere vanno bene.

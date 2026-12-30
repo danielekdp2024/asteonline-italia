@@ -288,7 +288,7 @@ def testa(viso, H, W):
     return (cx - lato / 2, cy - lato / 2, lato, lato)
 
 
-def togli_persone(a, e, larga, fatto, volti_locali=()):
+def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None):
     """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
     e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
     H, W = a.shape[:2]
@@ -327,6 +327,9 @@ def togli_persone(a, e, larga, fatto, volti_locali=()):
     b = a
     for z in zone:
         b = C.sfoca(b, C.ellisse((H, W), z, k), 0.03 if larga else 0.025, 0.35)
+        if sfocati is not None:          # zone dei visi sfocati (x, y, w, h), per il giudizio sul DOPO
+            x, y, w, h = z
+            sfocati.append((x - (k - 1) * w / 2, y - (k * 1.15 - 1) * h / 2, w * k, h * k * 1.15))
     return b
 
 
@@ -369,17 +372,23 @@ def trova_targa(a, b):
     return cand or None
 
 
-def togli_targhe(a, e, larga, fatto, targhe_locali=()):
+def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None):
     """Ogni targa che Haiku vede si sfoca, anche se la dà non leggibile (Daniele, 30/12: 4656992/186, targhe piccole);
     in più le targhe che l'OCR legge, anche se Haiku non le ha viste (4647914/9453)."""
     H, W = a.shape[:2]
     b = a
+
+    def sfoca(b, m, forza):
+        if sfocate is not None and m.any():
+            ys, xs = np.where(m)
+            sfocate.append((int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)))
+        return C.sfoca(b, m, forza)
     for t in e.get("targhe", []):
         bt = box_px(t["dove_targa"], H, W, 2.2)
         polys = trova_targa(a, bt)
         if polys and not larga:
             m = C.poli_mask((H, W), polys, max(4, int(0.005 * max(H, W))))
-            b = C.sfoca(b, m, 0.012)
+            b = sfoca(b, m, 0.012)
             fatto.append("targa trovata e sfocata")
             continue
         # fascia del paraurti: tutta la larghezza della targa indicata, più alta, dentro il veicolo
@@ -394,13 +403,13 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=()):
         fy0, fy1 = max(0, y0 - mv), min(H, y1 + mv)
         if fx1 <= fx0 + 4:
             fx0, fx1 = max(0, x0 - w // 2), min(W, x1 + w // 2)
-        b = C.sfoca(b, rett((H, W), (fx0, fy0, fx1, fy1)), 0.012 if not larga else 0.02)
+        b = sfoca(b, rett((H, W), (fx0, fy0, fx1, fy1)), 0.012 if not larga else 0.02)
         fatto.append(("targa non localizzata: sfocata la fascia del paraurti" if t["targa_leggibile"] else "targa piccola: sfocata la fascia del paraurti")
                      if not polys else "targa: sfocata la fascia del paraurti (secondo tentativo)")
     for x, y, w, h in targhe_locali:
         p = 0.35 if larga else 0.2
-        b = C.sfoca(b, rett((H, W), (int(x - p * w), int(y - 0.8 * h), int(x + w + p * w), int(y + h + 0.8 * h))), 0.012)
-        fatto.append("targa letta dall'OCR e sfocata")
+        b = sfoca(b, rett((H, W), (int(x - p * w), int(y - 0.8 * h), int(x + w + p * w), int(y + h + 0.8 * h))), 0.012)
+        fatto.append("targa trovata dai rilevatori locali (OCR o YOLO) e sfocata")
     return b
 
 
@@ -505,16 +514,18 @@ def togli_marchi(a, e, larga, fatto, zone=None):
     return b, copie
 
 
-def correggi(a, e, larga=False, locali=None):
-    """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui."""
+def correggi(a, e, larga=False, locali=None, sfocati=None):
+    """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui.
+    sfocati: dizionario {"visi": [], "targhe": []} in cui si registrano le zone sfocate (x, y, w, h) in pixel."""
+    sfocati = {"visi": [], "targhe": []} if sfocati is None else sfocati
     H, W = a.shape[:2]
     if locali is None:
         locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
     b, copie = togli_marchi(a, e, larga, fatto, zone)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
-    b = togli_persone(b, e, larga, fatto, locali["volti"])
-    b = togli_targhe(b, e, larga, fatto, locali["targhe"])
+    b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"])
+    b = togli_targhe(b, e, larga, fatto, locali["targhe"] + locali.get("targhe_rilevatore", []), sfocati["targhe"])
     b = togli_nomi(b, e, larga, fatto)
     return b, fatto, copie, zone
 
@@ -524,9 +535,10 @@ ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria":
            "mappa_o_catastale": "mappa o estratto catastale: non va in galleria", "vuota_o_illeggibile": "foto vuota o illeggibile"}
 
 
-def problemi(e, residui=None, locali=None):
+def problemi(e, residui=None, locali=None, zone_visi=None):
     """Che cosa impedisce di approvare la foto (lista vuota = pulita).
-    locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva."""
+    locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva.
+    zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     out = []
@@ -540,10 +552,11 @@ def problemi(e, residui=None, locali=None):
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
     # regola della correzione; il ritaglio ingrandito non lo annulla
     pp = [p for p in e.get("persone", []) if viso_da_coprire(p)]
-    # Daniele, 30/12 (4640301/16421): viso già sfocato, il ricontrollo è solo in dubbio e Apple Vision non trova più un
-    # viso sul DOPO → non è un problema
-    if locali is not None and not locali.get("volti"):
-        pp = [p for p in pp if p.get("viso_riconoscibile") or p.get("zoom") is True]
+    # Daniele, 30/12 (4640301/16421): viso già sfocato IN QUESTO TENTATIVO (il suo riquadro cade su una zona sfocata),
+    # il ricontrollo è solo in dubbio e Apple Vision non trova più un viso sul DOPO → non è un problema. Un viso in
+    # dubbio dove non si è sfocato niente resta un problema: il secondo tentativo lo sfoca (Daniele, 30/12 sera).
+    if locali is not None and not locali.get("volti") and zone_visi:
+        pp = [p for p in pp if p.get("viso_riconoscibile") or p.get("zoom") is True or not gia_sfocato(p.get("viso"), zone_visi)]
     if pp:
         out.append(f"viso ancora riconoscibile o dubbio ({len(pp)})")
     if any(t["targa_leggibile"] for t in e.get("targhe", [])):
@@ -557,6 +570,18 @@ def problemi(e, residui=None, locali=None):
     if residui:
         out.append("il modello del marchio si ritrova ancora: " + ", ".join(sorted({MA._nome(c["modello"]) for c in residui})))
     return out
+
+
+def gia_sfocato(viso, zone):
+    """Il centro del riquadro del viso (millesimi) cade dentro una zona sfocata (millesimi)?"""
+    if not viso or not zone:
+        return False
+    cx, cy = (viso[0] + viso[2]) / 2, (viso[1] + viso[3]) / 2
+    return any(z[0] <= cx <= z[2] and z[1] <= cy <= z[3] for z in zone)
+
+
+def millesimi(zone, H, W):
+    return [[round(1000 * x / W), round(1000 * y / H), round(1000 * (x + w) / W), round(1000 * (y + h) / H)] for x, y, w, h in zone]
 
 
 def da_correggere(e):
@@ -665,7 +690,7 @@ def correggi_fase(cart, n, solo=None):
                     continue
                 er = ric.get(i)
                 res = p.get("residui", [])
-                if not problemi(er, res, p.get("locali_dopo")):
+                if not problemi(er, res, p.get("locali_dopo"), p.get("zone_visi")):
                     continue                                   # già approvata al primo giro
                 # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
                 # che aveva visto nel PRIMA, e maschere più larghe
@@ -679,9 +704,11 @@ def correggi_fase(cart, n, solo=None):
             try:
                 esc = escludi_volti(base_e, *a.shape[:2])
                 loc = R.rileva(a, esc)
-                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc)
-                # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale)
-                loc_dopo = R.rileva(b, esc) if not np.array_equal(a, b) else loc
+                sf = {"visi": [], "targhe": []}
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf)
+                # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale); una targa
+                # trovata dove si è già sfocato non conta (il rilevatore vede ancora la forma della targa)
+                loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else loc
             except C.VisionErrore as err:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
                 continue
@@ -694,7 +721,8 @@ def correggi_fase(cart, n, solo=None):
             r = {"id": i, "stato": "corretta" if corr else "intatta", "fatto": fatto, "s": round(time.time() - t, 1), "zone_marchi": zone,
                  "copie_marchi": [{k: c[k] for k in ("modello", "punteggio")} for c in copie],
                  "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res],
-                 "locali_prima": R.conta(loc), "locali_dopo": loc_dopo}
+                 "locali_prima": R.conta(loc), "locali_dopo": loc_dopo,
+                 "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2])}
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
             fo.flush()
             print(i, r["stato"], "; ".join(fatto)[:160], r["s"], "residui", len(res), flush=True)
@@ -785,12 +813,12 @@ def perizia(cart):
     os.makedirs(f"{cart}/perizia", exist_ok=True)
     cache, out, lp = {}, {}, []
     for i, p in P1.items():
-        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"))
+        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"))
         p2 = P2.get(i)
-        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"))
+        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"))
         p3 = P3.get(i)
-        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"))
-        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"))):
+        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"))
+        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"))):
             continue
         padre = i.split("#")[0]
         asta = padre.split("/")[0]
@@ -844,20 +872,20 @@ def esiti(cart):
             return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
         if p1.get("stato") == "da_guardare":
             return {"stato": "da_guardare", "fatto": [], "problemi": p1.get("problemi", []), "dopo": None}
-        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"))
+        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"), p1.get("zone_visi"))
         if p1.get("stato") == "intatta" and not pr1:
             return {"stato": "approvata", "fatto": ["nulla da correggere"], "problemi": [], "dopo": None, "tentativi": 0}
         # intatta ma il ricontrollo vede ancora qualcosa: vale il secondo (e terzo) tentativo, come per le corrette
         if not pr1:
             return {"stato": "approvata", "fatto": p1["fatto"], "problemi": [], "dopo": f"dopo1/{nome_f(i)}.jpg", "tentativi": 1, "s": p1.get("s")}
         if p2:
-            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"))
+            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"))
             if not pr2:
                 return {"stato": "approvata", "fatto": p2["fatto"], "problemi": [], "dopo": f"dopo2/{nome_f(i)}.jpg", "tentativi": 2,
                         "s": round(p1.get("s", 0) + p2.get("s", 0), 1)}
             p3 = P3.get(i)
             if p3:
-                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"))
+                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"))
                 if not pr3:
                     return {"stato": "approvata", "fatto": p3["fatto"], "problemi": [], "dopo": f"dopo3/{nome_f(i)}.jpg", "tentativi": 3,
                             "s": round(p1.get("s", 0) + p2.get("s", 0) + p3.get("s", 0), 1)}

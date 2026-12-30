@@ -80,20 +80,44 @@ class RilevatoriLocali(unittest.TestCase):
         self.assertFalse(R.VIETATA.search("Vietato fumare"))
 
     def test_16421_viso_gia_sfocato_ricontrollo_in_dubbio_vision_niente_si_approva(self):
+        # il riquadro del viso cade su una zona sfocata in questo tentativo, il ricontrollo è solo in dubbio e Apple
+        # Vision non trova più un viso sul DOPO → si approva
         p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [700, 420, 760, 500]}
+        niente = {"volti": [], "targhe": [], "vietata": []}
+        sfocato = [[690, 400, 780, 520]]
         self.assertTrue(V.problemi(esito([p])))                                   # senza rilevatori: dubbio
-        self.assertEqual(V.problemi(esito([p]), None, {"volti": [], "targhe": [], "vietata": []}), [])
+        self.assertEqual(V.problemi(esito([p]), None, niente, sfocato), [])
         # se Vision trova ancora un viso sul DOPO, no
-        self.assertTrue(V.problemi(esito([p]), None, {"volti": [{"box": (1, 1, 5, 5)}], "targhe": [], "vietata": []}))
+        self.assertTrue(V.problemi(esito([p]), None, {"volti": [{"box": (1, 1, 5, 5)}], "targhe": [], "vietata": []}, sfocato))
         # e un viso dato riconoscibile dal ricontrollo resta un problema anche se Vision non lo trova
         q = dict(p, viso_riconoscibile=True)
-        self.assertTrue(V.problemi(esito([q]), None, {"volti": [], "targhe": [], "vietata": []}))
+        self.assertTrue(V.problemi(esito([q]), None, niente, sfocato))
+
+    def test_viso_in_dubbio_mai_sfocato_non_si_approva(self):
+        # Daniele, 30/12 sera: viso dato in dubbio dal ricontrollo dove in quel tentativo non si è sfocato niente →
+        # resta un problema anche se Vision non trova visi sul DOPO; il secondo tentativo lo sfoca
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [700, 420, 760, 500]}
+        niente = {"volti": [], "targhe": [], "vietata": []}
+        self.assertTrue(V.problemi(esito([p]), None, niente, []))
+        self.assertTrue(V.problemi(esito([p]), None, niente, None))
+        self.assertTrue(V.problemi(esito([p]), None, niente, [[0, 0, 100, 100]]))      # sfocato altrove
+
+    def test_zone_dei_visi_sfocati_registrate(self):
+        import numpy as np
+        a = np.full((400, 400, 3), 120, np.uint8)
+        sf = []
+        V.togli_persone(a, esito([]), False, [], [{"box": (200, 200, 30, 40), "conf": 0.7}], sf)
+        self.assertEqual(len(sf), 1)
+        z = V.millesimi(sf, 400, 400)[0]
+        self.assertTrue(V.gia_sfocato([510, 520, 560, 590], [z]))        # centro del viso dentro la zona
+        self.assertFalse(V.gia_sfocato([0, 0, 50, 50], [z]))
 
     def test_sul_dopo_i_rilevatori_fermano_la_foto(self):
         for loc in ({"volti": [{"box": (1, 1, 5, 5)}], "targhe": [], "vietata": []},
                     {"volti": [], "targhe": [[1, 1, 20, 5]], "vietata": []},
                     {"volti": [], "targhe": [], "vietata": [[1, 1, 200, 10]]}):
             self.assertTrue(V.problemi(esito([]), None, loc), loc)
+        self.assertTrue(V.problemi(esito([]), None, {"volti": [], "targhe": [], "vietata": [], "targhe_rilevatore": [[1, 1, 20, 6]]}))
 
     def test_ovale_limitato_alla_testa(self):
         # 1773, 7892, 8714: riquadro di Haiku grande (testa e corpo) → quadrato in alto, al massimo il 30% del lato corto
@@ -144,6 +168,25 @@ class RilevatoriLocali(unittest.TestCase):
             b = V.togli_targhe(a, e, False, fatto)
         self.assertEqual(fatto, ["targa piccola: sfocata la fascia del paraurti"])
         self.assertFalse(np.array_equal(a, b))
+
+
+class RilevatoreTarghe(unittest.TestCase):
+    """open-image-models (yolo-v9-t-640-license-plate-end2end), Daniele 30/12 sera."""
+
+    def test_targa_sfocata_sul_dopo_non_conta(self):
+        import rilevatori as R
+        from unittest import mock
+        import numpy as np
+        a = np.zeros((300, 400, 3), np.uint8)
+        with mock.patch.object(R, "targhe_yolo", lambda a: [(100, 100, 40, 15, 0.8)]), \
+             mock.patch.object(R, "ocr_a_pezzi", lambda a: []), mock.patch.object(R, "volti", lambda a: []):
+            self.assertEqual(len(R.rileva(a)["targhe_rilevatore"]), 1)
+            self.assertEqual(R.rileva(a, gia_sfocate=[(90, 95, 60, 25)])["targhe_rilevatore"], [])
+
+    def test_modello_e_soglia(self):
+        import rilevatori as R
+        self.assertEqual(R.MODELLO_TARGHE, "yolo-v9-t-640-license-plate-end2end")
+        self.assertLessEqual(R.CONF_TARGA, 0.36)          # la targa mezza coperta di 4647914/9453 ha 0,36
 
 
 if __name__ == "__main__":

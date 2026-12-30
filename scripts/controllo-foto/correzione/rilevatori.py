@@ -7,9 +7,13 @@ quindi non è l'unico a decidere. Questi rilevatori danno sempre lo stesso risul
   - targhe: OCR del Mac senza altezza minima del testo, sulla foto intera e su riquadri di 1000 px ingranditi 2 volte,
     con lo schema delle targhe italiane (AA 123 AA). Una targa che l'OCR legge è una targa leggibile.
     Limite misurato il 30/12: l'OCR legge 1 targa su circa 6 di quelle che un occhio legge (BT 191XN di 4678598/38600
-    sì; quelle piccole di 4647914/9453, 4681051/42142, 4656992/186 no). Il rilevatore YuNet sulla foto intera dava
-    quasi solo falsi positivi (muri, balconi, stanze) e non riconosce le targhe europee: resta solo sul veicolo indicato
-    da Haiku (correzione_v4.py). Per questo ogni targa che Haiku vede si sfoca, anche se la dà non leggibile;
+    sì; quelle piccole di 4647914/9453, 4681051/42142, 4656992/186 no). Per questo ogni targa che Haiku vede si sfoca,
+    anche se la dà non leggibile;
+  - targhe con il rilevatore YOLO di open-image-models (yolo-v9-t-640-license-plate-end2end, MIT, ONNX, in locale;
+    Daniele, 30/12 sera) a riquadri sovrapposti: trova anche le targhe che l'OCR non legge (4647914/9453). Al posto di
+    YuNet sulla foto intera, che dava quasi solo falsi positivi e non riconosce le targhe europee (YuNet resta solo sul
+    veicolo indicato da Haiku, correzione_v4.py). Sul DOPO una targa trovata dove si è già sfocato non conta: il
+    rilevatore vede ancora la forma della targa sfocata;
   - la scritta «È vietata la riproduzione in qualsiasi forma» (Fallco), con l'OCR.
 Quello che trovano sull'originale si corregge anche se Haiku non l'ha segnalato; se sul DOPO trovano ancora qualcosa,
 la foto non si approva («da guardare»).
@@ -22,6 +26,7 @@ import re
 import tempfile
 
 import cv2 as cv
+import numpy as np
 from PIL import Image
 
 import correzione as C
@@ -30,6 +35,10 @@ VIETATA = re.compile(r"vietat\w*\s*la\s*ripr|riproduzion\w*\s*in\s*qualsia|in\s*
 LATO_MIN_VISION = 1200      # foto più piccole: Vision lavora anche su una copia ingrandita
 CONF_VOLTO = 0.5
 PEZZO = 1000                # lato dei riquadri per l'OCR delle targhe
+MODELLO_TARGHE = "yolo-v9-t-640-license-plate-end2end"
+CONF_TARGA = 0.35          # misurato il 30/12: a 0,5 sfugge la targa mezza coperta di 4647914/9453 (0,36)
+PEZZO_YOLO = 640            # lato dei riquadri per il rilevatore (alla risoluzione vera della foto)
+_yolo = None
 
 _A_LETTERA = str.maketrans("01", "OI")
 _A_CIFRA = str.maketrans("O", "0")
@@ -97,6 +106,43 @@ def e_targa(t):
     return False
 
 
+# ---------------------------------------------------------------- targhe con il rilevatore
+def _rilevatore():
+    global _yolo
+    if _yolo is None:
+        import logging
+        from open_image_models import LicensePlateDetector
+        logging.getLogger("open_image_models").setLevel(logging.ERROR)
+        # solo CPU: con CoreML il modello va in errore quando non trova niente (risposta vuota presa per «nessuna targa»)
+        _yolo = LicensePlateDetector(detection_model=MODELLO_TARGHE, conf_thresh=CONF_TARGA,
+                                     providers=["CPUExecutionProvider"])
+    return _yolo
+
+
+def targhe_yolo(a):
+    """Targhe trovate dal rilevatore YOLO: foto intera e riquadri sovrapposti di 640 px alla risoluzione vera
+    (le targhe piccole di una foto grande si vedono solo così). [(x, y, w, h, conf)] in pixel."""
+    H, W = a.shape[:2]
+    d = _rilevatore()
+    bgr = cv.cvtColor(a, cv.COLOR_RGB2BGR)
+    pezzi = [(0, 0, W, H)]
+    if max(H, W) > PEZZO_YOLO * 1.2:
+        passo = int(PEZZO_YOLO * 0.75)
+        for y0 in range(0, max(1, H - PEZZO_YOLO // 4), passo):
+            for x0 in range(0, max(1, W - PEZZO_YOLO // 4), passo):
+                pezzi.append((x0, y0, min(W, x0 + PEZZO_YOLO), min(H, y0 + PEZZO_YOLO)))
+    out = []
+    for x0, y0, x1, y1 in pezzi:
+        for r in d.predict(np.ascontiguousarray(bgr[y0:y1, x0:x1])):
+            b = r.bounding_box
+            box = (b.x1 + x0, b.y1 + y0, b.x2 - b.x1, b.y2 - b.y1)
+            if box[2] < 4 or box[3] < 2 or box[2] < 1.2 * box[3]:     # una targa è più larga che alta
+                continue
+            if not any(_iou(box, o[:4]) > 0.3 for o in out):
+                out.append((*box, round(float(r.confidence), 2)))
+    return out
+
+
 # ---------------------------------------------------------------- visi
 def _iou(p, q):
     ax, ay, aw, ah = p
@@ -131,13 +177,18 @@ def dentro(box, riq):
 
 
 # ---------------------------------------------------------------- tutto insieme
-def rileva(a, escludi_volti=()):
-    """Tutto quello che i rilevatori locali trovano: {"volti": [...], "targhe": [box], "vietata": [box]}.
-    escludi_volti: riquadri [x0,y0,x1,y1] di quadri, statue e TV dati sicuri dal controllo (i loro visi non contano)."""
+def rileva(a, escludi_volti=(), gia_sfocate=()):
+    """Tutto quello che i rilevatori locali trovano: {"volti": [...], "targhe": [box], "vietata": [box],
+    "targhe_rilevatore": [box]} (box = [x, y, w, h] in pixel).
+    escludi_volti: riquadri [x0,y0,x1,y1] di quadri, statue e TV dati sicuri dal controllo (i loro visi non contano).
+    gia_sfocate: zone (x, y, w, h) già sfocate in questo tentativo: una targa del rilevatore lì dentro non conta."""
     righe = ocr_a_pezzi(a)
     vv = [v for v in volti(a) if not any(dentro(v["box"], r) for r in escludi_volti)]
+    zs = [(x, y, x + w, y + h) for x, y, w, h in gia_sfocate]
+    ty = [list(t[:4]) for t in targhe_yolo(a) if not any(dentro(t[:4], z) for z in zs)]
     return {"volti": vv,
             "targhe": [list(b) for t, b in righe if e_targa(t)],
+            "targhe_rilevatore": ty,
             "vietata": [list(b) for t, b in righe if VIETATA.search(t)]}
 
 
@@ -154,6 +205,8 @@ def problemi_locali(r):
         out.append(f"Apple Vision trova ancora un viso ({len(r['volti'])})")
     if r.get("targhe"):
         out.append(f"l'OCR legge ancora una targa ({len(r['targhe'])})")
+    if r.get("targhe_rilevatore"):
+        out.append(f"il rilevatore trova ancora una targa ({len(r['targhe_rilevatore'])})")
     if r.get("vietata"):
         out.append("si legge ancora «È vietata la riproduzione in qualsiasi forma»")
     return out

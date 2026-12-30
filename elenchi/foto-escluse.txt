@@ -1,0 +1,113 @@
+# Foto da non pubblicare mai: immagini Google (Maps, Street View, Earth) e viste dall'alto o satellitari.
+# Decisione di Daniele del 28/12/2026: si escludono tutte, anche quelle senza la fonte scritta e le dubbie.
+# Una riga per foto: drive_file_id, poi «#» e il riferimento (asta/numero, certezza). Le altre foto dell'asta restano.
+# Esporta.ts salta queste foto quando sceglie la galleria; la correzione automatica le segnerà «esclusa».
+
+1K6ZjIoNRhxTOkHYsK0w2AZhvNRtGKH-6  # 4332484/09 — non online (oltre l'ottava foto)
+1KpiN_z4jYx4o1hxIpKEmAH7Wuswe6XRz  # 4332484/10 — non online (oltre l'ottava foto)
+1Wz6ry6xxYftECcnnxk7C5FmbdfgYOfn1  # 4504422/all.4_ortofoto.jpg — satellitare/ortofoto: fonte non scritta
+1VLzypY88CaFndWybN8pD8ugi3ZcselDK  # 4611436/Stralcio google maps div imm rgn 1372 2025.jpg — non online (oltre l'ottava foto)
+12A7iy_ab1Kl7rqgbDnTNMhhMEiTcSNDK  # 4629869/2_-_google_maps_e_street_view.jpg — non online (oltre l'ottava foto)
+106xkzbudNliw4ntPy-uKZJTSsoUc03rb  # 4632821/Stralcio Google Maps rgn 116 2025.jpg — non online (oltre l'ottava foto)
+1QsZZ6k41ZdlVZHlBf6kMu96CB5NtsjPH  # 4635993/vista da Google.png — Google certo
+1fzCn4Jo5Wi4OzWXBJaBRklUp85uyPknM  # 4637493/Via Sfere_maps1_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+11Yi1g2euTR3vDrUmr3nwqT54KKy7TAUp  # 4637493/Via Sfere_maps2_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1HU7k-SchGalKtAqEw0AnyN4o4qI-1z2U  # 4637536/Google Maps (1)_page-0001.jpg — non online (oltre l'ottava foto)
+1sfLnGmfSyZYL66gRvzRiF3V1MnCoesTE  # 4641731/08 — Google certo
+1AO6mDeaWA29kFPhq9E2NQ2L91p9FT9o0  # 4641975/15 — non online (oltre l'ottava foto)
+1IBFj9c2e1DCymnXyN1-EdALkdKWRc9pF  # 4641975/30 — non online (oltre l'ottava foto)
+1esLq0_iZQDzLSRU00rfqh6sHeUtrUnHI  # 4646034/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1On5tUWSYy30ki4l9KREDcnQ8rHEM3_qi  # 4646055/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1mPv4xJzIEqysrr9bV5jJ8fdh4byyXFKI  # 4646064/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1TsMhAxtLiL9PLXR7j3Fsb7NdICegz8nr  # 4646202/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1efG_zJzsDC60jC-nGPfLKewFADzTNOtz  # 4646209/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1BCD_bZzrB4tinbJPCoST7NOEcTPDhQFp  # 4646246/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1c8c3Dva2tahzXlSa60m1Og4obyDrEkUy  # 4646251/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1WP5TutXKOKHvdL88Tc6B7u1JElwPO36_  # 4646259/Rivanazzano catasto+satellite_1.jpg — satellitare/ortofoto: fonte non scritta
+1T16w04nNeL_f9TvsYhSscV-8kjgig-MA  # 4646269/Stralcio google maps.jpg — non online (oltre l'ottava foto)
+1AuOzBJt68kYUIIvxBUPWRsGiL54OzZLR  # 4646281/Stralcio Google rgn 34 2025.jpg — non online (oltre l'ottava foto)
+1zL3IvEgXacsR9hRlGlxt9hmsf_yizyzc  # 4646287/Stralcio Google rgn 20 2025.jpg — non online (oltre l'ottava foto)
+1PBmnXDYphExYP2MLptlhD-y17b5utn03  # 4646357/Stralcio Google rgn 82 2025.jpg — non online (oltre l'ottava foto)
+173EocGLRnWhIBGcHqozLxm7nFS4W2cWs  # 4646432/01 — satellitare/ortofoto: fonte non scritta
+1wvaZjjcuX1Vjl_fFedx231AdbmCP_op-  # 4646432/02 — satellitare/ortofoto: fonte non scritta
+1B6pWuddiWhRdMEVe0N21Zh4asD8TC8uh  # 4647749/01 — satellitare/ortofoto: fonte non scritta
+18kzQfbclJR5MIyaV7YBFv2TefjCo1uir  # 4651051/01 — Google certo
+14bSiB2-Dozmbg094Mqq3tSwu4vUb1TSl  # 4651299/Stralcio Google Maps rgn 121 2024.jpg — non online (oltre l'ottava foto)
+1ql1Eu_Iz00Q4TDxQ6MmwesR2BMIltuxe  # 4652161/Stralcio Google rgn 24 2026.jpg — non online (oltre l'ottava foto)
+1-xUikYmR6fXTuzS2Zvz2nfEfvQFGvk25  # 4652168/Stralcio google rgn 114 2025.jpg — non online (oltre l'ottava foto)
+1QbtYkRK66VPH45wGORVsu5CdXiEovHRM  # 4653106/Stralcio google maps rgn 121 2025.jpg — non online (oltre l'ottava foto)
+1A_0ZRccdHymmI0OIut3BI6DrVCvepYNn  # 4653191/Stralcio Google 87 2025 (LOTTO 2 ctu).jpg — non online (oltre l'ottava foto)
+1s_44iyeHYNu09POyLWX02FFkmQUiNL2v  # 4653207/Stralcio google rgn 161 2024.jpg — non online (oltre l'ottava foto)
+1rm8zgZR2lwkvIuR7qRLLN5KKTv1s3bOU  # 4653439/01 — da verificare a occhio
+1mZVeJbEPw4sKpPiM37u7aIzfAhs-xdr0  # 4653655/01 — Google certo
+1_beiwDCbDRzaRjb9CHexXrK5Tth0sOEi  # 4653733/01 — Google certo
+1aqdQwtty2unyZ412Sp6FYCm3p8oAypxn  # 4654218/VISTA SATELLITARE_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1aq1_h_bkN2bcs1kHU2dD2LSI1oee2MRq  # 4655022/01 — satellitare/ortofoto: fonte non scritta
+1rtzsZ5MsZZgO0LxeaQHIXXxfRal4OoOb  # 4655913/all.1_ortofoto_schema_generale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1DuvcGBDC8BjxK7kesBZZGwt0fNAMxyZE  # 4655913/all.2_ortofoto_locale_commerciale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1_M_oAER1drZ45fYM6lchYDlIKdNBPh_u  # 4656335/all.1_ortofoto_schema_generale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1WzoijFHcxC7l1HOoFIFcRCAzAKfSbcmC  # 4656416/all.1_ortofoto_schema_generale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1I-cZ88CEm-o1YD2OekxJZcn8fgLllQKC  # 4656416/all.3_ortofoto_magazzini_page-0001 (1).jpg — satellitare/ortofoto: fonte non scritta
+1QVAgCJGMetU2x7lH5EMxctpQHGLeo085  # 4656446/all.1_ortofoto_schema_generale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+1rlyAbJd04og12QkVUGQUACfmIPmzFpVE  # 4656446/all.3_ortofoto_magazzini_page-0001 (1).jpg — satellitare/ortofoto: fonte non scritta
+1sy9mbT8QqDp0vBwpW5lw5BIn7Nj2jvvo  # 4656452/all.1_ortofoto_schema_generale_page-0001.jpg — satellitare/ortofoto: fonte non scritta
+16AmPGWsRVk4WtE9nwQmDSlDbWU9Z0NIo  # 4656452/all.3_ortofoto_magazzini_page-0001 (1).jpg — satellitare/ortofoto: fonte non scritta
+12bWopmJiZ2DklHwAIcjb7jxIiRX67b9Z  # 4657604/01 — satellitare/ortofoto: fonte non scritta
+1a4ieLgnZdfIaAOAQQWv6BSNqCuF3rdvj  # 4658817/01 — Google certo
+1Vq0mCSYnj9Fch8DBQGr9Q371a8mWw_18  # 4659161/Stralcio Google rgn 55 2025.jpg — non online (oltre l'ottava foto)
+1OzjVcArBdePU2zfGi_5XAT8Ti_nW3H74  # 4659217/Stralcio Google rgn 66 2025.jpg — non online (oltre l'ottava foto)
+1XXnauru5aEFDY7bin0t6gPRNeDCIyglq  # 4659398/Stralcio google maps rgn 97 2024.jpg — non online (oltre l'ottava foto)
+1034DOHRs4351hHS0neldiFliR_D-jeWu  # 4659494/Stralcio google maps rgn 97 2024.jpg — non online (oltre l'ottava foto)
+1omES04gTqRXvc15GXaaDmB1NrcHpeOIO  # 4659507/01 — Google certo
+1NPgmeUsD0dGjQL1LBoJiYBUWUV10mtDg  # 4659623/01 — Google certo
+1qMuXeRgGCijfhk-9bLnS6rfwD3qVrZg1  # 4659633/01 — Google certo
+1L4sr9f_n1BR6sFrL6-Hkyf6z5vLEPeTy  # 4659944/Stralcio google rgn 139 2024.jpg — non online (oltre l'ottava foto)
+1M3vaFng_JfZ6gHUaS1brTEJPwUz7RonI  # 4660274/04 — satellitare/ortofoto: fonte non scritta
+1d4w36X9fgHfrHxYLDPQTdAI432WmCpas  # 4660605/posizionamento_satellite 2D_2.jpg — satellitare/ortofoto: fonte non scritta
+1w8QuJKWl84bRSzlq9H-pGNDnAEevJXEN  # 4660605/satellite 3D_1.jpg — satellitare/ortofoto: fonte non scritta
+1q4WvlMo0jvNmu9HvUT0GcrTa9wE-fhE-  # 4660612/Stralcio google maps rgn 117 2025.jpg — non online (oltre l'ottava foto)
+1bjvq_kz4AA0-NevBBxJGKHt3VAiX_oBp  # 4660625/Stralcio Google Maps rgn 112 2025.jpg — non online (oltre l'ottava foto)
+1w5Vxb2MThWz10gBcLmuR-nsf4jgVCOBK  # 4660847/Stralcio Google rgn 71 2025.jpg — non online (oltre l'ottava foto)
+10JuHsAvThbYGks1VsurhqIR7Zeg6eQ7_  # 4661060/Ortofoto f. 38 P.lla 230.JPG — satellitare/ortofoto: fonte non scritta
+1RJ9WyIeupFr9EwNz8tdDwg8GxpEYeX71  # 4661202/01 — Google certo
+16pfENB_A24MzaPXWICpYRCZVyfMyUmwS  # 4662407/01 — da verificare a occhio
+142jU_1IpMLV9jZBYSzuJvTbItL2K-A70  # 4663501/Stralcio google rgn 148 2022.png — non online (oltre l'ottava foto)
+1hm9UlfZBAJENKxPSHlzhu3-ah646RDfQ  # 4664758/01 — Google certo
+13AXfSLhnRX8Y9KmTRFktC1xeHntiQJGs  # 4665163/satellite_ (2).jpg — satellitare/ortofoto: fonte non scritta
+1xjgkU6FQu46_HdUUZIv0FYiJ-DKhO9z9  # 4666987/03 — da verificare a occhio
+1DCIO7iAadb5jrmVVBgwwQgxIWgbRSKXk  # 4666987/05 — da verificare a occhio
+1MjwgyT3GIPStXTYHstA7GK7Ly91L_Wp3  # 4667414/ortofoto 1_page-0001.jpg — non online (oltre l'ottava foto)
+1LcuacWGc_pc5_g1qKgJ2VSQMHtp8i4Rp  # 4667420/12 — non online (oltre l'ottava foto)
+1MgLS2TKwPNvO2aQ_1u9TtnTMalLgehgH  # 4667515/01 — Google certo
+14eEGbXTI-x24GXBjbxMCyuPn5_wVIqC4  # 4667515/02 — Google certo
+1g8hMlUx2AMC6TSeaxGZbXqiWDMaKZ9rB  # 4667547/ORTOFOTO.jpg — satellitare/ortofoto: fonte non scritta
+1xONcC-1LO-1dK3gjsgpFhkZCJgSklI5s  # 4667839/satellite_3.jpg — satellitare/ortofoto: fonte non scritta
+1XlVzOU3kvalscutE2lrVtnHIqf90cAq4  # 4668063/01 — Google certo
+101HZ6XwEv6m0TCb1GUAZUe1iZiSTjzpJ  # 4668544/Stralcio Google Maps rgn 64 2025.jpg — non online (oltre l'ottava foto)
+16PgfCQQK16oDws-WGb1zszOho3Tkw9_I  # 4668604/Stralcio google maps rgn 134 2025.jpg — non online (oltre l'ottava foto)
+1M1BVeKFk5wozn47gsBhIkqEz8gB3MMAf  # 4668883/01 — da verificare a occhio
+18BQAzG-rd7pnEyjFUQYREiySG52J9IRS  # 4668883/04 — satellitare/ortofoto: fonte non scritta
+1WgosKz-aNjZWNeE1ZiYmmc0TGmxMX_HT  # 4668992/01 — Google certo
+1q1P9E1kq_wKC21_MRZsumUqxNvoXlznZ  # 4668992/02 — Google certo
+1ov6kKSaJEG7zth6DM2YMAQoOf53Wvsuv  # 4669374/09 — non online (oltre l'ottava foto)
+1KpHTrlASRURqxecIwEywtaXT_rCe1F1j  # 4669559/01 ortofoto.jpg — satellitare/ortofoto: fonte non scritta
+1VCteo2yKMzlFqf2GppL3AOFcQmWp1iTJ  # 4669621/Stralcio Google rgn 144 2024.jpg — non online (oltre l'ottava foto)
+1o7iADYbsodmdx2UnPcD11qgXVbkWfrey  # 4669680/Stralcio google maps.jpg — non online (oltre l'ottava foto)
+1P5gEkczJMVFC8ETvlwggWRGvmfhai2XS  # 4669711/Stralcio Google lotto 1.jpg — non online (oltre l'ottava foto)
+1gWAk-Jt3YWWuQz8aqC_61ZTiorMZMbaN  # 4670137/01 — satellitare/ortofoto: fonte non scritta
+1koApSmPsputOmK2DGv1lt1_6Q0noygm7  # 4670137/02 — satellitare/ortofoto: fonte non scritta
+1WO0chOcqrlytfxtdybxUYXNFJYulTtct  # 4670156/01 — Google certo
+1JICfvxh4MtSxy3Pia25KsUDVUaVaO27P  # 4670161/01 — satellitare/ortofoto: fonte non scritta
+1T6nZNDLACMRcWlDJItJLf2u7TnopytOj  # 4670161/02 — satellitare/ortofoto: fonte non scritta
+1LZTcMtnoSz2pdR0tC8CRwn8BDFNZFTM4  # 4670170/01 — Google certo
+1fwVPa58pphLqrnPcETbt4zxbfZRIhFjE  # 4670170/02 — satellitare/ortofoto: fonte non scritta
+1OBcS00q1nDNWwjMKAL-mZ-EMnBdCTs-3  # 4670270/Stralcio google RGN 19 2016.jpg — non online (oltre l'ottava foto)
+1bA22XVqCwalNDHMsnDPt0qZgxKcK1NTt  # 4670427/01 — Google certo
+1uetultAR78PcLoMSNYjEPmYJbt5qKreP  # 4673012/08 — Google certo
+1mg9bnWFHPgJ6Rq3AYRFFJWBvsSV8ef-_  # 4674221/01_Ortofoto_localizzazione_Gangi.jpg — satellitare/ortofoto: fonte non scritta
+1tu-1cvWQ3vsDpBE6Wnrm7ywf-MP7vv7v  # 4674221/02_Ortofoto_fabbricato_Gangi.jpg — satellitare/ortofoto: fonte non scritta
+1D7WQ2MJiOzhca0rgR2wIPbWb97EYCvhM  # 4674514/posizionemanto satellitare.jpg — satellitare/ortofoto: fonte non scritta
+1q-svMv9GM0sF0t4vU7nofPYrH_iEhcd7  # 4674761/02 — satellitare/ortofoto: fonte non scritta
+1dnCMASQkp4H0kk3ERaFd1y43r9sbUbm-  # 4677978/01 — Google certo
+1OzBMav7pYqyje-4JRj112pJcRfJ3XhgA  # 4678928/Foto 002. Satellitare.JPG — satellitare/ortofoto: fonte non scritta
+1bvsOMjYDk8q0PK06LalTlybAkWsrufFH  # 4679808/foto_satellitare_agnano.png — satellitare/ortofoto: fonte non scritta

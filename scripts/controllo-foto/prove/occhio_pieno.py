@@ -53,6 +53,8 @@ def ritaglio(a, b, z, unita):
         return None
     m = 0.35 * max(w, h) + 0.01 * max(W, H)
     box = (int(max(0, z[0] - m)), int(max(0, z[1] - m)), int(min(W, z[2] + m)), int(min(H, z[3] + m)))
+    if box[2] - box[0] < 2 or box[3] - box[1] < 2:  # zona fuori dalla foto (giro 9, 31/12)
+        return None
     ca, cb = a.crop(box), b.crop(box)
     f = min(1.0 if max(ca.size) > 420 else 420 / max(ca.size), 640 / max(ca.size))
     ca = ca.resize((max(1, int(ca.width * f)), max(1, int(ca.height * f))))

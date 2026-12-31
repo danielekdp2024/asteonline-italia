@@ -1186,9 +1186,9 @@ def correggi_fase(cart, n, solo=None):
                 # in parte) al tentativo dopo si sfoca intera, anche se sull'originale YOLO non la vede
                 if n > 1:
                     gia = [list(t) for t in loc.get("targhe_rilevatore", [])]
-                    for t in ((prec.get(i) or {}).get("locali_dopo") or {}).get("targhe_rilevatore", []):
-                        if list(t) not in gia:
-                            gia.append(list(t))
+                    for tr in ((prec.get(i) or {}).get("locali_dopo") or {}).get("targhe_rilevatore", []):
+                        if list(tr) not in gia:   # non «t»: è il cronometro della foto (giro 8, 31/12 sera)
+                            gia.append(list(tr))
                     loc = dict(loc, targhe_rilevatore=gia)
                 sf = {"visi": [], "targhe": []}
                 linee = []

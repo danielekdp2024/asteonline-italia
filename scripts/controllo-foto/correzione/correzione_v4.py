@@ -27,6 +27,15 @@ Correzioni:
     restano come sono solo le persone di spalle o con il viso già coperto, e quadri, statue e TV quando il controllo ne
     è sicuro. La sfocatura copre il viso trovato da Apple Vision o, se manca, un riquadro ragionevole attorno alla
     testa. Viso già sfocato, ricontrollo solo in dubbio e Vision che non trova più un viso: si approva (4640301/16421);
+  - visi senza Apple Vision (Daniele, 31/12, 4664139/8714: il riquadro di Haiku era sopra la testa, sul muro): la testa
+    si prende dalla sagoma della persona trovata da Vision in una zona ampia; vale solo se tocca il riquadro di Haiku
+    (allargato di più al secondo tentativo), altrimenti «viso non verificato» e la foto non si approva in quel
+    tentativo. Ogni viso coperto così si ricontrolla con Haiku sul ritaglio ingrandito PRIMA/DOPO («si vede ancora il
+    viso?»); in dubbio la foto non è approvata;
+  - logo Fallco (31/12, 4662563/23369: restavano un blocco rosso e uno blu): modello del logo intero (martelletto, base e
+    fascia rossa, modelli/fallco_logo.png), LaMa su tutta la forma; se nella forma restano pixel rossi o blu del logo la
+    foto non si approva. Con un segno Fallco (logo, «È vietata la riproduzione», marchio Fallco) la scritta
+    «www.fallcoaste.it» si cerca col suo modello sulla riga indicata qualunque portale dica Haiku (4658261/32206, giro 4);
   - targhe: ingrandimento del veicolo indicato da Haiku, ricerca della targa (rilevatore YuNet e OCR); se non si
     localizza, si sfoca la fascia del paraurti. Le targhe che Haiku dà non leggibili si sfocano lo stesso (4656992/186);
   - nomi: OCR del Mac per trovare la scritta indicata da Haiku, sfocatura; se non la trova, sfocatura del riquadro.
@@ -288,7 +297,93 @@ def testa(viso, H, W):
     return (cx - lato / 2, cy - lato / 2, lato, lato)
 
 
-def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None):
+def _sagome_in_zona(a, zona):
+    """Apple Vision (sagome delle persone) su un ingrandimento della zona [x0,y0,x1,y1] in pixel: lista delle maschere
+    delle singole persone nella foto intera (vuota se non ne trova)."""
+    H, W = a.shape[:2]
+    X0, Y0, X1, Y1 = [int(v) for v in zona]
+    X0, Y0, X1, Y1 = max(0, X0), max(0, Y0), min(W, X1), min(H, Y1)
+    if max(H, W) <= 1600:        # foto piccola: sempre la foto intera, così la sagoma non dipende dal ritaglio
+        X0, Y0, X1, Y1 = 0, 0, W, H
+    if X1 - X0 < 8 or Y1 - Y0 < 8:
+        return []
+    chiave = (H, W, X0, Y0, X1, Y1, hash(a[::5, ::5].tobytes()))
+    if chiave in _SAGOME:
+        return _SAGOME[chiave]
+    crop = a[Y0:Y1, X0:X1]
+    k = 1600 / max(crop.shape[:2]) if max(crop.shape[:2]) < 1600 else 1.0
+    if k > 1:
+        crop = cv.resize(crop, None, fx=k, fy=k, interpolation=cv.INTER_CUBIC)
+    try:
+        _, _, ist, seg = C.vision(crop)
+    except C.VisionErrore:
+        return []
+    m = cv.resize((ist | seg).astype(np.uint8), (X1 - X0, Y1 - Y0), interpolation=cv.INTER_NEAREST)
+    n, lab, st, _ = cv.connectedComponentsWithStats(m, 8)
+    out = []
+    for i in range(1, n):
+        if st[i, cv.CC_STAT_AREA] < max(12, 0.002 * m.size):
+            continue
+        c = np.zeros((H, W), bool)
+        c[Y0:Y1, X0:X1] = lab == i
+        out.append(c)
+    _SAGOME.clear()
+    _SAGOME[chiave] = out
+    return out
+
+
+_SAGOME = {}
+
+
+def testa_della_sagoma(s):
+    """Riquadro (x, y, w, h) della testa: la parte alta della sagoma di una persona. La larghezza della testa è quella
+    della sagoma nelle prime righe; si prende un quadrato di quel lato (non più di un terzo dell'altezza della sagoma)
+    dalla cima, con un po' di margine. None se la sagoma è troppo piccola."""
+    ys, xs = np.where(s)
+    if len(ys) < 12:
+        return None
+    yt, yb = ys.min(), ys.max()
+    hs = yb - yt + 1
+    banda = s[yt:yt + max(3, int(0.12 * hs))]
+    larg = [r.sum() for r in banda if r.any()]
+    lt = float(np.percentile(larg, 80)) if larg else 0
+    lato = max(4.0, min(1.35 * lt, hs / 3))
+    righe = s[yt:int(yt + lato)]
+    cols = np.where(righe.any(0))[0]
+    cx = (cols.min() + cols.max()) / 2 if len(cols) else xs.mean()
+    lato *= 1.25
+    return (cx - lato / 2, yt - 0.12 * lato, lato, lato * 1.1)
+
+
+def _interseca(z, b):
+    """z (x, y, w, h) e b [x0,y0,x1,y1] si sovrappongono?"""
+    x, y, w, h = z
+    return min(x + w, b[2]) > max(x, b[0]) and min(y + h, b[3]) > max(y, b[1])
+
+
+def testa_da_sagoma(a, viso, larga):
+    """Daniele, 31/12 (4664139/8714, giro 5): quando Apple Vision non trova il viso, il riquadro di Haiku può essere
+    fuori posto (era sopra la testa, sul muro). Si cerca la sagoma della persona in una zona allargata attorno al
+    riquadro e si prende la parte alta della sagoma. Vale solo se la testa trovata tocca il riquadro di Haiku un po'
+    allargato (di più al secondo tentativo). Restituisce (x, y, w, h) oppure None."""
+    H, W = a.shape[:2]
+    # zona ampia (almeno il 40% della foto per lato): su un ritaglio stretto la persona tagliata dal bordo dà sagome
+    # instabili (4664139/8714, 250x187: cima della sagoma tra y 52 e 94 secondo il ritaglio; sulla zona ampia y 76)
+    zona = _ritaglio_wh(H, W, box_px(viso, H, W, 1.0), 8.0 if larga else 6.0, 0.4)
+    vicino = box_px(viso, H, W, 2.6 if larga else 1.6)
+    cx, cy = (vicino[0] + vicino[2]) / 2, (vicino[1] + vicino[3]) / 2
+    migliore = None
+    for s in _sagome_in_zona(a, zona):
+        t = testa_della_sagoma(s)
+        if t is None or not _interseca(t, vicino):
+            continue
+        d = abs(t[0] + t[2] / 2 - cx) + abs(t[1] + t[3] / 2 - cy)
+        if migliore is None or d < migliore[0]:
+            migliore = (d, t)
+    return migliore[1] if migliore else None
+
+
+def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None):
     """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
     e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
     H, W = a.shape[:2]
@@ -312,8 +407,20 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None):
             zone += trovati
             fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
         elif viso_da_coprire(p):
-            zone.append(testa(p["viso"], H, W))
-            fatto.append("viso coperto (riquadro attorno alla testa)")
+            # Daniele, 31/12: «viso coperto» solo se la zona sfocata copre davvero la testa. Senza Vision la testa si
+            # prende dalla sagoma della persona; se la sagoma non c'è o non coincide col riquadro di Haiku si sfoca
+            # comunque il riquadro (non costa nulla), ma la foto non si approva in questo tentativo.
+            t = testa_da_sagoma(a, p["viso"], larga)
+            if t is not None:
+                zone.append(t)
+                fatto.append("viso coperto (testa presa dalla sagoma della persona)")
+                if senza_vision is not None:
+                    senza_vision.append(t)
+            else:
+                zone.append(testa(p["viso"], H, W))
+                fatto.append("viso NON verificato: sagoma della persona non trovata vicino al riquadro di Haiku")
+                if senza_vision is not None:
+                    senza_vision.append(None)
         else:
             lasciate.append("di spalle o viso non visibile")
     # visi trovati da Apple Vision che il controllo non ha segnalato (fuori da quadri, statue e TV sicuri)
@@ -478,11 +585,136 @@ _NON_FILIGRANA = ("logo", "copyright", "vietata", "riproduzione", "avviso")
 _SI_FILIGRANA = ("www", "sito", ".it", "filigrana", "fallcoaste", "semitrasparente", "sovrimpress")
 
 
-def filigrana_fallco(k):
-    """La scritta Fallco «www.fallcoaste.it» al centro della foto (non il logo in alto, non l'avviso in basso)."""
+# ---------------------------------------------------------------- logo Fallco (martelletto e fascia rossa)
+_LOGO = None
+# prova 31/12: logo vero 0,87-1,0 (4658261, 4662563, 4658476#1, 4647431 e le foto di prova30_fallco); foto senza logo
+# fino a 0,64 (muro azzurro con un tetto rosso, 4639331/03), su 700 foto di altre prove
+SOGLIA_LOGO = 0.78
+
+
+def _modello_logo():
+    """Modello del logo Fallco intero (martelletto blu, base blu, fascia rossa con «FALLCO ASTE»): colori e forma piena,
+    ricavati dalla foto nitida 4658261/32206 e salvati in modelli/fallco_logo.png (canale alfa = forma)."""
+    global _LOGO
+    if _LOGO is None:
+        m = np.array(Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelli", "fallco_logo.png")).convert("RGBA"))
+        T, F = m[..., :3], m[..., 3] > 0
+        ys, xs = np.where(_rosso(T) & F)
+        _LOGO = (T, F, (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    return _LOGO
+
+
+def _rosso(a):
+    a = a.astype(np.int32)
+    return (a[..., 0] > 120) & (a[..., 0] - a[..., 1] > 60) & (a[..., 0] - a[..., 2] > 50)
+
+
+def _blu_logo(a):
+    a = a.astype(np.int32)
+    return (a[..., 2] - a[..., 0] > 80) & (a[..., 1] < 135) & (a[..., 0] < 70)
+
+
+def trova_logo_fallco(a):
+    """Logo Fallco in alto a sinistra: si cerca la fascia rossa per colore (larga 3-8 volte la sua altezza), si porta
+    il modello intero alla stessa misura e si misura la somiglianza dei colori dentro la forma del logo.
+    Restituisce {"punteggio","x","y","w","h"} oppure None."""
+    H, W = a.shape[:2]
+    T, F, (px0, py0, px1, py1) = _modello_logo()
+    reg = a[:int(0.45 * H), :int(0.5 * W)]
+    r = cv.morphologyEx(_rosso(reg).astype(np.uint8), cv.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, _, st, _ = cv.connectedComponentsWithStats(r, 8)
+    best = None
+    for i in range(1, n):
+        x, y, w, h, _ = st[i]
+        if w < 0.04 * W or h < 4 or not 2.8 < w / h < 8:
+            continue
+        s = w / (px1 - px0)
+        tw, th = int(round(T.shape[1] * s)), int(round(T.shape[0] * s))
+        t = cv.resize(T, (tw, th), interpolation=cv.INTER_AREA).astype(np.float32)
+        f = cv.resize(F.astype(np.uint8), (tw, th), interpolation=cv.INTER_NEAREST) > 0
+        v = t[f] - t[f].mean(0)
+        X, Y = int(round(x - px0 * s)), int(round(y - py0 * s))
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
+                X0, Y0 = X + dx, Y + dy
+                if X0 < 0 or Y0 < 0 or X0 + tw > W or Y0 + th > H:
+                    continue
+                u = a[Y0:Y0 + th, X0:X0 + tw].astype(np.float32)[f]
+                u = u - u.mean(0)
+                sc = float((u * v).sum() / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-6))
+                if best is None or sc > best["punteggio"]:
+                    best = {"punteggio": round(sc, 3), "x": X0, "y": Y0, "w": tw, "h": th}
+    return best if best and best["punteggio"] >= SOGLIA_LOGO else None
+
+
+def forma_logo(shape, c, dil=0):
+    """Maschera della forma piena del logo nella posizione c, allargata di dil pixel."""
+    _, F, _ = _modello_logo()
+    return MA._incolla(shape, F, {"x": c["x"], "y": c["y"], "w": c["w"], "h": c["h"]}, dil)
+
+
+def togli_logo_fallco(b, c, larga):
+    """Daniele, 31/12 (4662563/23369, giro 5: restavano un blocco rosso e uno blu): LaMa su TUTTA la forma del logo,
+    allargata, poi si spegne il colore rimasto. Restituisce (foto, riquadro [x0,y0,x1,y1])."""
+    H, W = b.shape[:2]
+    k = max(3, int(round(c["h"] * (0.10 if larga else 0.06))))
+    m = forma_logo((H, W), c, k)
+    # la forma del modello può essere un po' più stretta del logo vero (4662563/23369: le due punte della fascia rossa
+    # restavano fuori e LaMa ridisegnava la fascia): si aggiungono i pixel rossi e blu del logo attaccati alla forma
+    colore = (_rosso(b) | _blu_logo(b)).astype(np.uint8)
+    n, lab = cv.connectedComponents(cv.dilate(colore, np.ones((3, 3), np.uint8)), connectivity=8)
+    tocca = np.unique(lab[m & (lab > 0)])
+    vicino = cv.dilate(m.astype(np.uint8), np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
+    m |= np.isin(lab, tocca[tocca > 0]) & vicino
+    m = cv.dilate(m.astype(np.uint8), cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5))) > 0
+    b = MA.lama(b, m)
+    b = MA.lama(b, m & (_rosso(b) | _blu_logo(b)))      # seconda passata sui pixel ancora rossi o blu del logo
+    b = spegni_colore(b, m)
+    q = int(0.15 * c["h"])
+    return b, [max(0, c["x"] - q), max(0, c["y"] - q), min(W, c["x"] + c["w"] + q), min(H, c["y"] + c["h"] + q)]
+
+
+def logo_resta(b, c):
+    """Dopo la pulizia: nella forma del logo restano pixel rossi della fascia o blu del martelletto? (vero = non pulito)"""
+    if not c:
+        return False
+    H, W = b.shape[:2]
+    _, F, (px0, py0, px1, py1) = _modello_logo()
+    m = forma_logo((H, W), c)
+    if not m.any():
+        return False
+    s = c["w"] / F.shape[1]
+    fascia = m.copy()
+    fascia[: int(c["y"] + py0 * s)] = False
+    sopra = m & ~fascia
+    rr = _rosso(b)[fascia].mean() if fascia.any() else 0
+    bb = _blu_logo(b)[sopra].mean() if sopra.any() else 0
+    return bool(rr > 0.12 or bb > 0.2)
+
+
+def segni_fallco(e, locali=None, logo=None):
+    """La foto ha un segno Fallco: il logo trovato col modello, la scritta «È vietata la riproduzione» trovata dall'OCR, o
+    un marchio che Haiku attribuisce a Fallco o descrive come logo Fallco o avviso di riproduzione vietata."""
+    if logo or (locali or {}).get("vietata"):
+        return True
+    for k in (e or {}).get("marchi", []):
+        d = (k.get("descrizione") or "").lower() + " " + (k.get("zoom_nota") or "").lower()
+        if (k.get("portale") or "").lower() == "fallco" or "fallco" in d or "vietata la riproduzione" in d:
+            return True
+    return False
+
+
+def filigrana_fallco(k, fallco=False):
+    """La scritta Fallco «www.fallcoaste.it» al centro della foto (non il logo in alto, non l'avviso in basso).
+    fallco: la foto ha un altro segno Fallco (segni_fallco). Daniele, 31/12 (4658261/32206, giro 4: Haiku aveva letto
+    «vianca…e.it» e indicato un altro sito): con un segno Fallco il modello della scritta si cerca sulla riga indicata
+    qualunque portale dica Haiku, purché non sia il logo o l'avviso."""
     d = (k.get("descrizione") or "").lower()
-    return (k.get("portale") or "").lower() == "fallco" and not any(p in d for p in _NON_FILIGRANA) \
-        and any(p in d for p in _SI_FILIGRANA)
+    if any(p in d for p in _NON_FILIGRANA):
+        return False
+    if (k.get("portale") or "").lower() == "fallco" or fallco:
+        return any(p in d for p in _SI_FILIGRANA) or fallco
+    return False
 
 
 def riga_fallco(bx, W):
@@ -567,8 +799,10 @@ def togli_www(b, bx, larga):
     return b, [max(0, x - q), max(0, y - q), min(W, x + ww + q), min(H, y + hh + q)]
 
 
-def togli_marchi(a, e, larga, fatto, zone=None):
-    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito)."""
+def togli_marchi(a, e, larga, fatto, zone=None, locali=None, info=None):
+    """zone: lista a cui si aggiungono i riquadri [x0,y0,x1,y1] dove c'era un marchio (per il ricontrollo ingrandito).
+    locali: rilevatori locali sull'originale (per la scritta «È vietata la riproduzione», segno Fallco).
+    info: dizionario in cui si scrive la posizione del logo Fallco trovato col modello (info["logo_fallco"])."""
     H, W = a.shape[:2]
     zone = [] if zone is None else zone
     copie = MA.trova(a)
@@ -578,17 +812,28 @@ def togli_marchi(a, e, larga, fatto, zone=None):
         fatto += f
         for c in copie:
             zone.append([c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]])
-    # marchi indicati da Haiku dove nessun modello ha trovato nulla: tratti nel riquadro (luce e colore), due passate
     coperti = np.zeros((H, W), bool)
     for c in copie:
         coperti[c["y"]:c["y"] + c["h"], c["x"]:c["x"] + c["w"]] = True
+    # logo Fallco intero col suo modello (Daniele, 31/12)
+    logo = trova_logo_fallco(a)
+    if info is not None:
+        info["logo_fallco"] = logo
+    if logo:
+        b, zl = togli_logo_fallco(b, logo, larga)
+        zone.append(zl)
+        coperti[zl[1]:zl[3], zl[0]:zl[2]] = True
+        fatto.append("logo Fallco (martelletto e fascia rossa) cancellato col modello del logo (LaMa su tutta la forma)")
+    fallco = segni_fallco(e, locali, logo)
+    # marchi indicati da Haiku dove nessun modello ha trovato nulla: tratti nel riquadro (luce e colore), due passate
     riq, www = [], []
     for k in e.get("marchi", []):
         if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
             continue
         bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
-        if filigrana_fallco(k):
-            if www:              # scritta Fallco già tolta col modello (secondo tentativo: Haiku la ripete)
+        if filigrana_fallco(k, fallco):
+            # scritta Fallco già tolta col modello su questa riga (secondo tentativo: Haiku la ripete)
+            if any(min(bx[3], z[3]) - max(bx[1], z[1]) > 0.5 * (bx[3] - bx[1]) for z in www):
                 continue
             bx = riga_fallco(bx, W)
             b, zw = togli_www(b, bx, larga)
@@ -626,21 +871,22 @@ def togli_marchi(a, e, larga, fatto, zone=None):
     return b, copie
 
 
-def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None):
+def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None, info=None):
     """locali: quello che i rilevatori locali trovano sull'originale (rilevatori.rileva); se manca si calcola qui.
     sfocati: dizionario {"visi": [], "targhe": []} in cui si registrano le zone sfocate (x, y, w, h) in pixel.
     linee: lista in cui si aggiungono le linee della casa interrotte dalla pulizia dei marchi (solo nota nel resoconto:
-    dal 30/12 sera porte e finestre cambiate non fermano la foto, decisione di Daniele)."""
+    dal 30/12 sera porte e finestre cambiate non fermano la foto, decisione di Daniele).
+    info: dizionario in cui si scrive la posizione del logo Fallco trovato col modello."""
     sfocati = {"visi": [], "targhe": []} if sfocati is None else sfocati
     H, W = a.shape[:2]
     if locali is None:
         locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
-    b, copie = togli_marchi(a, e, larga, fatto, zone)
+    b, copie = togli_marchi(a, e, larga, fatto, zone, locali, info)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
     if linee is not None:
         linee += R.strutture_perse(a, b, zone)
-    b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"])
+    b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"], sfocati.setdefault("senza_vision", []))
     b = togli_targhe(b, e, larga, fatto, locali["targhe"] + locali.get("targhe_rilevatore", []), sfocati["targhe"])
     b = togli_nomi(b, e, larga, fatto)
     return b, fatto, copie, zone
@@ -651,12 +897,24 @@ ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria":
            "mappa_o_catastale": "mappa o estratto catastale: non va in galleria", "vuota_o_illeggibile": "foto vuota o illeggibile"}
 
 
-def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None):
+def problemi_passo(e, p):
+    """problemi() con i dati di una riga del passo (tentativo di correzione)."""
+    out = problemi(e, p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"),
+                   p.get("visi_zoom"), p.get("visi_non_verificati", 0))
+    if p.get("logo_fallco_resta"):
+        out.append("il logo Fallco si riconosce ancora: restano la fascia rossa o il martelletto blu")
+    return out
+
+
+def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_zoom=None, visi_non_verificati=0):
     """Che cosa impedisce di approvare la foto (lista vuota = pulita).
     locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva.
     zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi.
     zone_zoom: ritagli delle zone dei marchi da ricontrollare ingranditi (gruppi_zone); se uno non ha la risposta di
-    Haiku la foto non si approva (Daniele, 30/12 sera)."""
+    Haiku la foto non si approva (Daniele, 30/12 sera).
+    visi_zoom: teste sfocate senza Apple Vision (presa dalla sagoma), da ricontrollare ingrandite PRIMA/DOPO; la foto si
+    approva solo se Haiku dice, sicuro, che il viso non si vede più (Daniele, 31/12). visi_non_verificati: visi senza
+    Vision e senza sagoma che coincide col riquadro di Haiku: la foto non si approva in quel tentativo."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     out = []
@@ -677,6 +935,15 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None):
         pp = [p for p in pp if p.get("viso_riconoscibile") or p.get("zoom") is True or not gia_sfocato(p.get("viso"), zone_visi)]
     if pp:
         out.append(f"viso ancora riconoscibile o dubbio ({len(pp)})")
+    if visi_non_verificati:
+        out.append(f"viso non trovato con certezza: sagoma della persona non trovata vicino al riquadro ({visi_non_verificati})")
+    if visi_zoom and e["tipo"] == "foto":
+        zv = e.get("zoom_visi", [])
+        dubbi = [z for z in zv if not (z.get("si_vede") is False and z.get("sicuro") is True)]
+        if dubbi:
+            out.append("viso ancora visibile o in dubbio nel ritaglio ingrandito: " + "; ".join((z.get("cosa_vedi") or "verifica non riuscita") for z in dubbi)[:160])
+        elif len(zv) < len(visi_zoom):
+            out.append(f"visi non ricontrollati ingranditi ({len(visi_zoom) - len(zv)} su {len(visi_zoom)})")
     if any(t["targa_leggibile"] for t in e.get("targhe", [])):
         out.append("targa ancora leggibile")
     if e.get("nomi"):
@@ -838,7 +1105,7 @@ def correggi_fase(cart, n, solo=None):
                     continue
                 er = ric.get(i)
                 res = p.get("residui", [])
-                if not problemi(er, res, p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom")):
+                if not problemi_passo(er, p):
                     continue                                   # già approvata al primo giro
                 # secondo tentativo: si riparte dall'originale, con quello che Haiku vede ancora nel DOPO e quello
                 # che aveva visto nel PRIMA, e maschere più larghe
@@ -854,7 +1121,8 @@ def correggi_fase(cart, n, solo=None):
                 loc = R.rileva(a, esc)
                 sf = {"visi": [], "targhe": []}
                 linee = []
-                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, linee=linee)
+                info = {}
+                b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, linee=linee, info=info)
                 # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale); una targa
                 # trovata dove si è già sfocato non conta (il rilevatore vede ancora la forma della targa)
                 loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else loc
@@ -873,6 +1141,9 @@ def correggi_fase(cart, n, solo=None):
                  "locali_prima": R.conta(loc), "locali_dopo": loc_dopo,
                  "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
                  "zone_zoom": gruppi_zone(zone, *a.shape[:2]) if corr and zone else [],
+                 "visi_zoom": [[int(x), int(y), int(x + w), int(y + h)] for x, y, w, h in (t for t in sf["senza_vision"] if t)],
+                 "visi_non_verificati": sum(1 for t in sf["senza_vision"] if t is None),
+                 "logo_fallco": info.get("logo_fallco"), "logo_fallco_resta": logo_resta(b, info.get("logo_fallco")),
                  "nota_linee_casa": linee}
             fo.write(json.dumps(r, ensure_ascii=False) + "\n")
             fo.flush()
@@ -964,12 +1235,12 @@ def perizia(cart):
     os.makedirs(f"{cart}/perizia", exist_ok=True)
     cache, out, lp = {}, {}, []
     for i, p in P1.items():
-        ok1 = p.get("stato") == "corretta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"))
+        ok1 = p.get("stato") == "corretta" and not problemi_passo(R1.get(i), p)
         p2 = P2.get(i)
-        ok2 = p2 is not None and not problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"), p2.get("zone_zoom"))
+        ok2 = p2 is not None and not problemi_passo(R2.get(i), p2)
         p3 = P3.get(i)
-        ok3 = p3 is not None and not problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"), p3.get("zone_zoom"))
-        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi(R1.get(i), p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"))):
+        ok3 = p3 is not None and not problemi_passo(R3.get(i), p3)
+        if ok1 or ok2 or ok3 or (p.get("stato") == "intatta" and not problemi_passo(R1.get(i), p)):
             continue
         padre = i.split("#")[0]
         asta = padre.split("/")[0]
@@ -1023,20 +1294,20 @@ def esiti(cart):
             return {"stato": "da_guardare", "fatto": [], "problemi": ["non corretta"], "dopo": None}
         if p1.get("stato") == "da_guardare":
             return {"stato": "da_guardare", "fatto": [], "problemi": p1.get("problemi", []), "dopo": None}
-        pr1 = problemi(R1.get(i), p1.get("residui"), p1.get("locali_dopo"), p1.get("zone_visi"), p1.get("zone_zoom"))
+        pr1 = problemi_passo(R1.get(i), p1)
         if p1.get("stato") == "intatta" and not pr1:
             return {"stato": "approvata", "fatto": ["nulla da correggere"], "problemi": [], "dopo": None, "tentativi": 0}
         # intatta ma il ricontrollo vede ancora qualcosa: vale il secondo (e terzo) tentativo, come per le corrette
         if not pr1:
             return {"stato": "approvata", "fatto": p1["fatto"], "problemi": [], "dopo": f"dopo1/{nome_f(i)}.jpg", "tentativi": 1, "s": p1.get("s")}
         if p2:
-            pr2 = problemi(R2.get(i), p2.get("residui"), p2.get("locali_dopo"), p2.get("zone_visi"), p2.get("zone_zoom"))
+            pr2 = problemi_passo(R2.get(i), p2)
             if not pr2:
                 return {"stato": "approvata", "fatto": p2["fatto"], "problemi": [], "dopo": f"dopo2/{nome_f(i)}.jpg", "tentativi": 2,
                         "s": round(p1.get("s", 0) + p2.get("s", 0), 1)}
             p3 = P3.get(i)
             if p3:
-                pr3 = problemi(R3.get(i), p3.get("residui"), p3.get("locali_dopo"), p3.get("zone_visi"), p3.get("zone_zoom"))
+                pr3 = problemi_passo(R3.get(i), p3)
                 if not pr3:
                     return {"stato": "approvata", "fatto": p3["fatto"], "problemi": [], "dopo": f"dopo3/{nome_f(i)}.jpg", "tentativi": 3,
                             "s": round(p1.get("s", 0) + p2.get("s", 0) + p3.get("s", 0), 1)}
@@ -1253,8 +1524,21 @@ def zoom(cart, fase):
                     _salva_ingrandito(o, R, q1)
                     _salva_ingrandito(a, R, q2)
                     lista.append({"chiave": f"{i}|m{k}", "tipo": "marchio", "img": q1, "img2": q2})
+            # visi sfocati senza Apple Vision (testa presa dalla sagoma): PRIMA/DOPO ingranditi, «si vede ancora il
+            # viso?» (Daniele, 31/12, dopo 4664139/8714)
+            if pr and pr.get("visi_zoom"):
+                a = C.carica(img) if a is None else a
+                o = C.carica(_immagine(cart, i, None))
+                if o.shape[:2] != a.shape[:2]:
+                    continue
+                for k, bx in enumerate(pr["visi_zoom"]):
+                    R = _ritaglio(a, bx, 2.6, 0.15)
+                    q1, q2 = f"{d}/{nome_f(i)}_v{k}_prima.jpg", f"{d}/{nome_f(i)}_v{k}_dopo.jpg"
+                    _salva_ingrandito(o, R, q1)
+                    _salva_ingrandito(a, R, q2)
+                    lista.append({"chiave": f"{i}|v{k}", "tipo": "viso_dopo", "img": q1, "img2": q2})
     json.dump(lista, open(f"{cart}/lista_zoom_{fase}.json", "w"), indent=0)
-    print(len(lista), "ritagli da verificare:", sum(1 for x in lista if x["tipo"] == "viso"), "visi,",
+    print(len(lista), "ritagli da verificare:", sum(1 for x in lista if x["tipo"] == "viso_dopo"), "visi,",
           sum(1 for x in lista if x["tipo"] == "marchio"), "zone di marchi")
 
 
@@ -1290,6 +1574,12 @@ def applica(cart, fase):
                   for c in chiavi]
             if zm:
                 e["zoom_marchi"] = zm
+            chiavi = sorted({c for c in Z if c.startswith(f"{i}|v")} | {c for c in attese if c.startswith(f"{i}|v")})
+            zv = [{"si_vede": (Z.get(c) or {}).get("si_vede"), "sicuro": (Z.get(c) or {}).get("sicuro"),
+                   "cosa_vedi": (Z.get(c) or {}).get("cosa_vedi") or ("viso non ricontrollato" if Z.get(c) is None else None)}
+                  for c in chiavi]
+            if zv:
+                e["zoom_visi"] = zv
         with open(f, "w") as fo:
             for r in righe:
                 fo.write(json.dumps(r, ensure_ascii=False) + "\n")

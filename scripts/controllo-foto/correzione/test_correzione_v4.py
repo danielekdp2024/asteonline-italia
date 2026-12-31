@@ -327,5 +327,107 @@ class RigaFallco(unittest.TestCase):
         self.assertTrue(any(R[0] <= 60 and R[2] >= 405 and R[1] <= 290 and R[3] >= 320 for R in zz), zz)
 
 
+D = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili")
+FOTO_8714 = f"{D}/prova6_giro2/prima/4664139_8714.jpg"
+FOTO_4662563 = f"{D}/prova6_giro2/prima/4662563_23369.jpg"
+FOTO_4658476 = f"{D}/prova6_giro2/ritagli/4658476_11684_r1.jpg"
+TESTA_8714 = (229, 75, 242, 90)          # testa vera, misurata a occhio (foto 250x187)
+
+
+class VisoFuoriPosto(unittest.TestCase):
+    """Daniele, 31/12, punto 1: 4664139/8714, giro 5. Haiku mette il riquadro sopra la testa (sul muro); Vision non trova
+    il viso. La testa si prende dalla sagoma; «viso coperto» solo se la zona copre davvero la testa."""
+
+    def test_viso_non_verificato_ferma_la_foto(self):
+        self.assertTrue(any("non trovato con certezza" in x for x in V.problemi(esito([]), visi_non_verificati=1)))
+
+    def test_ricontrollo_viso_ingrandito(self):
+        e = esito([])
+        vz = [[1, 1, 10, 10]]
+        self.assertTrue(V.problemi(e, visi_zoom=vz))                                   # nessuna risposta
+        e["zoom_visi"] = [{"si_vede": False, "sicuro": False, "cosa_vedi": "confuso"}]
+        self.assertTrue(V.problemi(e, visi_zoom=vz))                                   # in dubbio: non approvata
+        e["zoom_visi"] = [{"si_vede": True, "sicuro": True, "cosa_vedi": "viso"}]
+        self.assertTrue(V.problemi(e, visi_zoom=vz))
+        e["zoom_visi"] = [{"si_vede": False, "sicuro": True, "cosa_vedi": "sfocato"}]
+        self.assertEqual(V.problemi(e, visi_zoom=vz), [])
+
+    def test_testa_dalla_sagoma(self):
+        import numpy as np
+        s = np.zeros((200, 200), bool)
+        s[50:62, 95:107] = True           # testa 12x12
+        s[62:150, 80:122] = True          # corpo
+        x, y, w, h = V.testa_della_sagoma(s)
+        self.assertTrue(x <= 95 and x + w >= 107 and y <= 50 and y + h >= 62, (x, y, w, h))
+        self.assertLess(h, 40)
+
+    @unittest.skipUnless(os.path.exists(FOTO_8714), "foto della prova da 45 non presente su questo Mac")
+    def test_8714_riquadro_sopra_la_testa(self):
+        import numpy as np
+        a = V.C.carica(FOTO_8714)
+        H, W = a.shape[:2]
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [860, 200, 925, 330]}
+        for larga in (False, True):
+            fatto, sf, sv = [], [], []
+            V.togli_persone(a, esito([p]), larga, fatto, [], sf, sv)
+            if any(f.startswith("viso coperto") for f in fatto):
+                m = np.zeros((H, W), bool)
+                k = 1.4 if larga else 1.25
+                for t in sv:
+                    m |= V.C.ellisse((H, W), t, k)
+                x0, y0, x1, y1 = TESTA_8714
+                self.assertGreaterEqual(m[y0:y1, x0:x1].mean(), 0.8, (larga, sv))
+                return
+            self.assertIn(None, sv)                     # non coperta: segnata come non verificata
+        self.fail("testa non coperta nemmeno al tentativo largo")
+
+
+class LogoFallco(unittest.TestCase):
+    """Daniele, 31/12, punti 3 e 4."""
+
+    def test_segno_fallco_basta_per_la_scritta(self):
+        # 4658261, giro 4: Haiku dà la filigrana come «altro» («vianca…e.it»)
+        k = {"portale": "altro", "descrizione": "Filigrana semitrasparente del sito a destra", "dove": [460, 460, 905, 535]}
+        self.assertFalse(V.filigrana_fallco(k))
+        self.assertTrue(V.filigrana_fallco(k, True))
+        e = esito([])
+        e["marchi"] = [{"portale": "fallco", "descrizione": "Logo Fallco Aste in alto a sinistra", "dove": [10, 8, 240, 120]}, k]
+        self.assertTrue(V.segni_fallco(e))
+        self.assertTrue(V.segni_fallco(esito([]), {"vietata": [(1, 1, 5, 5)]}))
+        self.assertFalse(V.segni_fallco(esito([]), {"vietata": []}))
+        self.assertFalse(V.filigrana_fallco({"portale": "altro", "descrizione": "logo in alto"}, True))
+
+    @unittest.skipUnless(os.path.exists(FOTO_4658261), "foto della prova da 45 non presente su questo Mac")
+    def test_4658261_altro_e_logo(self):
+        a = V.C.carica(FOTO_4658261)
+        e = esito([])
+        e["marchi"] = [{"portale": "fallco", "descrizione": "Logo Fallco Aste in alto a sinistra", "dove": [10, 8, 240, 120]},
+                       {"portale": "altro", "descrizione": "Filigrana semitrasparente del sito a destra", "dove": [460, 460, 905, 535]}]
+        fatto, zone, info = [], [], {}
+        b, _ = V.togli_marchi(a, e, False, fatto, zone, None, info)
+        self.assertTrue(any("www.fallcoaste.it" in f for f in fatto), fatto)
+        self.assertTrue(info["logo_fallco"])
+        self.assertFalse(V.logo_resta(b, info["logo_fallco"]))
+
+    def test_logo_trovato_e_pulito(self):
+        for f in (FOTO_4662563, FOTO_4658476, FOTO_4658261):
+            if not os.path.exists(f):
+                continue
+            a = V.C.carica(f)
+            c = V.trova_logo_fallco(a)
+            self.assertTrue(c, f)
+            self.assertTrue(V.logo_resta(a, c), f)               # prima della pulizia il logo c'è
+            b, _ = V.togli_logo_fallco(a, c, False)
+            self.assertFalse(V.logo_resta(b, c), f)
+            self.assertIsNone(V.trova_logo_fallco(b), f)
+
+    def test_niente_logo_su_muro_azzurro_e_tetto_rosso(self):
+        import numpy as np
+        a = np.zeros((300, 400, 3), np.uint8)
+        a[:] = (40, 150, 210)
+        a[60:80, 20:120] = (180, 60, 60)        # fascia rossa senza martelletto né lettere
+        self.assertIsNone(V.trova_logo_fallco(a))
+
+
 if __name__ == "__main__":
     unittest.main()

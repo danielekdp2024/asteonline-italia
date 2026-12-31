@@ -17,7 +17,10 @@ import {
 
 export interface RichiestaServizio {
   annuncio: DatiAnnuncio;
-  perizie: Array<{ nome: string; nota?: string; tipo: "testo"; testo: string } | { nome: string; nota?: string; tipo: "pdf"; percorso: string }>;
+  /** ruolo "avviso": avviso di vendita letto insieme alla perizia (assente = perizia). */
+  perizie: Array<
+    { nome: string; nota?: string; ruolo?: "perizia" | "avviso" } & ({ tipo: "testo"; testo: string } | { tipo: "pdf"; percorso: string })
+  >;
   /** "estesa": scheda versione 3 (dati catastali, diritto, conformità, formalità…). Assente = versione 2. */
   schema?: "base" | "estesa";
   /** "avviso": il documento è l'avviso di vendita (perizia non pubblicata). Assente = perizia. */
@@ -44,8 +47,9 @@ export async function eseguiRichiesta(
   try {
     const perizie: Perizia[] = [];
     for (const p of r.perizie) {
-      if (p.tipo === "pdf") perizie.push({ nome: p.nome, nota: p.nota, tipo: "pdf", pdf: await readFile(p.percorso) });
-      else perizie.push({ nome: p.nome, nota: p.nota, tipo: "testo", testo: p.testo });
+      const ruolo = p.ruolo === "avviso" ? ("avviso" as const) : undefined;
+      if (p.tipo === "pdf") perizie.push({ nome: p.nome, nota: p.nota, ruolo, tipo: "pdf", pdf: await readFile(p.percorso) });
+      else perizie.push({ nome: p.nome, nota: p.nota, ruolo, tipo: "testo", testo: p.testo });
     }
     const opzioni = { schema: r.schema === "estesa" ? ("estesa" as const) : ("base" as const), documento: r.documento === "avviso" ? ("avviso" as const) : ("perizia" as const) };
     return { ok: true, esito: await leggi(client, r.annuncio, perizie, opzioni), ...base };

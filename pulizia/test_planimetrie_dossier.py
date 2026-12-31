@@ -136,6 +136,14 @@ class Parole(unittest.TestCase):
 
 
 class Didascalia(unittest.TestCase):
+    def test_solo_pertinenza(self):
+        r = lambda *t: [(x, 1.0, "vision", (0, 0, 1, 1), 0) for x in t]
+        self.assertTrue(D.solo_pertinenza(r("DEPOSITO", "TERRAZZA", "h = 2,65")))
+        self.assertTrue(D.solo_pertinenza(r("Box auto", "PIANO INTERRATO")))
+        self.assertFalse(D.solo_pertinenza(r("CUCINA", "CANTINA")), "c'è anche una stanza di casa")
+        self.assertFalse(D.solo_pertinenza(r("H = 2,70", "PIANO TERRA")), "senza nomi non si sa")
+        self.assertFalse(D.solo_pertinenza(r("locale")))
+
     """I dati che il Dossier scrive sotto la planimetria."""
 
     def test_piani(self):
@@ -325,6 +333,40 @@ class Geometria(unittest.TestCase):
         self.assertGreater(y0, 155, "l'intestazione con il tecnico resta fuori")
         self.assertLess(x1, 1115)
         self.assertGreaterEqual(y1, 1065, "la scritta PIANO PRIMO sotto il disegno entra")
+
+    def test_il_titolo_di_un_piano_porta_dentro_il_suo_disegno(self):
+        def due_piani(titolo):
+            im = Image.new("L", (1200, 1700), 255)
+            d = ImageDraw.Draw(im)
+            for alto in (200, 820):                                            # due piani uguali, lontani 220 px
+                d.rectangle((300, alto, 800, alto + 400), outline=0, width=8)
+                d.line((550, alto, 550, alto + 400), fill=0, width=8)
+            d.text((390, 215), "CUCINA", fill=0, font=carattere(30))
+            if titolo:
+                d.text((400, 690), "PIANO SOTTOTETTO", fill=0, font=carattere(30))
+            return im
+        con = D.riquadro(due_piani(True))
+        self.assertLessEqual(con[1], 200)
+        self.assertGreaterEqual(con[3], 1220, "titolo dentro e disegno fuori: mancherebbe un piano")
+        senza = D.riquadro(due_piani(False))                                   # senza titolo il pezzo lontano resta fuori, come prima
+        self.assertTrue(senza[3] < 800 or senza[1] > 650, senza)
+
+    def test_la_pianta_che_finisce_sotto_una_copertura_e_monca(self):
+        mm = 300 / 25.4
+        im = pianta()                                                          # la casa: x 400-900, y 500-1000, muri a x 400, 650, 900
+        ImageDraw.Draw(im).rectangle((300, 900, 1000, 1100), fill=0)           # la copertura mangia il fondo della casa
+        cop = np.zeros((im.size[1], im.size[0]), bool)
+        cop[900:1101, 300:1001] = True
+        self.assertTrue(D.monca((380, 480, 920, 898), im, cop, mm))
+        intera = pianta()                                                      # la stessa copertura, ma sotto la casa
+        ImageDraw.Draw(intera).rectangle((300, 1100, 1000, 1300), fill=0)
+        sotto = np.zeros_like(cop)
+        sotto[1100:1301, 300:1001] = True
+        self.assertFalse(D.monca((380, 480, 920, 1090), intera, sotto, mm))
+        piccola = np.zeros_like(cop)                                           # la barretta su un nome, anche se tocca un muro
+        piccola[990:1010, 380:460] = True
+        self.assertFalse(D.monca((380, 480, 920, 1020), pianta(), piccola, mm))
+        self.assertFalse(D.monca((380, 480, 920, 1020), pianta(), np.zeros_like(cop), mm))
 
     def test_un_pezzo_di_cornice_non_e_il_disegno(self):
         im = Image.new("L", (1200, 1700), 255)
@@ -543,7 +585,9 @@ class Catena(unittest.TestCase):
 
     def letture(self, ovunque, prima=None):
         """Lettore finto: ogni scritta del ritaglio viene «letta» come `ovunque`; la prima dall'alto come `prima`."""
-        def finto(im, tesseract=True):
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):
+            if not vision:                                  # la seconda lettura (solo Tesseract): qui non aggiunge niente
+                return []
             zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
             return [(prima if prima and k == 0 else ovunque, 1.0, "vision", b, 0) for k, b in enumerate(zone)]
         D.leggi = finto
@@ -646,9 +690,14 @@ class Catena(unittest.TestCase):
         self.assertEqual((riga["esito"], riga["pagina"], riga["altre_piante"]), ("pronta", "planimetria-1_s1.jpg", ""))
 
     def test_uno_schema_del_piano_e_scartato(self):
-        def finto(im, tesseract=True):                                         # la scritta sta sulla pagina, fuori dal ritaglio
+        viste = []
+
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):          # la scritta sta sulla pagina, fuori dal ritaglio
+            if not vision:
+                return []
+            viste.append(1)
             zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
-            if not tesseract:                                                  # la lettura della pagina intera
+            if len(viste) == 2:                                                # la seconda lettura è quella della pagina intera
                 return [("Elaborato planimetrico con individuazione dell'appartamento sub 14", 1.0, "vision", (0, 0, 10, 10), 0)]
             return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
         D.leggi = finto
@@ -660,7 +709,9 @@ class Catena(unittest.TestCase):
         pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
         primo = []
 
-        def finto(im, tesseract=True):                                         # la prima pagina letta ha un nome, la seconda no
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):          # la prima pagina letta ha un nome, la seconda no
+            if not vision:
+                return []
             zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
             if not primo:
                 primo.append(1)
@@ -669,6 +720,95 @@ class Catena(unittest.TestCase):
         D.leggi = finto
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
         self.assertEqual((riga["esito"], riga["pagina"], riga["pagine_non_mostrate"], riga["altre_piante"]), ("pronta", "planimetria-1_s2.jpg", 1, ""))
+
+    def test_il_secondo_lettore_si_chiama_solo_se_la_pagina_e_ancora_in_corsa(self):
+        chiamate = []
+
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):
+            chiamate.append("vision" if vision else "tesseract")
+            if not vision:
+                return []
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            return [("ROSSI MARIO", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")["esito"], "scartata")
+        self.assertEqual(chiamate, ["vision"], "una pagina già scartata non paga il lettore lento")
+
+    def test_un_segnale_letto_solo_dal_secondo_lettore_scarta(self):
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):
+            if not vision:
+                return [("Il richiedente", 0.9, "tesseract", (0, 0, 10, 10), 0)]
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata")
+        self.assertIn("richiedente", riga["motivo"])
+
+    def test_se_il_secondo_lettore_non_arriva_in_fondo_la_pagina_non_passa(self):
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):
+            if not vision:
+                fuori_tempo.append(0)
+                return []
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata")
+        self.assertIn("secondo lettore", riga["motivo"])
+        self.assertFalse((self.uscita / "111.png").exists())
+
+    def test_la_pianta_monca_non_passa(self):
+        im = pianta().convert("RGB")
+        ImageDraw.Draw(im).rectangle((300, 900, 1000, 1100), fill="black")     # la copertura mangia il fondo della casa
+        im.save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s1.jpg", quality=80)
+        self.letture("CAMERA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata", riga)
+        self.assertFalse((self.uscita / "111.png").exists())
+
+    def test_passa_solo_la_pertinenza_e_la_casa_e_scartata_niente_candidata(self):
+        pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        primo = []
+
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):          # prima pagina: l'appartamento con un nome; seconda: il deposito
+            if not vision:
+                return []
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            if not primo:
+                primo.append(1)
+                return [("ROSSI MARIO", 1.0, "vision", b, 0) for b in zone]
+            return [("DEPOSITO", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata", riga)
+        self.assertIn("pertinenza", riga["motivo"])
+        self.assertNotIn("ROSSI", riga["motivo"].upper())
+        self.assertFalse((self.uscita / "111.png").exists())
+
+    def test_la_pertinenza_da_sola_passa_ma_con_l_avviso(self):
+        self.letture("CANTINA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "pronta", riga)
+        self.assertIn("solo una pertinenza", riga["motivo"])
+
+    def test_tra_la_casa_e_la_pertinenza_si_sceglie_la_casa(self):
+        pianta().convert("RGB").transpose(Image.FLIP_LEFT_RIGHT).save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        pagine = []
+
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):          # prima pagina: la cantina, con il piano; seconda: la casa
+            if not vision:
+                return []
+            pagine.append(1)
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            if len(pagine) <= 2:                                               # ritaglio e pagina intera della prima
+                return [("CANTINA PIANO INTERRATO", 1.0, "vision", b, 0) for b in zone]
+            return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual((riga["esito"], riga["pagina"]), ("pronta", "planimetria-1_s2.jpg"), riga)
+        self.assertIn("pertinenza", riga["altre_piante"])
+        self.assertEqual(riga["motivo"], "")
 
     def test_una_copertura_grande_sul_disegno_scarta(self):
         im = pianta().convert("RGB")

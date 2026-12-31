@@ -42,7 +42,21 @@ Regole aggiunte il 31/12 (correzioni di Daniele prima del giro completo):
   interno (solo se scritto insieme al piano, o da indicazione), altre_piante, pagine_non_mostrate (le altre pagine
   di pianta dell'asta che nel Dossier non si vedono), indicazione. Il Dossier li leggerà: qui si preparano soltanto.
 
-Limiti noti. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
+Trovate rifacendo le 80 aste e guardando ogni pronta con quattro domande (è la casa in vendita? un solo appartamento?
+tutti i piani? resta un nome, una firma o un simbolo?):
+- IL TITOLO PORTA IL SUO DISEGNO. Se nel ritaglio entra il titolo di un piano («PIANO SOTTOTETTO») e il disegno di
+  quel piano era rimasto fuori perché lontano, entra anche lui: altrimenti il registro nomina un piano che non si vede.
+- PIANTA MONCA. Se i muri del disegno finiscono sotto una copertura nera grande (la prima pulizia ha coperto una
+  firma e con lei mezza stanza), alla pianta manca un pezzo: si scarta.
+- PERTINENZA. Una pagina che nomina solo una pertinenza (deposito, cantina, box, soffitta, terrazza) e nessuna stanza
+  non è la casa: viene dopo le altre. Se è l'unica che passa e la pagina della casa è scartata, niente candidata; se
+  è l'unica pagina di pianta dell'asta, passa con l'avviso «controllare che non manchi la casa».
+- DUE TEMPI. Prima legge Vision e si fa il controllo intero; Tesseract, lento, legge solo le pagine ancora in corsa
+  e cerca un segnale forte in più. Se non arriva in fondo in 90 secondi (mappe fitte) la pagina non passa.
+
+Limiti noti. Il programma non sa quale interno o subalterno è in vendita: se l'allegato contiene le piante di più
+unità su pagine diverse, può scegliere quella sbagliata, e tra le «altre piante» può finire quella di un altro
+interno. Per questo ogni candidata va guardata prima di entrare nel Dossier. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
 si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta sono un elenco: una parola giusta ma rara fa
 scartare. Si parte solo dalle pagine della prima pulizia: se quella non ha visto l'allegato, qui l'asta è «mancante».
 
@@ -342,6 +356,21 @@ def stanze_nominate(righe) -> int:
     return n
 
 
+# le pertinenze: locali che si vendono insieme alla casa ma non sono la casa
+_PERTINENZE = frozenset("""deposito depositi cantina cantine cantinola box garage autorimessa rimessa magazzino magazzini
+soffitta soffitte sottotetto lastrico terrazza terrazzo legnaia tettoia stalla fienile pollaio porcilaia sgombero
+ricovero locale""".split())
+
+
+def solo_pertinenza(righe) -> bool:
+    """Le scritte nominano una pertinenza (deposito, cantina, box, soffitta, terrazza…) e nessuna stanza di dentro
+    (cucina, camera, bagno…): è la pianta della cantina o del lastrico, non della casa. Una pianta senza scritte non
+    dice niente, e qui non conta."""
+    if stanze_nominate(righe):
+        return False
+    return any(p in _PERTINENZE and p != "locale" for testo, *_ in righe for p in re.findall(r"[a-z]{3,}", piano(testo)))
+
+
 # ---------------------------------------------------------------- i dati per la didascalia e le piante con più unità
 _ORDINALI = "primo secondo terzo quarto quinto sesto settimo ottavo nono decimo undicesimo dodicesimo".split()
 _PIANI_A_PAROLE = ("fuori terra|terra|terreno|rialzato|seminterrato|semi interrato|interrato|sottostrada|sottotetto|sotto tetto|"
@@ -516,8 +545,12 @@ def _tesseract_c():
     return shutil.which("tesseract") or next((p for p in ("/usr/local/bin/tesseract", "/opt/homebrew/bin/tesseract") if os.path.exists(p)), None)
 
 
+TEMPO_TESSERACT = 90       # secondi per una lettura: una pianta ne chiede pochi, una mappa fitta non finisce mai
+
+
 def _tesseract(im):
-    """[(testo della riga, riquadro, fiducia 0-1)] letto da Tesseract; [] se non è installato."""
+    """[(testo della riga, riquadro, fiducia 0-1)] letto da Tesseract; [] se non è installato; None se non è
+    arrivato in fondo entro TEMPO_TESSERACT (la pagina non è stata letta: chi chiama non può contarla come pulita)."""
     prog = _tesseract_c()
     if not prog:
         return []
@@ -525,7 +558,9 @@ def _tesseract(im):
     f.close()
     try:
         im.save(f.name)
-        r = subprocess.run([prog, f.name, "stdout", "--psm", "11", "-l", "ita", "tsv"], capture_output=True, text=True, timeout=180)
+        r = subprocess.run([prog, f.name, "stdout", "--psm", "11", "-l", "ita", "tsv"], capture_output=True, text=True, timeout=TEMPO_TESSERACT)
+    except subprocess.TimeoutExpired:
+        return None
     except (OSError, subprocess.SubprocessError):
         return []
     finally:
@@ -550,11 +585,12 @@ def _tesseract(im):
     return out
 
 
-def leggi(im, tesseract: bool = True):
+def leggi(im, tesseract: bool = True, vision: bool = True, fuori_tempo: list | None = None):
     """Tutte le scritte dell'immagine: [(testo, fiducia, lettore, riquadro sull'immagine data, verso della scritta)].
     Vision e Tesseract nelle quattro rotazioni, sull'immagine portata a 2200-3200 px. Vision legge da sola le scritte
     di fianco, ma tra dritto e capovolto sceglie un verso solo per tutta la pagina: una scritta capovolta in mezzo a
-    scritte dritte la legge male in ogni rotazione. Tesseract invece la legge quando la pagina è girata dalla sua parte."""
+    scritte dritte la legge male in ogni rotazione. Tesseract invece la legge quando la pagina è girata dalla sua parte.
+    Si può chiedere un lettore solo. Se Tesseract non arriva in fondo, la rotazione finisce in fuori_tempo e ci si ferma."""
     g = im.convert("RGB")
     W, H = g.size
     k = 1.0
@@ -568,11 +604,17 @@ def leggi(im, tesseract: bool = True):
     out = []
     for rot in (0, 90, 180, 270):
         r = g.rotate(rot, expand=True) if rot else g
-        for t, b, f, verso in _vision(r):
+        for t, b, f, verso in (_vision(r) if vision else []):
             x0, y0, x1, y1 = _indietro(b, rot, w, h)
             out.append((t, f, "vision", (x0 / k, y0 / k, x1 / k, y1 / k), (verso + rot) % 360))
         if tesseract:
-            for t, b, f in _tesseract(r.convert("L")):
+            lette = _tesseract(r.convert("L"))
+            if lette is None:
+                if fuori_tempo is not None:
+                    fuori_tempo.append(rot)
+                tesseract = False                           # le altre rotazioni farebbero la stessa fine
+                continue
+            for t, b, f in lette:
                 x0, y0, x1, y1 = _indietro(b, rot, w, h)
                 out.append((t, f, "tesseract", (x0 / k, y0 / k, x1 / k, y1 / k), rot))
     return out
@@ -750,45 +792,61 @@ def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list 
     if spia is not None:
         spia.append({"misura": (W, H), "righe": lunghe, "grandi": grandi, "primo": primo})
     x0, y0, x1, y1 = primo
-    cambia = True
-    while cambia:                                           # gli altri pezzi di disegno, se vicini
-        cambia = False
+    vicino = lambda q, b, passi: max(q[0] - b[2], b[0] - q[2], 0) <= passi * u and max(q[1] - b[3], b[1] - q[3], 0) <= passi * u
+    for _ in range(3):                                      # di solito un giro solo: vedi in fondo
+        cambia = True
+        while cambia:                                           # gli altri pezzi di disegno, se vicini
+            cambia = False
+            muro = _muro(lunghe, (H, W), (x0, y0, x1, y1))
+            for b, a in grandi:
+                if (b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1) or (area(b) < 0.06 * area(primo) and a < 0.1 * carico):
+                    continue
+                if (max(x0 - b[2], b[0] - x1, 0) <= 9 * u and max(y0 - b[3], b[1] - y1, 0) <= 9 * u
+                        and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, (x0, y0, x1, y1), b)):
+                    x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+                    cambia = True
+                    break
+        # i muri lunghi tolti all'inizio e le righe sottili: rientrano se toccano il disegno e non ne sporgono (non sono cornici)
+        for _ in range(2):
+            for b in sottili + [(min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3])) for r in lunghe]:
+                tocca = b[0] <= x1 + 2.5 * u and b[2] >= x0 - 2.5 * u and b[1] <= y1 + 2.5 * u and b[3] >= y0 - 2.5 * u
+                dentro = b[0] >= x0 - 4 * u and b[2] <= x1 + 4 * u and b[1] >= y0 - 4 * u and b[3] <= y1 + 4 * u
+                if tocca and dentro:
+                    x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
         muro = _muro(lunghe, (H, W), (x0, y0, x1, y1))
-        for b, a in grandi:
-            if (b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1) or (area(b) < 0.06 * area(primo) and a < 0.1 * carico):
+        dd = max(3, int(1.4 * u))                               # le scritte piccole lì vicino
+        gruppi = cv2.dilate(piccoli, np.ones((dd, dd), np.uint8))
+        lato = int(4 * u) | 1
+        vicino_al_nero = cv2.dilate(cop, np.ones((lato, lato), np.uint8)) if cop.any() else None
+        n2, _, st2, _ = cv2.connectedComponentsWithStats(gruppi, 8)
+        ex0, ey0, ex1, ey1 = x0, y0, x1, y1
+        for i in range(1, n2):
+            x, y, w, h, _ = (int(v) for v in st2[i])
+            b = (x, y, x + w, y + h)
+            if max(w, h) > 45 * u or min(w, h) > 9 * u:
                 continue
-            if (max(x0 - b[2], b[0] - x1, 0) <= 9 * u and max(y0 - b[3], b[1] - y1, 0) <= 9 * u
-                    and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, (x0, y0, x1, y1), b)):
-                x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
-                cambia = True
+            if x < 1.5 * u or y < 1.5 * u or x + w > W - 1.5 * u or y + h > H - 1.5 * u:
+                continue                                        # sul bordo della pagina: intestazioni e piè di pagina
+            if vicino_al_nero is not None and vicino_al_nero[y:y + h, x:x + w].any():
+                continue                                        # attaccata a una copertura: era la riga di un nome
+            if muro[y:y + h, x:x + w].any():
+                continue                                        # a cavallo di una cornice: è una scritta del modulo
+            if max(x0 - b[2], b[0] - x1, 0) <= 7 * u and max(y0 - b[3], b[1] - y1, 0) <= 7 * u and _passa(muro, (x0, y0, x1, y1), b):
+                ex0, ey0, ex1, ey1 = min(ex0, x), min(ey0, y), max(ex1, x + w), max(ey1, y + h)
+        # un titolo porta al suo disegno: se le scritte («PIANO SOTTOTETTO») hanno allargato il riquadro e accanto al
+        # titolo c'è un altro pezzo grande rimasto fuori, quel piano è della stessa pianta. Si riparte con lui dentro.
+        scritte = (ex0, ey0, ex1, ey1)
+        altro = None
+        for b, a in grandi:
+            if (b[0] >= ex0 and b[1] >= ey0 and b[2] <= ex1 and b[3] <= ey1) or (area(b) < 0.06 * area(primo) and a < 0.1 * carico):
+                continue
+            if vicino(scritte, b, 9) and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, scritte, b):
+                altro = b
                 break
-    # i muri lunghi tolti all'inizio e le righe sottili: rientrano se toccano il disegno e non ne sporgono (non sono cornici)
-    for _ in range(2):
-        for b in sottili + [(min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3])) for r in lunghe]:
-            tocca = b[0] <= x1 + 2.5 * u and b[2] >= x0 - 2.5 * u and b[1] <= y1 + 2.5 * u and b[3] >= y0 - 2.5 * u
-            dentro = b[0] >= x0 - 4 * u and b[2] <= x1 + 4 * u and b[1] >= y0 - 4 * u and b[3] <= y1 + 4 * u
-            if tocca and dentro:
-                x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
-    muro = _muro(lunghe, (H, W), (x0, y0, x1, y1))
-    dd = max(3, int(1.4 * u))                               # le scritte piccole lì vicino
-    gruppi = cv2.dilate(piccoli, np.ones((dd, dd), np.uint8))
-    lato = int(4 * u) | 1
-    vicino_al_nero = cv2.dilate(cop, np.ones((lato, lato), np.uint8)) if cop.any() else None
-    n2, _, st2, _ = cv2.connectedComponentsWithStats(gruppi, 8)
-    ex0, ey0, ex1, ey1 = x0, y0, x1, y1
-    for i in range(1, n2):
-        x, y, w, h, _ = (int(v) for v in st2[i])
-        b = (x, y, x + w, y + h)
-        if max(w, h) > 45 * u or min(w, h) > 9 * u:
-            continue
-        if x < 1.5 * u or y < 1.5 * u or x + w > W - 1.5 * u or y + h > H - 1.5 * u:
-            continue                                        # sul bordo della pagina: intestazioni e piè di pagina
-        if vicino_al_nero is not None and vicino_al_nero[y:y + h, x:x + w].any():
-            continue                                        # attaccata a una copertura: era la riga di un nome
-        if muro[y:y + h, x:x + w].any():
-            continue                                        # a cavallo di una cornice: è una scritta del modulo
-        if max(x0 - b[2], b[0] - x1, 0) <= 7 * u and max(y0 - b[3], b[1] - y1, 0) <= 7 * u and _passa(muro, (x0, y0, x1, y1), b):
-            ex0, ey0, ex1, ey1 = min(ex0, x), min(ey0, y), max(ex1, x + w), max(ey1, y + h)
+        if altro is None:
+            break
+        x0, y0, x1, y1 = min(ex0, altro[0]), min(ey0, altro[1]), max(ex1, altro[2]), max(ey1, altro[3])
+        ex0, ey0, ex1, ey1 = x0, y0, x1, y1
     m = int(1.5 * u)
     x0, y0, x1, y1 = max(0, ex0 - m), max(0, ey0 - m), min(W, ex1 + m), min(H, ey1 + m)
     if x1 - x0 < 12 * u or y1 - y0 < 12 * u:
@@ -1200,6 +1258,44 @@ def senza_fasce_coperte(box, pagina: Image.Image, coperto: np.ndarray, banda: fl
     return x0 + tagli["sx"], y0 + tagli["su"], x1 - tagli["dx"], y1 - tagli["giu"]
 
 
+def monca(box, pagina: Image.Image, coperto: np.ndarray, px_mm: float) -> bool:
+    """La pianta finisce sotto una copertura nera: manca un pezzo di disegno (la prima pulizia ha coperto una firma
+    e con lei mezza stanza). Si contano i tratti dritti lunghi almeno 6 mm che arrivano «di punta» contro una
+    copertura grande, cioè perpendicolari al suo bordo: due muri che spariscono sotto il nero sono una stanza tagliata.
+    Una riga che corre lungo la copertura (una cornice, il bordo del modulo) non conta, e nemmeno le coperture piccole
+    (la barretta su un nome)."""
+    cv2 = _cv()
+    x0, y0, x1, y1 = (int(v) for v in box)
+    if px_mm <= 0 or x1 - x0 < 100 or y1 - y0 < 100:
+        return False
+    m = max(3, int(2.0 * px_mm))                           # si guarda anche poco oltre il bordo del ritaglio
+    X0, Y0, X1, Y1 = max(0, x0 - m), max(0, y0 - m), min(pagina.size[0], x1 + m), min(pagina.size[1], y1 + m)
+    cop = coperto[Y0:Y1, X0:X1].astype(np.uint8)
+    if not cop.any():
+        return False
+    n, et, st, _ = cv2.connectedComponentsWithStats(coperto.astype(np.uint8), 8)     # misurate sulla pagina intera
+    grandi = [i for i in range(1, n) if max(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]) >= 12 * px_mm
+              and min(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]) >= 6 * px_mm]         # almeno 12 mm per 6
+    grande = np.isin(et[Y0:Y1, X0:X1], grandi).astype(np.uint8) if grandi else np.zeros_like(cop)
+    if not grande.any():
+        return False
+    ink = (_inchiostro(np.asarray(pagina.crop((X0, Y0, X1, Y1)).convert("L"))).astype(bool) & ~cop.astype(bool)).astype(np.uint8)
+    ink[:y0 - Y0, :] = 0                                    # conta solo il tratto dentro il ritaglio
+    ink[y1 - Y0:, :] = 0
+    ink[:, :x0 - X0] = 0
+    ink[:, x1 - X0:] = 0
+    lungo = max(5, int(6 * px_mm))
+    d = max(3, int(1.2 * px_mm)) * 2 + 1
+    punte = 0
+    for nucleo_tratto, nucleo_cop in ((np.ones((lungo, 1), np.uint8), np.ones((d, 1), np.uint8)),      # muri in verticale
+                                      (np.ones((1, lungo), np.uint8), np.ones((1, d), np.uint8))):     # muri in orizzontale
+        tratti = cv2.morphologyEx(ink, cv2.MORPH_OPEN, nucleo_tratto)
+        contro = tratti & cv2.dilate(grande, nucleo_cop)    # il tratto prosegue dritto dentro la copertura
+        if contro.any():
+            punte += cv2.connectedComponents(cv2.dilate(contro, np.ones((3, 3), np.uint8)), 8)[0] - 1
+    return punte >= 2
+
+
 def sigilli(im: Image.Image, px_mm: float, coperto: np.ndarray | None = None) -> list[tuple]:
     """I simboli grigi che possono essere la coccarda della firma digitale: [(x0, y0, x1, y1)].
     Il controllo sulle parole non li vede, perché non sono parole. Si cercano così: una macchia di grigio pieno (né il
@@ -1389,13 +1485,29 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
             perche = "nel ritaglio non si riconosce una pianta (nessuna stanza chiusa, o disegno minuscolo)"
     if perche:
         return {"esito": "scartata", "motivo": perche, "origine": origine, "immagine": per_il_dossier(ritaglio)}
-    righe = leggi(ritaglio, tesseract=tesseract)
+    # Si legge in due tempi. Prima Vision, e il controllo intero: i cerchi e le scritte da spiegare guardano solo le
+    # sue letture, quindi chi cade qui cadrebbe comunque. Tesseract, che è lento (minuti su una mappa fitta), si chiama
+    # solo per le pagine ancora in corsa: a lui resta da cercare un segnale forte in più. Se non arriva in fondo la
+    # pagina non è stata letta da due lettori, e non passa.
+    righe = leggi(ritaglio, tesseract=False)
     perche = controlla(ritaglio, px_mm, righe, cop, luoghi)
+    if not perche and tesseract:
+        fuori_tempo = []
+        seconde = leggi(ritaglio, vision=False, fuori_tempo=fuori_tempo)
+        righe = righe + seconde
+        if fuori_tempo:
+            perche = "il secondo lettore non è arrivato in fondo (pagina troppo fitta): senza di lui non passa"
+        else:
+            perche = next((m for m in (segnale(t, luoghi) for t, *_ in seconde) if m), None)
     voci = voci_di_casa(righe)
     if not perche and voci == 0:
         perche = "nessuna scritta da pianta di casa: può essere una mappa o un altro disegno"
     if not perche and not indicato:                    # con un'indicazione certa il riquadro è già quello della casa in vendita
         perche = piu_unita(righe)
+    if not perche and not indicato and monca(box, pagina, coperto, px_mm):
+        # si guarda per ultimo: su una pagina già scartata per un nome direbbe una cosa meno vera (i muri che toccano
+        # il nero possono essere la cornice del modulo, quando il ritaglio è venuto largo)
+        perche = "il disegno finisce sotto una copertura nera: alla pianta manca un pezzo"
     piani, interno, tipo = piani_letti(righe), "", ""
     if not perche:                                     # i dati per la didascalia: anche dalle scritte fuori dal ritaglio
         intera = leggi(pulita, tesseract=False)
@@ -1420,6 +1532,7 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     larga = ritaglio.size[0] if ritaglio.size[1] <= PROPORZIONE_MAX * ritaglio.size[0] else int(ritaglio.size[1] / PROPORZIONE_MAX)
     return {"esito": "scartata" if perche else "pronta", "motivo": perche or "", "origine": origine, "immagine": finale,
             "voci": voci, "stanze": stanze_nominate([r for r in righe if r[2] == "vision" and r[4] == giro]),
+            "pertinenza": solo_pertinenza([r for r in righe if r[2] == "vision"]),
             "scritte_mm": scritte_mm(righe, larga, luoghi), "piani": piani, "interno": interno, "tipo": tipo}
 
 
@@ -1541,8 +1654,16 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
         riga.update(esito="scartata", motivo="; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste)[:400])
         return riga
     indicate = [e for e in pronte if (str(asta), e["pagina"]) in (indicazioni or {})]
-    # a pari merito resta la prima; una pagina con un'indicazione certa vince sulle altre
-    scelta = max(indicate or pronte, key=lambda e: (len(e.get("piani") or []), e.get("stanze", 0), e["voci"]))
+    di_pianta = [e for e in viste if e["esito"] != "pronta" and not any(n in e.get("motivo", "") for n in _NON_PIANTA)]
+    # a pari merito resta la prima; una pagina con un'indicazione certa vince sulle altre; la pianta di una pertinenza
+    # (cantina, deposito, box) viene dopo quella della casa
+    scelta = max(indicate or pronte, key=lambda e: (not e.get("pertinenza"), len(e.get("piani") or []), e.get("stanze", 0), e["voci"]))
+    if scelta.get("pertinenza") and not indicate and di_pianta:
+        # passa solo la pertinenza e un'altra pagina di pianta è stata scartata: quella era la casa. Mostrare il
+        # deposito al posto dell'appartamento sarebbe sbagliato: meglio niente.
+        riga.update(esito="scartata", motivo=("passa solo la pianta di una pertinenza (deposito, cantina, box, terrazza): la pagina della casa è scartata; "
+                    + "; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste if e["esito"] != "pronta"))[:400])
+        return riga
     f = salva(scelta["immagine"], Path(uscita) / ("%s.png" % asta))
     im = Image.open(f)
     altre, gia = [], [_impronta(scelta["immagine"])]
@@ -1557,8 +1678,8 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
         gia.append(orma)
         k += 1
         g = salva(e["immagine"], Path(uscita) / ("%s_%d.png" % (asta, k)))
-        altre.append("%s (%s)" % (g.name, "piano " + ", ".join(e["piani"]) if e.get("piani") else "piano non scritto"))
-    di_pianta = [e for e in viste if e["esito"] != "pronta" and not any(n in e.get("motivo", "") for n in _NON_PIANTA)]
+        altre.append("%s (%s%s)" % (g.name, "piano " + ", ".join(e["piani"]) if e.get("piani") else "piano non scritto",
+                                    ", pertinenza" if e.get("pertinenza") else ""))
     ind = (indicazioni or {}).get((str(asta), scelta["pagina"]))
     riga.update(esito="pronta", file=f.name, pagina=scelta["pagina"], origine=scelta["origine"], larghezza=im.size[0],
                 altezza=im.size[1], scritte_mm=scelta["scritte_mm"],
@@ -1566,6 +1687,8 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
                 altre_piante="; ".join(altre), pagine_non_mostrate=len(altre) + len(di_pianta),
                 indicazione=(ind.get("fonte") or "sì") if ind else "",
                 motivo="" if not scelta["scritte_mm"] or scelta["scritte_mm"] >= SCRITTA_MINIMA_MM else "scritte piccole nella mezza colonna")
+    if scelta.get("pertinenza") and not indicate:     # è l'unica pagina di pianta: può essere un'asta di solo box, o mancare la casa
+        riga["motivo"] = "; ".join(v for v in (riga["motivo"], "si vede solo una pertinenza (deposito, cantina, box, terrazza): controllare che non manchi la casa") if v)
     return riga
 
 

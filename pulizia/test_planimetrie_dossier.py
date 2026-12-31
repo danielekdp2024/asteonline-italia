@@ -602,6 +602,11 @@ class Catena(unittest.TestCase):
         self.assertEqual((riga["piano"], riga["interno"], riga["indicazione"]), ("nono", "17", "catastale del sub in vendita"))
         im = Image.open(self.uscita / "111.png")
         self.assertLess(im.size[0], 700, "è il riquadro indicato, non tutto il disegno")
+        self.assertEqual(riga["tipo"], "", "sulla pagina il tipo non si legge")
+        ind[("111", "planimetria-1_s1.jpg")]["tipo"] = "disegno del perito"
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=ind)["tipo"], "disegno del perito")
+        ind[("111", "planimetria-1_s1.jpg")]["tipo"] = "bella"
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=ind)["tipo"], "", "un tipo inventato non passa")
         scritta_male = {("111", "planimetria-1_s1.jpg"): {"riquadro": "a sinistra"}}
         self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=scritta_male)["esito"], "scartata")
 

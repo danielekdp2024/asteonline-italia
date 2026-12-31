@@ -56,7 +56,7 @@ Uso (con il Python di AstePulizia/venv):
     python pulizia/planimetrie_dossier.py --tutte                  # tutte quelle con planimetrie pulite (riprende)
     … --uscita CARTELLA   dove scrivere (mai planimetrie_approvate)   … --rifai   rifà anche quelle già nel registro
     … --comuni FILE       «numero<TAB>comune», dal database: il nome del paese scritto sul disegno non fa scartare
-    … --indicazioni FILE  le indicazioni certe (asta, pagina, riquadro, piano, interno, fonte); se manca, quello in AstePulizia
+    … --indicazioni FILE  le indicazioni certe (asta, pagina, riquadro, piano, interno, fonte, tipo); se manca, quello in AstePulizia
     … --aspetta NOME      prima di ogni asta aspetta che non giri nessun processo con NOME nel comando (un altro giro pesante)
     … --cerca-in-pdf FILE stampa le pagine di un PDF (una perizia) che possono essere piante di casa
 
@@ -88,7 +88,7 @@ CAMPI = ["asta", "esito", "motivo", "file", "pagina", "origine", "larghezza", "a
          # i dati per la didascalia del Dossier (li usa chi scrive la pagina 4, non questo programma)
          "tipo", "piano", "interno", "altre_piante", "pagine_non_mostrate", "indicazione", "quando"]
 INDICAZIONI = BASE / "planimetrie_dossier_indicazioni.tsv"
-CAMPI_INDICAZIONI = ["asta", "pagina", "riquadro", "piano", "interno", "fonte"]
+CAMPI_INDICAZIONI = ["asta", "pagina", "riquadro", "piano", "interno", "fonte", "tipo"]     # tipo: facoltativo
 
 COLONNA_MM = 82.0          # larghezza del riquadro «Planimetria» a pagina 4: mezza colonna (86,5 mm) meno bordo e margine
 LARGHEZZA_MAX = 1600       # Pomezia è 1530 px
@@ -1411,6 +1411,8 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     if indicazione:
         piani = [v.strip() for v in (indicazione.get("piano") or "").split(";") if v.strip()] or piani
         interno = (indicazione.get("interno") or "").strip() or interno
+        detto = (indicazione.get("tipo") or "").strip().lower()
+        tipo = detto if detto in ("catastale", "disegno del perito") else tipo
     giro = verso_delle_scritte(righe, luoghi)
     if giro:                                           # pagina scansionata di fianco: il disegno si raddrizza
         ritaglio = ritaglio.rotate(giro, expand=True, fillcolor="white")
@@ -1494,7 +1496,8 @@ def _impronta(im: Image.Image) -> np.ndarray:
 def leggi_indicazioni(percorso: Path | None = None) -> dict:
     """Il file delle indicazioni certe: {(asta, pagina): riga}. Una riga dice, per una pagina di un'asta, qual è il
     riquadro della casa in vendita (frazioni della pagina: sinistra,alto,destra,basso), il piano, l'interno e da dove
-    viene la certezza (perizia, avviso, planimetria catastale). Si scrive a mano, solo quando è certo."""
+    viene la certezza (perizia, avviso, planimetria catastale). Si scrive a mano, solo quando è certo. La colonna
+    «tipo» (catastale, disegno del perito) è facoltativa: serve quando sulla pagina non si legge."""
     p = Path(percorso) if percorso else INDICAZIONI
     if not p.is_file():
         return {}

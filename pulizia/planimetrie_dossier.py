@@ -20,9 +20,27 @@ Che cosa fa questo programma, per ogni asta:
    Si scarta anche se una copertura nera grande cade sul disegno, o se nel ritaglio non c'è una pianta (nessuna
    stanza chiusa, nessuna scritta da casa: è una mappa, una foto, un pezzo di modulo).
    Nel dubbio si scarta: il Dossier dice allora dove trovare la planimetria, come fa oggi;
-4. tra le pagine che passano sceglie quella che nomina più stanze (l'appartamento, non il box o il lastrico), la
-   scrive in «AstePulizia/planimetrie_dossier/<numero>.png» (grigi, al massimo 1600 px) e mette una riga nel registro
-   lì accanto: pronta, scartata (con il motivo, pagina per pagina) o mancante.
+4. tra le pagine che passano sceglie quella che mostra più piani, poi quella che nomina più stanze (l'appartamento,
+   non il box o il lastrico), la scrive in «AstePulizia/planimetrie_dossier/<numero>.png» (grigi, al massimo 1600 px)
+   e mette una riga nel registro lì accanto: pronta, scartata (con il motivo, pagina per pagina) o mancante.
+
+Regole aggiunte il 31/12 (correzioni di Daniele prima del giro completo):
+- PIÙ APPARTAMENTI. Se nella stessa pianta ci sono più cucine in punti diversi (o tre subalterni), possono essere più
+  appartamenti e non si sa quale è in vendita: si scarta. Passa solo con un'INDICAZIONE certa, scritta a mano nel
+  file «AstePulizia/planimetrie_dossier_indicazioni.tsv» dopo aver letto perizia e avviso: asta, pagina, riquadro
+  della casa in vendita (frazioni della pagina), piano, interno e da dove viene la certezza.
+- SIMBOLO DELLA FIRMA DIGITALE. La coccarda grigia non ha parole e i lettori non la vedono: si cerca dal colore
+  (macchia grigia piena, compatta, isolata, da 5 a 14 mm). Se sta sul bordo il ritaglio si stringe; se sta in mezzo
+  al disegno si scarta. Si tolgono anche le schegge sul bordo (il resto di una tabella tagliata).
+- PIÙ PIANI. Si sceglie la pagina che mostra più piani. Le altre piante che passano il controllo si salvano accanto
+  come «<numero>_2.png», «<numero>_3.png»… (non i doppioni) e il registro dice quale piano mostra ognuna.
+- SCHEMA DEL PIANO. Un elaborato planimetrico, o uno schema «con individuazione dell'appartamento», disegna il piano
+  intero con i numeri delle unità: non è la pianta della casa e si scarta.
+- FASCIA DEL MODULO. Una copertura nera vicina al bordo (un'intestazione o un piè di pagina con un nome coperto)
+  resta fuori dal ritaglio, se toglierla non porta via il disegno.
+- DATI PER LA DIDASCALIA nel registro: tipo («catastale» o «disegno del perito», vuoto se non è certo), piano,
+  interno (solo se scritto insieme al piano, o da indicazione), altre_piante, pagine_non_mostrate (le altre pagine
+  di pianta dell'asta che nel Dossier non si vedono), indicazione. Il Dossier li leggerà: qui si preparano soltanto.
 
 Limiti noti. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
 si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta sono un elenco: una parola giusta ma rara fa
@@ -38,6 +56,9 @@ Uso (con il Python di AstePulizia/venv):
     python pulizia/planimetrie_dossier.py --tutte                  # tutte quelle con planimetrie pulite (riprende)
     … --uscita CARTELLA   dove scrivere (mai planimetrie_approvate)   … --rifai   rifà anche quelle già nel registro
     … --comuni FILE       «numero<TAB>comune», dal database: il nome del paese scritto sul disegno non fa scartare
+    … --indicazioni FILE  le indicazioni certe (asta, pagina, riquadro, piano, interno, fonte); se manca, quello in AstePulizia
+    … --aspetta NOME      prima di ogni asta aspetta che non giri nessun processo con NOME nel comando (un altro giro pesante)
+    … --cerca-in-pdf FILE stampa le pagine di un PDF (una perizia) che possono essere piante di casa
 
 Prove: python -m unittest pulizia/test_planimetrie_dossier.py   (quelle con i lettori veri girano solo sul Mac)
 """
@@ -63,7 +84,11 @@ REGISTRO_PULITE = PULITE / "registro_planimetrie_pvp.tsv"
 ATTI = BASE / "atti_pvp"
 USCITA = BASE / "planimetrie_dossier"
 VIETATA = "planimetrie_approvate"     # la cartella che legge il Dossier: qui non ci si scrive mai
-CAMPI = ["asta", "esito", "motivo", "file", "pagina", "origine", "larghezza", "altezza", "scritte_mm", "pagine_viste", "quando"]
+CAMPI = ["asta", "esito", "motivo", "file", "pagina", "origine", "larghezza", "altezza", "scritte_mm", "pagine_viste",
+         # i dati per la didascalia del Dossier (li usa chi scrive la pagina 4, non questo programma)
+         "tipo", "piano", "interno", "altre_piante", "pagine_non_mostrate", "indicazione", "quando"]
+INDICAZIONI = BASE / "planimetrie_dossier_indicazioni.tsv"
+CAMPI_INDICAZIONI = ["asta", "pagina", "riquadro", "piano", "interno", "fonte"]
 
 COLONNA_MM = 82.0          # larghezza del riquadro «Planimetria» a pagina 4: mezza colonna (86,5 mm) meno bordo e margine
 LARGHEZZA_MAX = 1600       # Pomezia è 1530 px
@@ -315,6 +340,130 @@ def stanze_nominate(righe) -> int:
         for p in re.findall(r"[a-z]{3,}", piano(testo)):
             n += p in _STANZE or p[:-1] + "a" in _STANZE or p[:-1] + "o" in _STANZE or p in ("cuc", "sogg", "dis", "disimp", "rip", "ripost", "ingr")
     return n
+
+
+# ---------------------------------------------------------------- i dati per la didascalia e le piante con più unità
+_ORDINALI = "primo secondo terzo quarto quinto sesto settimo ottavo nono decimo undicesimo dodicesimo".split()
+_PIANI_A_PAROLE = ("fuori terra|terra|terreno|rialzato|seminterrato|semi interrato|interrato|sottostrada|sottotetto|sotto tetto|"
+                   "ammezzato|mezzanino|attico|copertura|cantinato|" + "|".join(_ORDINALI))
+_PIANO = re.compile(r"\bpiano\s*:?\s*(%s|s\s?\d|[ivx]{1,4}\b|\d{1,2}\b)" % _PIANI_A_PAROLE)
+# «primo piano», «2° piano»; non «interno 7 piano 2» (il 7 è l'interno): la cifra vale solo con il segno ° o ^
+_PIANO_PRIMA = re.compile(r"\b(?:(%s)\s+|(\d{1,2})\s*[°^º]\s*)piano\b" % "|".join(_ORDINALI))
+_PIANO_SIGLA = re.compile(r"\bp\.\s?(t|s\s?\d|\d{1,2})\b")
+_ROMANI = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+_ORDINE_PIANI = ["interrato", "seminterrato", "terra", "fuori terra", "rialzato", "ammezzato"] + _ORDINALI + ["sottotetto", "attico", "copertura"]
+
+
+def _nome_piano(p: str) -> str:
+    p = re.sub(r"\s+", " ", p.strip())
+    if p in ("terreno", "t"):
+        return "terra"
+    if p in ("semi interrato", "cantinato"):
+        return "seminterrato"
+    if p in ("sottostrada",) or re.fullmatch(r"s ?\d", p):
+        return "interrato"
+    if p in ("sotto tetto",):
+        return "sottotetto"
+    if p == "mezzanino":
+        return "ammezzato"
+    n = int(p) if p.isdigit() else _ROMANI.get(p)
+    if n is not None:
+        return "terra" if n == 0 else _ORDINALI[n - 1] if n <= len(_ORDINALI) else "%d°" % n
+    return p
+
+
+def piani_letti(testi) -> list[str]:
+    """I piani nominati nelle scritte («PIANTA PIANO TERRA», «Piano II°», «P.1», «primo piano», «PIANO S1»), con un
+    nome solo per piano e dal basso verso l'alto. testi: stringhe, oppure le righe dei lettori."""
+    trovati = set()
+    for t in testi:
+        t0 = piano(t if isinstance(t, str) else t[0])
+        t = t0.replace("°", " ").replace("^", " ").replace("º", " ")
+        for rx, dove in ((_PIANO, t), (_PIANO_PRIMA, t0), (_PIANO_SIGLA, t)):
+            for m in rx.finditer(dove):
+                trovati.add(_nome_piano(next(g for g in m.groups() if g)))
+    return sorted(trovati, key=lambda x: _ORDINE_PIANI.index(x) if x in _ORDINE_PIANI else 99)
+
+
+_INTERNO = re.compile(r"\bint(?:erno)?\b\.?\s*(?:n\.?\s*)?(\d{1,3}\s?[a-z]?\b|[a-z]\b)")
+
+
+def interno_letto(testi) -> str:
+    """L'interno, ma solo se è certo che sia quello della casa in vendita: scritto sulla stessa riga del piano
+    («Piano Secondo int. 7»). Un «INT. 6» da solo accanto a un muro è quasi sempre l'appartamento del vicino.
+    Se le righe ne dicono più d'uno, niente."""
+    trovati = set()
+    for t in testi:
+        t = piano(t if isinstance(t, str) else t[0])
+        if _PIANO.search(t) or _PIANO_PRIMA.search(t):
+            trovati.update(re.sub(r"\s", "", m.group(1)) for m in _INTERNO.finditer(t))
+    return trovati.pop() if len(trovati) == 1 else ""
+
+
+def piano_dell_interno(testi) -> str:
+    """Il piano scritto sulla stessa riga dell'interno («Piano Secondo int. 7» → «secondo»): è quello della casa, anche
+    se la pagina nomina altri piani (la cantina, il box). Vuoto se l'interno non è certo o le righe non concordano."""
+    interno = interno_letto(testi)
+    trovati = set()
+    for t in testi if interno else []:
+        t = piano(t if isinstance(t, str) else t[0])
+        if any(re.sub(r"\s", "", m.group(1)) == interno for m in _INTERNO.finditer(t)):
+            trovati.update(piani_letti([t]))
+    return trovati.pop() if len(trovati) == 1 else ""
+
+
+_CATASTALE = re.compile(r"catast|agenzia del(?:le)? (?:territorio|entrate)|n\.? ?c\.? ?e\.? ?u\b|ufficio tecnico erariale|"
+                        r"ufficio provinciale|planimetria di u\.? ?i\.? ?u|ultima planimetria in atti|dichiarazione protocollo|"
+                        r"identificativi catastali|accertamento della propriet|mod\.? ?b\b|scheda n")
+_DEL_PERITO = re.compile(r"\brilievo\b|stato di fatto|stato dei luoghi|stato attuale|\bc\.? ?t\.? ?u\b|\bperi[tz]|"
+                         r"esperto stimatore|restituzione grafica|elaborato grafico|\ballegato\b")
+
+
+def tipo_di_pianta(testi) -> str:
+    """«catastale» se la pagina porta i segni del modulo del catasto; «disegno del perito» se dice rilievo, stato di
+    fatto, CTU, allegato…; vuoto se non è certo (la didascalia allora dice solo «Planimetria»)."""
+    tutto = " | ".join(piano(t if isinstance(t, str) else t[0]) for t in testi)
+    if _CATASTALE.search(tutto):
+        return "catastale"
+    if _DEL_PERITO.search(tutto):
+        return "disegno del perito"
+    return ""
+
+
+_SCHEMA = re.compile(r"\bel\w{1,4}orato planimetric|dimostrazione grafica dei subaltern|elenco (?:dei )?subaltern|"
+                     r"individuazione dell ?'?\s?(?:appartament|unita|immobil|alloggi)")
+
+
+def schema_del_piano(testi) -> bool:
+    """La pagina è un elaborato planimetrico o uno schema «con individuazione dell'appartamento»: disegna il piano
+    intero con i numeri delle unità, non le stanze della casa in vendita. Nel Dossier non serve."""
+    return bool(_SCHEMA.search(" | ".join(piano(t if isinstance(t, str) else t[0]) for t in testi)))
+
+
+_CUCINA = re.compile(r"\b(cucin\w*|cottura|cuc)\b")
+_SUB = re.compile(r"\bsub(?:alterno)?\b\.?\s*(\d{1,4})\b")
+
+
+def piu_unita(righe) -> str | None:
+    """Più appartamenti nella stessa pianta? Motivo dello scarto, o None.
+    - due o più cucine in punti diversi (ogni appartamento ha la sua): non è certo quale sia in vendita;
+    - tre o più subalterni diversi: è la pianta di un intero piano o un elenco di unità (due possono essere i vicini).
+    Si esce dal dubbio solo con un'indicazione certa (file delle indicazioni)."""
+    cucine, sub = [], set()
+    for t, f, lettore, b, verso in righe:
+        if lettore != "vision" or f < 0.5:
+            continue
+        tp = piano(t)
+        sub.update(m.group(1) for m in _SUB.finditer(tp))
+        for _ in _CUCINA.finditer(tp):
+            if not any(max(_sovrapposto(b, c), _sovrapposto(c, b)) >= 0.3 for c in cucine):
+                cucine.append(b)
+                break
+    if len(cucine) >= 2:
+        return "più cucine nella stessa pianta: possono essere più appartamenti e non è certo quale sia in vendita"
+    if len(sub) >= 3:
+        return "più subalterni nella stessa pianta: non è la pianta di una sola casa"
+    return None
 
 
 # ================================================================ 2. i lettori
@@ -883,6 +1032,51 @@ def _pagine_originale(percorso: Path, dpi: int = DPI_ORIGINALE):
         yield im, min(im.size) / 210.0
 
 
+class Originale:
+    """L'originale interno di un allegato, letto una pagina alla volta: prima tutte le pagine in piccolo (per trovare
+    quella giusta), poi in grande solo quella. Così anche una perizia di cento pagine non riempie la memoria."""
+    MAX = 300
+
+    def __init__(self, percorso: Path):
+        self.percorso = Path(percorso)
+        self._piccole = None
+        self._grandi = {}
+
+    def piccole(self) -> list:
+        if self._piccole is None:
+            self._piccole = []
+            if self.percorso.suffix.lower() == ".pdf":
+                import pypdfium2 as pdfium
+                d = pdfium.PdfDocument(str(self.percorso))
+                try:
+                    for i in range(min(len(d), self.MAX)):
+                        w_pt, h_pt = d[i].get_size()
+                        self._piccole.append((i, d[i].render(scale=560 / max(w_pt, h_pt, 1), grayscale=True).to_pil().convert("L")))
+                finally:
+                    d.close()
+            else:
+                im = Image.open(self.percorso).convert("L")
+                im.thumbnail((560, 560))
+                self._piccole.append((0, im))
+        return self._piccole
+
+    def grande(self, i: int, dpi: int = DPI_ORIGINALE):
+        if i not in self._grandi:
+            self._grandi.clear()                       # una pagina grande alla volta
+            if self.percorso.suffix.lower() == ".pdf":
+                import pypdfium2 as pdfium
+                d = pdfium.PdfDocument(str(self.percorso))
+                try:
+                    w_pt, h_pt = d[i].get_size()
+                    k = min(dpi / 72, 4200 / max(w_pt, h_pt))
+                    self._grandi[i] = (d[i].render(scale=k).to_pil().convert("RGB"), k * 72 / 25.4)
+                finally:
+                    d.close()
+            else:
+                self._grandi[i] = next(_pagine_originale(self.percorso, dpi))
+        return self._grandi[i]
+
+
 def _somiglia(pulita: Image.Image, originale: Image.Image) -> float:
     """Quanto la pagina pulita è la stessa pagina dell'originale (1 = identica), senza guardare le zone coperte: il
     tratto dell'una deve cadere sul tratto dell'altra, e viceversa."""
@@ -909,10 +1103,20 @@ def in_grande(pulita: Image.Image, originali) -> tuple[Image.Image, np.ndarray, 
     origine). Se l'originale non c'è, non è la stessa pagina o una copertura non torna, resta la pagina pulita com'è."""
     cv2 = _cv()
     meglio, quanto = None, 0.0
-    for im, px_mm in originali:
-        s = _somiglia(pulita, im)
-        if s > quanto:
-            meglio, quanto = (im, px_mm), s
+    if isinstance(originali, Originale):
+        scelta, vicina = None, 0.0
+        for i, piccola in originali.piccole():
+            s = _somiglia(pulita, piccola)
+            if s > vicina:
+                scelta, vicina = i, s
+        if scelta is not None and vicina >= 0.6:       # in piccolo la misura è più larga: decide quella in grande
+            meglio = originali.grande(scelta)
+            quanto = _somiglia(pulita, meglio[0])
+    else:
+        for im, px_mm in originali:
+            s = _somiglia(pulita, im)
+            if s > quanto:
+                meglio, quanto = (im, px_mm), s
     if meglio is not None and quanto >= 0.85 and meglio[0].size[0] > pulita.size[0] * 1.15:
         im, px_mm = meglio
         cop = coperture(pulita, im)
@@ -955,6 +1159,142 @@ def rifila(box, coperto: np.ndarray):
             break
         x1 -= px
     return x0, y0, x1, y1
+
+
+def senza_fasce_coperte(box, pagina: Image.Image, coperto: np.ndarray, banda: float = 0.08, perso: float = 0.03):
+    """Se una copertura nera sta vicino a un bordo del ritaglio (tutta entro l'8% del lato), quella fascia è il resto
+    del modulo: un'intestazione o un piè di pagina con un nome coperto. Il ritaglio si stringe fino a lasciarla
+    fuori, ma solo se il taglio non porta via il disegno: dei pezzi grandi di tratto (i muri) può restare fuori, con
+    quelli che il taglio attraversa, al massimo il 3%. Le scritte e le righe tutte dentro la fascia sono del modulo."""
+    cv2 = _cv()
+    x0, y0, x1, y1 = (int(v) for v in box)
+    cop = coperto[y0:y1, x0:x1]
+    h, w = cop.shape
+    if h < 100 or w < 100 or not cop.any():
+        return x0, y0, x1, y1
+    ink = (_inchiostro(np.asarray(pagina.crop((x0, y0, x1, y1)).convert("L"))).astype(bool) & ~cop).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(cop.astype(np.uint8), 8)
+    tagli = {"su": 0, "giu": 0, "sx": 0, "dx": 0}
+    for cx, cy, cw, ch, a in st[1:]:
+        if a < 0.0004 * w * h:
+            continue
+        lato, quanto = min((("su", (cy + ch) / h), ("giu", (h - cy) / h), ("sx", (cx + cw) / w), ("dx", (w - cx) / w)), key=lambda v: v[1])
+        if quanto <= banda:
+            lungo = h if lato in ("su", "giu") else w
+            tagli[lato] = max(tagli[lato], int(quanto * lungo) + max(4, int(0.004 * lungo)))
+    if not any(tagli.values()):
+        return x0, y0, x1, y1
+    m, et, si, _ = cv2.connectedComponentsWithStats(ink, 8)
+    grandi = np.zeros(m, bool)
+    grandi[1:] = np.maximum(si[1:, cv2.CC_STAT_WIDTH], si[1:, cv2.CC_STAT_HEIGHT]) >= 0.15 * min(w, h)
+    aree = si[:, cv2.CC_STAT_AREA]
+    fette = {"su": et[:tagli["su"]], "giu": et[h - tagli["giu"]:] if tagli["giu"] else et[:0],
+             "sx": et[:, :tagli["sx"]], "dx": et[:, w - tagli["dx"]:] if tagli["dx"] else et[:, :0]}
+    for lato, fetta in fette.items():
+        if not tagli[lato]:
+            continue
+        dentro = np.bincount(fetta.ravel(), minlength=m)
+        a_cavallo = grandi & (dentro > 0) & (dentro < aree)          # i muri che il taglio attraversa
+        if a_cavallo.any() and int(dentro[a_cavallo].sum()) > perso * int(aree[grandi].sum()):
+            tagli[lato] = 0
+    return x0 + tagli["sx"], y0 + tagli["su"], x1 - tagli["dx"], y1 - tagli["giu"]
+
+
+def sigilli(im: Image.Image, px_mm: float, coperto: np.ndarray | None = None) -> list[tuple]:
+    """I simboli grigi che possono essere la coccarda della firma digitale: [(x0, y0, x1, y1)].
+    Il controllo sulle parole non li vede, perché non sono parole. Si cercano così: una macchia di grigio pieno (né il
+    nero del tratto, né il bianco della carta), compatta, grande da 5 a 14 mm, isolata (niente tratto nero attorno:
+    un pilastro o un muro campito hanno il loro contorno; le coperture nere non contano come tratto). Le scritte
+    grigie di una scansione non sono piene e non contano. Nel dubbio vale come sigillo."""
+    cv2 = _cv()
+    g = np.asarray(im.convert("L"))
+    k = max(3, int(round(0.35 * px_mm)))
+    mezzo = ((g > 70) & (g < 205)).astype(np.uint8)
+    grigio = cv2.morphologyEx(mezzo, cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+    grigio = cv2.morphologyEx(grigio, cv2.MORPH_CLOSE, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
+    nero = (g <= 70)
+    if coperto is not None:
+        nero = nero & ~coperto
+    H, W = g.shape
+    n, _, st, _ = cv2.connectedComponentsWithStats(grigio, 8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if not (5 * px_mm <= max(w, h) <= 14 * px_mm and min(w, h) >= 3.5 * px_mm):
+            continue
+        if not (0.4 <= w / h <= 2.5) or a < 0.45 * w * h or mezzo[y:y + h, x:x + w].mean() < 0.5:
+            continue
+        m = int(px_mm)
+        fuori = nero[max(0, y - m):min(H, y + h + m), max(0, x - m):min(W, x + w + m)]
+        dentro = nero[y:y + h, x:x + w]
+        attorno = (int(fuori.sum()) - int(dentro.sum())) / max(1, fuori.size - dentro.size)
+        if dentro.mean() <= 0.15 and attorno <= 0.06:
+            out.append((x, y, x + w, y + h))
+    return out
+
+
+def senza_sigilli(box, pagina: Image.Image, px_mm: float, coperto: np.ndarray | None = None):
+    """Stringe il ritaglio finché non contiene più sigilli, tagliando ogni volta dal lato che costa meno disegno.
+    None se per toglierli bisognerebbe tagliare più di un quinto del lato o più del 6% del tratto: allora si scarta."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    ink0 = None
+    for _ in range(4):
+        pezzo = pagina.crop((x0, y0, x1, y1))
+        trovati = sigilli(pezzo, px_mm, coperto[y0:y1, x0:x1] if coperto is not None else None)
+        if not trovati:
+            return x0, y0, x1, y1
+        ink = _inchiostro(np.asarray(pezzo.convert("L")))
+        if coperto is not None:
+            ink = ink & ~coperto[y0:y1, x0:x1]
+        if ink0 is None:
+            ink0 = max(1, int(ink.sum()))
+        sx0, sy0, sx1, sy1 = trovati[0]
+        ink[sy0:sy1, sx0:sx1] = False
+        h, w = ink.shape
+        m = int(0.5 * px_mm)
+        tagli = [("sinistra", sx1 + m, w, int(ink[:, :sx1 + m].sum())), ("destra", w - (sx0 - m), w, int(ink[:, max(0, sx0 - m):].sum())),
+                 ("alto", sy1 + m, h, int(ink[:sy1 + m, :].sum())), ("basso", h - (sy0 - m), h, int(ink[max(0, sy0 - m):, :].sum()))]
+        lato, quanto, su, costo = min(tagli, key=lambda t: t[3])
+        if quanto > 0.2 * su or costo > 0.06 * ink0:
+            return None
+        if lato == "sinistra":
+            x0 += quanto
+        elif lato == "destra":
+            x1 -= quanto
+        elif lato == "alto":
+            y0 += quanto
+        else:
+            y1 -= quanto
+    return None
+
+
+def senza_schegge(box, pagina: Image.Image, coperto: np.ndarray | None = None):
+    """Toglie dal bordo del ritaglio le schegge staccate: il resto di una tabella o di una cornice, cioè una fascia
+    di tratto spessa al massimo il 3% del lato, attaccata al bordo e seguita da una fascia vuota di almeno l'1%."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    ink = _inchiostro(np.asarray(pagina.crop((x0, y0, x1, y1)).convert("L")))
+    if coperto is not None:
+        ink = ink & ~coperto[y0:y1, x0:x1]
+    h, w = ink.shape
+    if h < 100 or w < 100:
+        return x0, y0, x1, y1
+
+    def taglio(profilo, lato):
+        fascia, vuoto = int(0.03 * lato), max(6, int(0.01 * lato))
+        pieno = profilo >= 2
+        if not pieno[:max(3, fascia // 3)].any():
+            return 0
+        fine = 0
+        for i in range(fascia + 1):
+            if pieno[i]:
+                fine = i + 1
+        if fine > fascia or pieno[fine:fine + vuoto].any():
+            return 0
+        return fine + vuoto // 2
+    righe_, colonne = ink.sum(axis=1), ink.sum(axis=0)
+    su, giu = taglio(righe_, h), taglio(righe_[::-1], h)
+    sx, dx = taglio(colonne, w), taglio(colonne[::-1], w)
+    return x0 + sx, y0 + su, x1 - dx, y1 - giu
 
 
 def per_il_dossier(ritaglio: Image.Image) -> Image.Image:
@@ -1014,14 +1354,29 @@ def verso_delle_scritte(righe, luoghi=()) -> int:
     return meglio if meglio and conta[meglio] >= 2 and conta[meglio] >= 0.6 * sum(conta.values()) else 0
 
 
-def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()) -> dict:
-    """Una pagina pulita → {"esito": "pronta" | "scartata", "motivo", "immagine", "origine", "voci", "scritte_mm"}."""
+def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=(), indicazione: dict | None = None) -> dict:
+    """Una pagina pulita → {"esito": "pronta" | "scartata", "motivo", "immagine", "origine", "voci", "scritte_mm",
+    "piani", "interno", "tipo"}. indicazione: la riga del file delle indicazioni per questa pagina (riquadro certo
+    della casa in vendita, piano, interno), se c'è."""
     pagina, coperto, px_mm, origine = in_grande(pulita, originali)
-    box = riquadro(pagina, coperto)
+    indicato = None
+    if indicazione and indicazione.get("riquadro"):
+        try:
+            a, b, c, d = (float(v) for v in indicazione["riquadro"].replace(";", ",").split(","))
+            W, H = pagina.size
+            indicato = (max(0, int(a * W)), max(0, int(b * H)), min(W, int(c * W)), min(H, int(d * H)))
+        except ValueError:
+            return {"esito": "scartata", "motivo": "indicazione scritta male: riquadro", "origine": origine}
+    box = indicato or riquadro(pagina, coperto)
     if box is None:
         return {"esito": "scartata", "motivo": "disegno non trovato nella pagina", "origine": origine}
     # per il rifilo contano anche le fasce nere che erano già nell'originale (le ha messe chi ha depositato l'atto)
     box = rifila(box, coperto | coperture(pagina))
+    box = senza_fasce_coperte(box, pagina, coperto | coperture(pagina))
+    box = senza_schegge(box, pagina, coperto)
+    box = senza_sigilli(box, pagina, px_mm, coperto)
+    if box is None:
+        return {"esito": "scartata", "motivo": "simbolo grigio sul disegno: può essere il sigillo della firma digitale", "origine": origine}
     x0, y0, x1, y1 = box
     ritaglio = pagina.crop(box)
     cop = coperto[y0:y1, x0:x1]
@@ -1039,6 +1394,23 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     voci = voci_di_casa(righe)
     if not perche and voci == 0:
         perche = "nessuna scritta da pianta di casa: può essere una mappa o un altro disegno"
+    if not perche and not indicato:                    # con un'indicazione certa il riquadro è già quello della casa in vendita
+        perche = piu_unita(righe)
+    piani, interno, tipo = piani_letti(righe), "", ""
+    if not perche:                                     # i dati per la didascalia: anche dalle scritte fuori dal ritaglio
+        intera = leggi(pulita, tesseract=False)
+        if not indicato and schema_del_piano(list(intera) + list(righe)):
+            perche = "elaborato planimetrico o schema del piano: non è la pianta della casa"
+        tipo = tipo_di_pianta(intera)
+        interno = interno_letto(intera)
+        if not piani:
+            # il piano scritto fuori dal disegno vale solo se la pagina ne nomina uno solo
+            sulla_pagina = piani_letti(intera)
+            con_interno = piano_dell_interno(intera)
+            piani = [con_interno] if con_interno else sulla_pagina if len(sulla_pagina) == 1 else []
+    if indicazione:
+        piani = [v.strip() for v in (indicazione.get("piano") or "").split(";") if v.strip()] or piani
+        interno = (indicazione.get("interno") or "").strip() or interno
     giro = verso_delle_scritte(righe, luoghi)
     if giro:                                           # pagina scansionata di fianco: il disegno si raddrizza
         ritaglio = ritaglio.rotate(giro, expand=True, fillcolor="white")
@@ -1046,7 +1418,39 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     larga = ritaglio.size[0] if ritaglio.size[1] <= PROPORZIONE_MAX * ritaglio.size[0] else int(ritaglio.size[1] / PROPORZIONE_MAX)
     return {"esito": "scartata" if perche else "pronta", "motivo": perche or "", "origine": origine, "immagine": finale,
             "voci": voci, "stanze": stanze_nominate([r for r in righe if r[2] == "vision" and r[4] == giro]),
-            "scritte_mm": scritte_mm(righe, larga, luoghi)}
+            "scritte_mm": scritte_mm(righe, larga, luoghi), "piani": piani, "interno": interno, "tipo": tipo}
+
+
+def pagine_con_pianta(percorso: Path, massimo: int = 200) -> list[int]:
+    """Le pagine (da 1) di un PDF che possono essere piante di casa: per cercare la planimetria dentro una perizia
+    senza leggerla tutta. Veloce e senza lettori: una pagina è candidata se non è di testo (poche lettere nel PDF),
+    non è una foto, e nel riquadro del disegno ci sono almeno due stanze chiuse. Le candidate passano poi dalla prima
+    pulizia e dal secondo controllo come tutte le altre: qui non si decide niente."""
+    import pypdfium2 as pdfium
+    d = pdfium.PdfDocument(str(percorso))
+    out = []
+    try:
+        for i in range(min(len(d), massimo)):
+            try:
+                lettere = d[i].get_textpage().count_chars()
+            except Exception:
+                lettere = 0
+            if lettere > 1500:
+                continue
+            w_pt, h_pt = d[i].get_size()
+            im = d[i].render(scale=min(100 / 72, 1400 / max(w_pt, h_pt))).to_pil().convert("RGB")
+            box = riquadro(im)
+            if box is None:
+                continue
+            pezzo = im.crop(box)
+            if non_disegno(pezzo):
+                continue
+            quante, quota = stanze(pezzo)
+            if quante >= 2 and quota >= 0.12:
+                out.append(i + 1)
+    finally:
+        d.close()
+    return out
 
 
 _PAGINA = re.compile(r"planimetria-(\d+)_s(\d+)\.jpg$")
@@ -1074,16 +1478,37 @@ def _originali(asta: str, allegato: str, atti: Path | None = None):
     if not allegato or not c.is_dir():
         return []
     f = next((p for p in c.iterdir() if p.stem == str(allegato)), None)
-    try:
-        return list(_pagine_originale(f)) if f else []
-    except Exception:
-        return []
+    return Originale(f) if f else []
+
+
+# scarti di pagine che non sono piante di casa: non contano tra le «pagine di planimetria non mostrate»
+_NON_PIANTA = ("foto o pagina scura", "disegno non trovato", "non si riconosce una pianta", "nessuna scritta da pianta",
+               "ritaglio quasi vuoto", "troppo nero", "subalterni")
+
+
+def _impronta(im: Image.Image) -> np.ndarray:
+    """L'immagine in piccolo, per riconoscere la stessa pianta salvata due volte."""
+    return np.asarray(im.convert("L").resize((48, 48), Image.BILINEAR)).astype(np.float32)
+
+
+def leggi_indicazioni(percorso: Path | None = None) -> dict:
+    """Il file delle indicazioni certe: {(asta, pagina): riga}. Una riga dice, per una pagina di un'asta, qual è il
+    riquadro della casa in vendita (frazioni della pagina: sinistra,alto,destra,basso), il piano, l'interno e da dove
+    viene la certezza (perizia, avviso, planimetria catastale). Si scrive a mano, solo quando è certo."""
+    p = Path(percorso) if percorso else INDICAZIONI
+    if not p.is_file():
+        return {}
+    with open(p, newline="") as f:
+        return {(r["asta"].strip(), r["pagina"].strip()): r for r in csv.DictReader(f, delimiter="\t") if r.get("asta") and not r["asta"].startswith("#")}
 
 
 def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None = None, pulite: Path | None = None,
-            atti: Path | None = None, tesseract: bool = True, comune: str = "", viste_fuori: list | None = None) -> dict:
-    """La candidata dell'asta: tra le pagine pronte, quella che nomina più stanze (poi più voci da pianta). Scrive «<asta>.png» in uscita e ritorna
-    la riga del registro. Se nessuna pagina passa, il motivo è quello della pagina migliore tra le scartate."""
+            atti: Path | None = None, tesseract: bool = True, comune: str = "", viste_fuori: list | None = None,
+            indicazioni: dict | None = None) -> dict:
+    """La candidata dell'asta. Tra le pagine pronte sceglie quella che mostra più piani, poi quella che nomina più
+    stanze. Scrive «<asta>.png» in uscita, le altre piante pronte come «<asta>_2.png», «<asta>_3.png»… e ritorna la
+    riga del registro con i dati per la didascalia: tipo, piano, interno, altre piante, pagine non mostrate.
+    Se nessuna pagina passa, il motivo dice che cosa è successo a ogni pagina."""
     uscita = uscita or USCITA
     riga = dict.fromkeys(CAMPI, "")
     riga.update(asta=str(asta), quando=time.strftime("%Y-%m-%d %H:%M"))
@@ -1097,9 +1522,10 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
     for percorso, allegato in pagine:
         if allegato != ultimo:
             originali, ultimo = _originali(asta, allegato, atti), allegato
-        try:
+        try:                                         # (anche un originale rotto finisce qui: la pagina è scartata)
             sigla = percorso.parent.parent.name if percorso.parent.parent.parent.name == "pvp" else ""
-            e = esamina(Image.open(percorso), originali, tesseract=tesseract, luoghi=luoghi_di(sigla, comune))
+            e = esamina(Image.open(percorso), originali, tesseract=tesseract, luoghi=luoghi_di(sigla, comune),
+                        indicazione=(indicazioni or {}).get((str(asta), percorso.name)))
         except Exception as x:                       # file rotto: fuori, come ogni dubbio
             e = {"esito": "scartata", "motivo": "errore: " + type(x).__name__, "origine": ""}
         e["pagina"] = percorso.name
@@ -1111,13 +1537,62 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
     if not pronte:
         riga.update(esito="scartata", motivo="; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste)[:400])
         return riga
-    scelta = max(pronte, key=lambda e: (e.get("stanze", 0), e["voci"]))    # a pari merito resta la prima
+    indicate = [e for e in pronte if (str(asta), e["pagina"]) in (indicazioni or {})]
+    # a pari merito resta la prima; una pagina con un'indicazione certa vince sulle altre
+    scelta = max(indicate or pronte, key=lambda e: (len(e.get("piani") or []), e.get("stanze", 0), e["voci"]))
     f = salva(scelta["immagine"], Path(uscita) / ("%s.png" % asta))
     im = Image.open(f)
+    altre, gia = [], [_impronta(scelta["immagine"])]
+    # le altre piante pronte («tutte le piante»). Con un'indicazione certa valgono solo le pagine indicate: le altre
+    # possono essere di un altro appartamento. La stessa pianta depositata due volte si salva una volta sola.
+    candidate = [e for e in pronte if e is not scelta and (not indicate or e in indicate)]
+    k = 1
+    for e in candidate:
+        orma = _impronta(e["immagine"])
+        if any(float(np.abs(orma - v).mean()) < 6.0 for v in gia) or len(altre) >= 5:
+            continue
+        gia.append(orma)
+        k += 1
+        g = salva(e["immagine"], Path(uscita) / ("%s_%d.png" % (asta, k)))
+        altre.append("%s (%s)" % (g.name, "piano " + ", ".join(e["piani"]) if e.get("piani") else "piano non scritto"))
+    di_pianta = [e for e in viste if e["esito"] != "pronta" and not any(n in e.get("motivo", "") for n in _NON_PIANTA)]
+    ind = (indicazioni or {}).get((str(asta), scelta["pagina"]))
     riga.update(esito="pronta", file=f.name, pagina=scelta["pagina"], origine=scelta["origine"], larghezza=im.size[0],
                 altezza=im.size[1], scritte_mm=scelta["scritte_mm"],
+                tipo=scelta.get("tipo", ""), piano=", ".join(scelta.get("piani") or []), interno=scelta.get("interno", ""),
+                altre_piante="; ".join(altre), pagine_non_mostrate=len(altre) + len(di_pianta),
+                indicazione=(ind.get("fonte") or "sì") if ind else "",
                 motivo="" if not scelta["scritte_mm"] or scelta["scritte_mm"] >= SCRITTA_MINIMA_MM else "scritte piccole nella mezza colonna")
     return riga
+
+
+def _io_e_chi_mi_ha_lanciato() -> set[str]:
+    """I numeri di questo processo e dei suoi antenati (la shell che l'ha lanciato, e così via): non vanno aspettati."""
+    miei, p = set(), os.getpid()
+    while p > 1 and str(p) not in miei:
+        miei.add(str(p))
+        try:
+            p = int(subprocess.run(["ps", "-o", "ppid=", "-p", str(p)], capture_output=True, text=True).stdout.strip() or 0)
+        except (OSError, ValueError):
+            break
+    return miei
+
+
+def in_attesa(nome: str, pausa: int = 60) -> int:
+    """Aspetta finché gira un processo che ha `nome` nella riga di comando (un altro giro pesante sullo stesso Mac):
+    questo lavoro cede sempre il passo. Ritorna i secondi aspettati."""
+    aspettati = 0
+    miei = _io_e_chi_mi_ha_lanciato()                 # il nome sta anche nel comando di chi ha lanciato questo giro
+    while nome:
+        try:
+            trovati = subprocess.run(["pgrep", "-f", nome], capture_output=True, text=True).stdout.split()
+        except OSError:
+            break
+        if not [p for p in trovati if p not in miei]:
+            break
+        time.sleep(pausa)
+        aspettati += pausa
+    return aspettati
 
 
 def leggi_registro(percorso: Path | None = None) -> list[dict]:
@@ -1129,18 +1604,25 @@ def leggi_registro(percorso: Path | None = None) -> list[dict]:
 
 
 def main(argv: list[str]) -> int:
-    uscita, rifai, aste, tutte, comuni = USCITA, False, [], False, {}
+    uscita, rifai, aste, tutte, comuni, indicazioni, aspetta = USCITA, False, [], False, {}, None, ""
     arg = list(argv)
     while arg:
         a = arg.pop(0)
         if a == "--uscita":
             uscita = Path(arg.pop(0))
         elif a == "--elenco":
-            aste += [r.strip() for r in open(arg.pop(0)) if r.strip().isdigit()]
+            aste += [r.split("\t")[0].strip() for r in open(arg.pop(0)) if r.split("\t")[0].strip().isdigit()]
         elif a == "--tutte":
             tutte = True
         elif a == "--comuni":                         # file «numero<TAB>comune»: il nome del paese non fa scartare
             comuni = dict(r.rstrip("\n").split("\t")[:2] for r in open(arg.pop(0)) if "\t" in r)
+        elif a == "--aspetta":                        # prima di ogni asta aspetta che non giri nessun processo con questo nome
+            aspetta = arg.pop(0)
+        elif a == "--indicazioni":                    # file delle indicazioni certe (se manca: quello in AstePulizia)
+            indicazioni = arg.pop(0)
+        elif a == "--cerca-in-pdf":                   # stampa le pagine di un PDF (una perizia) che possono essere piante
+            print(",".join(str(n) for n in pagine_con_pianta(Path(arg.pop(0)))))
+            return 0
         elif a == "--rifai":
             rifai = True
         elif a.isdigit():
@@ -1152,6 +1634,7 @@ def main(argv: list[str]) -> int:
         print("In «%s» entra solo quello che Daniele approva: scegli un'altra cartella." % VIETATA)
         return 2
     registro = leggi_registro()
+    indicazioni = leggi_indicazioni(indicazioni)
     if tutte:
         aste = sorted({r["asta"] for r in registro if r["esito"] == "pulita"})
     if not aste:
@@ -1169,7 +1652,8 @@ def main(argv: list[str]) -> int:
         for a in aste:
             if a in gia:
                 continue
-            riga = prepara(a, registro, uscita, comune=comuni.get(a, ""))
+            in_attesa(aspetta)
+            riga = prepara(a, registro, uscita, comune=comuni.get(a, ""), indicazioni=indicazioni)
             w.writerow(riga)
             out.flush()
             fatte += 1

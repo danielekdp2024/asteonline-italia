@@ -135,6 +135,174 @@ class Parole(unittest.TestCase):
         self.assertEqual(D.voci_di_casa([("Foglio 12",), ("3",)]), 0)
 
 
+class Didascalia(unittest.TestCase):
+    """I dati che il Dossier scrive sotto la planimetria."""
+
+    def test_piani(self):
+        self.assertEqual(D.piani_letti(["PIANTA PIANO TERRA"]), ["terra"])
+        self.assertEqual(D.piani_letti(["Piano II°", "P.1", "PIANO S1", "primo piano"]), ["interrato", "primo", "secondo"])
+        self.assertEqual(D.piani_letti(["PIANO NONO H.2.70MT.", "PIANTA PIANO 10"]), ["nono", "decimo"])
+        self.assertEqual(D.piani_letti(["PIANTA PIANO FUORI TERRA", "PIANO SEMINTERRATO"]), ["seminterrato", "fuori terra"])
+        self.assertEqual(D.piani_letti([("Pianta Piano Primo", 1.0, "vision", (0, 0, 1, 1), 0)]), ["primo"], "anche dalle righe dei lettori")
+        self.assertEqual(D.piani_letti(["pianoforte", "ripiano", "CUCINA", "piano di calpestio"]), [])
+        self.assertEqual(D.piani_letti(["Interno 7 Piano 2"]), ["secondo"], "il 7 è l'interno, non il piano")
+        self.assertEqual(D.piani_letti(["2° piano", "3^ piano"]), ["secondo", "terzo"])
+
+    def test_interno_solo_se_scritto_con_il_piano(self):
+        self.assertEqual(D.interno_letto(["INT. 6", "INT. 8", "Piano Secondo int.7"]), "7")
+        self.assertEqual(D.interno_letto(["INT. 6"]), "", "da solo accanto a un muro è l'appartamento del vicino")
+        self.assertEqual(D.interno_letto(["piano 2 interno 3", "piano 2 int. 4"]), "", "due interni diversi: non è certo")
+        self.assertEqual(D.interno_letto(["PIANO TERZO - INTERNO 12A"]), "12a")
+
+    def test_il_piano_scritto_con_l_interno_e_quello_della_casa(self):
+        pagina = ["Piano Secondo int.7", "Interno 7 Piano 2", "PIANO S1", "cantina", "piano terra"]
+        self.assertEqual(D.piano_dell_interno(pagina), "secondo")
+        self.assertEqual(D.piano_dell_interno(["PIANO TERRA", "INT. 6"]), "", "interno non certo: niente piano")
+        self.assertEqual(D.piano_dell_interno(["piano 2 int. 3", "piano 3 int. 3"]), "", "due piani per lo stesso interno")
+
+    def test_lo_schema_del_piano_non_e_la_pianta_della_casa(self):
+        self.assertTrue(D.schema_del_piano(["Catasto dei Fabbricati - Situazione al 21/07/2011 - Elaborato planimetrico"]))
+        self.assertTrue(D.schema_del_piano(["- Elnborato planimetrico"]), "anche letto male")
+        self.assertTrue(D.schema_del_piano(["Elaborato planimetrico (piano secondo) con individuazione dell'appartamento sub 14"]))
+        self.assertTrue(D.schema_del_piano(["PIANO SECONDO", "schema con individuazione dell'unità immobiliare"]))
+        self.assertFalse(D.schema_del_piano(["PLANIMETRIA", "Ultima planimetria in atti", "elaborato grafico", "CUCINA"]))
+
+    def test_tipo_catastale_o_disegno_del_perito(self):
+        self.assertEqual(D.tipo_di_pianta(["Agenzia del Territorio", "CATASTO FABBRICATI"]), "catastale")
+        self.assertEqual(D.tipo_di_pianta(["NUOVO CATASTO EDILIZIO URBANO"]), "catastale")
+        self.assertEqual(D.tipo_di_pianta(["Ultima planimetria in atti"]), "catastale")
+        self.assertEqual(D.tipo_di_pianta(["RILIEVO DELLO STATO DI FATTO"]), "disegno del perito")
+        self.assertEqual(D.tipo_di_pianta(["ALLEGATO 4 - elaborato grafico"]), "disegno del perito")
+        self.assertEqual(D.tipo_di_pianta(["PIANTA PIANO TERRA", "CUCINA"]), "", "se non è certo non si dice")
+
+    def test_piu_unita_cucine_e_subalterni(self):
+        def r(t, x):
+            return (t, 1.0, "vision", (x, 100, x + 120, 130), 0)
+        self.assertIn("più cucine", D.piu_unita([r("CUC./SOGG./PRANZO", 100), r("LETTO", 300), r("CUC./SOGG./PRANZO", 600)]))
+        self.assertIn("più cucine", D.piu_unita([r("Cucina", 100), r("angolo cottura", 600)]))
+        self.assertIsNone(D.piu_unita([r("CUCINA", 100), r("CUCINA", 104), r("cucina", 98), r("BAGNO", 600)]), "la stessa scritta letta più volte è una cucina sola")
+        self.assertIsNone(D.piu_unita([r("CUCINA", 100), ("CUCINA", 0.3, "vision", (600, 100, 720, 130), 0), ("CUCINA", 1.0, "tesseract", (900, 100, 1020, 130), 0)]))
+        self.assertIn("subalterni", D.piu_unita([r("SUB. 39", 100), r("SUB. 40", 400), r("sub 41", 700)]))
+        self.assertIsNone(D.piu_unita([r("sub. 3", 100), r("sub. 5", 700), r("bagno", 400)]), "due subalterni possono essere i vicini")
+
+
+class Simboli(unittest.TestCase):
+    """Il sigillo grigio della firma digitale e le schegge sul bordo."""
+    MM = 6.0
+
+    def disco(self, im, cx, cy, raggio=24, tono=150):
+        ImageDraw.Draw(im).ellipse((cx - raggio, cy - raggio, cx + raggio, cy + raggio), fill=tono)
+        return im
+
+    def test_il_sigillo_grigio_si_riconosce(self):
+        im = self.disco(pianta(), 1080, 1180)
+        trovati = D.sigilli(im, self.MM)
+        self.assertEqual(len(trovati), 1)
+        x0, y0, x1, y1 = trovati[0]
+        self.assertTrue(1050 <= x0 <= 1062 and 1098 <= x1 <= 1110 and 1150 <= y0 <= 1162, trovati)
+        self.assertEqual(D.sigilli(pianta(), self.MM), [], "una pianta nera su bianco non ha sigilli")
+
+    def test_non_sono_sigilli_un_pilastro_grigio_col_suo_contorno_ne_le_scritte_grigie(self):
+        im = pianta()
+        d = ImageDraw.Draw(im)
+        d.rectangle((500, 600, 545, 645), fill=150, outline=0, width=3)        # pilastro campito
+        d.text((300, 1300), "Scala 1:100 - scansione sbiadita", fill=150, font=carattere(40))
+        self.assertEqual(D.sigilli(im, self.MM), [])
+
+    def test_accanto_a_una_copertura_nera_il_sigillo_si_vede_lo_stesso(self):
+        im = self.disco(pianta(), 1080, 1180)
+        ImageDraw.Draw(im).rectangle((1060, 900, 1100, 1150), fill=0)          # la fascia nera sopra la coccarda (Latina)
+        cop = np.zeros((im.size[1], im.size[0]), bool)
+        cop[900:1151, 1060:1101] = True
+        self.assertEqual(len(D.sigilli(im, self.MM, cop)), 1)
+
+    def test_il_ritaglio_si_stringe_per_lasciare_fuori_il_sigillo(self):
+        im = self.disco(pianta(), 1080, 1180)
+        box = D.senza_sigilli((350, 450, 1150, 1250), im, self.MM)
+        self.assertIsNotNone(box)
+        x0, y0, x1, y1 = box
+        self.assertTrue(x1 <= 1056 or y1 <= 1156, box)
+        self.assertTrue(x0 <= 400 and y0 <= 500 and x1 >= 900 and y1 >= 1000, "il disegno resta tutto: %s" % (box,))
+        self.assertEqual(D.sigilli(im.crop(box), self.MM), [])
+        self.assertEqual(D.senza_sigilli((350, 450, 1150, 1250), pianta(), self.MM), (350, 450, 1150, 1250))
+
+    def test_un_sigillo_in_mezzo_al_disegno_scarta(self):
+        im = self.disco(pianta(), 780, 640)                                    # dentro una stanza: tagliarlo via rovina la pianta
+        self.assertIsNone(D.senza_sigilli((350, 450, 950, 1100), im, self.MM))
+
+    def test_la_scheggia_sul_bordo_si_toglie(self):
+        im = Image.new("L", (1000, 1000), 255)
+        d = ImageDraw.Draw(im)
+        d.rectangle((200, 200, 800, 800), outline=0, width=6)
+        d.line((500, 200, 500, 800), fill=0, width=6)
+        d.line((100, 4, 900, 4), fill=0, width=3)                              # il resto di una tabella, in alto
+        x0, y0, x1, y1 = D.senza_schegge((0, 0, 1000, 1000), im)
+        self.assertTrue(7 <= y0 <= 30, y0)
+        self.assertEqual((x0, x1, y1), (0, 1000, 1000))
+
+    def test_la_fascia_del_modulo_con_una_copertura_resta_fuori(self):
+        im = pianta()                                                          # disegno da y 500 a y 1050 circa
+        d = ImageDraw.Draw(im)
+        d.rectangle((420, 1120, 760, 1160), fill=0)                            # il nome coperto nel piè di pagina
+        d.text((780, 1125), "Formato stampa richiesto: A4", fill=0, font=carattere(26))   # il resto del piè di pagina
+        cop = np.zeros((im.size[1], im.size[0]), bool)
+        cop[1120:1161, 420:761] = True
+        x0, y0, x1, y1 = D.senza_fasce_coperte((350, 450, 1150, 1175), im, cop)
+        self.assertTrue(1075 <= y1 < 1120, y1)
+        self.assertEqual((x0, y0, x1), (350, 450, 1150))
+        self.assertEqual(D.senza_fasce_coperte((350, 450, 1150, 1175), im, np.zeros_like(cop)), (350, 450, 1150, 1175))
+
+    def test_una_copertura_in_mezzo_al_disegno_non_si_taglia_via(self):
+        im = pianta()
+        cop = np.zeros((im.size[1], im.size[0]), bool)
+        cop[700:740, 600:800] = True                                           # in mezzo a una stanza
+        self.assertEqual(D.senza_fasce_coperte((350, 450, 1150, 1100), im, cop), (350, 450, 1150, 1100))
+        bassa = np.zeros_like(cop)
+        bassa[985:1015, 420:760] = True                                        # sul muro in basso: toglierla taglia la pianta
+        self.assertEqual(D.senza_fasce_coperte((350, 450, 1150, 1030), im, bassa), (350, 450, 1150, 1030))
+
+    def test_il_muro_sul_bordo_non_e_una_scheggia(self):
+        im = Image.new("L", (1000, 1000), 255)
+        d = ImageDraw.Draw(im)
+        d.rectangle((200, 200, 800, 800), outline=0, width=2)
+        d.line((500, 200, 500, 800), fill=0, width=2)
+        self.assertEqual(D.senza_schegge((190, 190, 810, 810), im), (190, 190, 810, 810))
+
+
+class CedeIlPasso(unittest.TestCase):
+    def test_non_aspetta_se_stesso_ne_chi_lo_ha_lanciato(self):
+        import subprocess
+        # il nome cercato sta nel comando della shell che lancia il giro: non deve restare ad aspettare se stesso
+        codice = "import sys; sys.path.insert(0, %r); import planimetrie_dossier as D; print(D.in_attesa('segnale-di-prova-xyz', pausa=1))" % str(Path(D.__file__).parent)
+        r = subprocess.run("%s -c %s # segnale-di-prova-xyz" % (__import__("shlex").quote(sys.executable), __import__("shlex").quote(codice)), shell=True, capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.stdout.strip(), "0", r.stderr[-300:])
+
+    def test_aspetta_un_altro_giro_e_riparte_quando_finisce(self):
+        import subprocess
+        altro = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)  # altro-giro-di-prova-xyz"])
+        try:
+            self.assertGreaterEqual(D.in_attesa("altro-giro-di-prova-xyz", pausa=1), 1)
+        finally:
+            altro.wait()
+        self.assertEqual(D.in_attesa("altro-giro-di-prova-xyz", pausa=1), 0)
+        self.assertEqual(D.in_attesa(""), 0)
+
+
+class DentroUnPdf(unittest.TestCase):
+    def test_le_pagine_con_una_pianta_dentro_una_perizia(self):
+        testo = Image.new("L", (1000, 1400), 255)
+        d = ImageDraw.Draw(testo)
+        for k in range(30):
+            d.text((80, 80 + 40 * k), "Il bene oggetto di stima risulta composto da ingresso e", fill=0, font=carattere(22))
+        rng = np.random.default_rng(2)
+        foto = Image.fromarray(rng.integers(40, 180, (1400, 1000), dtype=np.uint8))
+        with tempfile.TemporaryDirectory() as c:
+            f = Path(c) / "perizia.pdf"
+            testo.convert("RGB").save(f, save_all=True, append_images=[foto.convert("RGB"), pianta().convert("RGB"), testo.convert("RGB")])
+            self.assertEqual(D.pagine_con_pianta(f), [3])
+            self.assertEqual(D.main(["--cerca-in-pdf", str(f)]), 0)
+
+
 class Geometria(unittest.TestCase):
     def test_indietro_riporta_i_riquadri_sull_immagine_dritta(self):
         W, H = 300, 200
@@ -235,6 +403,25 @@ class Geometria(unittest.TestCase):
         self.assertEqual(origine, "pagina pulita")
         self.assertEqual(fatta.size, pulita.size)
         self.assertEqual(D.in_grande(pulita, [])[3], "pagina pulita")
+
+    def test_l_originale_si_legge_una_pagina_alla_volta(self):
+        altra = Image.new("RGB", (1240, 1754), "white")
+        ImageDraw.Draw(altra).ellipse((300, 300, 900, 900), outline="black", width=8)
+        buona = pianta(1240, 1754).convert("RGB")
+        pulita = pianta(1240, 1754)
+        ImageDraw.Draw(pulita).rectangle((100, 55, 420, 100), fill=0)          # la prima pulizia ha coperto il nome
+        pulita = pulita.resize((550, 778), Image.LANCZOS).convert("RGB")
+        with tempfile.TemporaryDirectory() as c:
+            f = Path(c) / "9.pdf"
+            altra.save(f, save_all=True, append_images=[altra, buona, altra], resolution=150)
+            o = D.Originale(f)
+            self.assertEqual(len(o.piccole()), 4)
+            fatta, coperto, px_mm, origine = D.in_grande(pulita, o)
+            self.assertEqual(origine, "originale")
+            self.assertGreater(fatta.size[0], 2000, "riletta a 300 punti")
+            self.assertEqual(list(o._grandi), [2], "in grande si legge solo la pagina giusta")
+            self.assertTrue(coperto.any())
+            self.assertEqual(D.in_grande(altra.resize((550, 778)).convert("RGB"), D.Originale(Path(c) / "manca.pdf") if False else [])[3], "pagina pulita")
 
     def test_per_il_dossier_misura_e_proporzione(self):
         larga = D.per_il_dossier(Image.new("RGB", (3000, 1500), "white"))
@@ -362,7 +549,7 @@ class Catena(unittest.TestCase):
         D.leggi = finto
 
     def test_pronta_scrive_il_png_solo_nella_cartella_delle_candidate(self):
-        self.letture("CUCINA")
+        self.letture("CAMERA")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
         self.assertEqual(riga["esito"], "pronta", riga)
         self.assertEqual(riga["file"], "111.png")
@@ -372,7 +559,7 @@ class Catena(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.uscita.iterdir()), ["111.png"])
 
     def test_scartata_non_scrive_niente_e_dice_il_motivo_senza_il_nome(self):
-        self.letture("CUCINA", prima="ROSSI MARIO")
+        self.letture("CAMERA", prima="ROSSI MARIO")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
         self.assertEqual(riga["esito"], "scartata")
         self.assertIn("può essere un nome", riga["motivo"])
@@ -400,11 +587,89 @@ class Catena(unittest.TestCase):
         self.assertEqual(D.main(["--uscita", str(vietata), "111"]), 2)
         self.assertFalse(vietata.exists())
 
+    def test_piu_cucine_nella_stessa_pianta_scarta(self):
+        self.letture("CUCINA")                                                 # ogni scritta letta come una cucina: più appartamenti
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata")
+        self.assertIn("più cucine", riga["motivo"])
+        self.assertFalse((self.uscita / "111.png").exists())
+
+    def test_con_un_indicazione_certa_si_ritaglia_solo_la_casa_in_vendita(self):
+        self.letture("CUCINA")
+        ind = {("111", "planimetria-1_s1.jpg"): {"riquadro": "0.30,0.27,0.78,0.62", "piano": "nono", "interno": "17", "fonte": "catastale del sub in vendita"}}
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=ind)
+        self.assertEqual(riga["esito"], "pronta", riga)
+        self.assertEqual((riga["piano"], riga["interno"], riga["indicazione"]), ("nono", "17", "catastale del sub in vendita"))
+        im = Image.open(self.uscita / "111.png")
+        self.assertLess(im.size[0], 700, "è il riquadro indicato, non tutto il disegno")
+        scritta_male = {("111", "planimetria-1_s1.jpg"): {"riquadro": "a sinistra"}}
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=scritta_male)["esito"], "scartata")
+
+    def test_il_file_delle_indicazioni(self):
+        f = self.base / "indicazioni.tsv"
+        f.write_text("asta\tpagina\triquadro\tpiano\tinterno\tfonte\n111\tplanimetria-1_s1.jpg\t0.1,0.2,0.5,0.9\tnono\t17\tavviso\n# riga di commento\t\t\t\t\t\n")
+        ind = D.leggi_indicazioni(f)
+        self.assertEqual(list(ind), [("111", "planimetria-1_s1.jpg")])
+        self.assertEqual(ind[("111", "planimetria-1_s1.jpg")]["interno"], "17")
+        self.assertEqual(D.leggi_indicazioni(self.base / "non_c_e.tsv"), {})
+
+    def test_il_piano_va_nel_registro_e_le_altre_piante_si_salvano(self):
+        altra = pianta().convert("RGB").transpose(Image.FLIP_LEFT_RIGHT)        # un'altra pianta, non la stessa
+        altra.save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        self.letture("CAMERA", prima="PIANO TERRA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "pronta", riga)
+        self.assertEqual(riga["piano"], "terra")
+        self.assertEqual(riga["altre_piante"], "111_2.png (piano terra)")
+        self.assertEqual(riga["pagine_non_mostrate"], 1)
+        self.assertTrue((self.uscita / "111_2.png").is_file())
+        self.assertEqual(set(riga), set(D.CAMPI))
+
+    def test_la_stessa_pianta_due_volte_si_salva_una_volta_sola(self):
+        pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s3.jpg", quality=80)
+        self.letture("CAMERA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual((riga["esito"], riga["altre_piante"]), ("pronta", ""))
+        self.assertFalse((self.uscita / "111_2.png").exists())
+
+    def test_con_un_indicazione_le_altre_piante_sono_solo_quelle_indicate(self):
+        pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        self.letture("CAMERA", prima="PIANO DECIMO")
+        ind = {("111", "planimetria-1_s1.jpg"): {"riquadro": "0.30,0.27,0.78,0.62", "piano": "nono", "interno": "17", "fonte": "avviso"}}
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=ind)
+        self.assertEqual((riga["esito"], riga["pagina"], riga["altre_piante"]), ("pronta", "planimetria-1_s1.jpg", ""))
+
+    def test_uno_schema_del_piano_e_scartato(self):
+        def finto(im, tesseract=True):                                         # la scritta sta sulla pagina, fuori dal ritaglio
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            if not tesseract:                                                  # la lettura della pagina intera
+                return [("Elaborato planimetrico con individuazione dell'appartamento sub 14", 1.0, "vision", (0, 0, 10, 10), 0)]
+            return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(riga["esito"], "scartata")
+        self.assertIn("schema del piano", riga["motivo"])
+
+    def test_una_pagina_di_pianta_scartata_conta_tra_le_non_mostrate(self):
+        pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        primo = []
+
+        def finto(im, tesseract=True):                                         # la prima pagina letta ha un nome, la seconda no
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            if not primo:
+                primo.append(1)
+                return [("ROSSI MARIO", 1.0, "vision", b, 0) for b in zone]
+            return [("CAMERA", 1.0, "vision", b, 0) for b in zone]
+        D.leggi = finto
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual((riga["esito"], riga["pagina"], riga["pagine_non_mostrate"], riga["altre_piante"]), ("pronta", "planimetria-1_s2.jpg", 1, ""))
+
     def test_una_copertura_grande_sul_disegno_scarta(self):
         im = pianta().convert("RGB")
         ImageDraw.Draw(im).rectangle((700, 780, 900, 1000), fill="black")
         im.save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s1.jpg", quality=80)
-        self.letture("CUCINA")
+        self.letture("CAMERA")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti")
         self.assertEqual(riga["esito"], "scartata")
         self.assertIn("copertura nera grande", riga["motivo"])

@@ -41,7 +41,7 @@ class Visi(unittest.TestCase):
 
     def test_restano_come_sono(self):
         # persona di spalle (non riconoscibile, controllo sicuro), TV, quadri, statue: niente sfocatura, nessun problema
-        pp = [{"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True, "viso": [1, 1, 2, 2]},
+        pp = [{"tipo": "persona_vera", "viso_riconoscibile": False, "di_spalle": True, "sicuro": True, "viso": [1, 1, 2, 2]},
               {"tipo": "in_tv_o_schermo", "viso_riconoscibile": True, "sicuro": True, "viso": [1, 1, 2, 2]},
               {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "sicuro": False, "viso": [1, 1, 2, 2]}]
         self.assertFalse(any(V.viso_da_coprire(p) for p in pp))
@@ -380,6 +380,97 @@ class VisoFuoriPosto(unittest.TestCase):
                 return
             self.assertIn(None, sv)                     # non coperta: segnata come non verificata
         self.fail("testa non coperta nemmeno al tentativo largo")
+
+
+FOTO_30687 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova7_giro2/prima/4666744_30687.jpg")
+TARGA_30687 = (3160, 2565, 185, 50)     # targa intera dell'auto bianca (x, y, w, h), misurata a occhio sull'originale
+
+
+class VisoETargaAMeta(unittest.TestCase):
+    """Daniele, 31/12 sera: viso di 8714 (giro 6) e targa a metà di 4666744 foto 6 (giro 7)."""
+
+    def test_persona_vera_sicura_non_riconoscibile_si_copre(self):
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True, "viso": [800, 390, 880, 500]}
+        self.assertTrue(V.viso_da_coprire(p))
+        self.assertFalse(V.viso_ancora(p))                     # sul DOPO non è un problema da sola
+        self.assertFalse(V.viso_da_coprire(dict(p, di_spalle=True)))
+        self.assertFalse(V.viso_da_coprire(dict(p, dal_dopo=True)))
+        self.assertFalse(V.viso_da_coprire(dict(p, tipo="foto_di_famiglia")))
+
+    def test_persona_di_spalle_non_si_tocca(self):
+        import numpy as np
+        a = np.full((300, 400, 3), 120, np.uint8)
+        a[100:250, 300:340] = 40                                # sagoma scura
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "di_spalle": True, "sicuro": True, "viso": [740, 330, 860, 500]}
+        fatto, sf, sv = [], [], []
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
+        self.assertTrue(np.array_equal(a, b))
+        self.assertEqual(sv, [])
+        self.assertIn("persone non toccate: di spalle o viso già coperto", fatto)
+
+    def test_foto_appesa_si_copre_e_decide_lo_zoom(self):
+        import numpy as np
+        a = np.full((300, 400, 3), 150, np.uint8)
+        p = {"tipo": "foto_di_famiglia", "viso_riconoscibile": False, "sicuro": False, "viso": [500, 200, 560, 300]}
+        fatto, sf, sv = [], [], []
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
+        self.assertEqual(len(sv), 1)
+        self.assertIsNotNone(sv[0])                             # niente «viso non verificato»: va allo zoom
+        self.assertTrue(any("riquadro di Haiku" in f for f in fatto))
+
+    def test_persona_in_dubbio_senza_sagoma_va_allo_zoom(self):
+        # 4659004/1773: «persona» in dubbio sulla ringhiera, nessuna sagoma vicina: si copre e decide lo zoom
+        import numpy as np
+        a = np.full((300, 400, 3), 150, np.uint8)
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [510, 755, 555, 845]}
+        fatto, sf, sv = [], [], []
+        V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
+        self.assertEqual(len(sv), 1)
+        self.assertIsNotNone(sv[0])
+
+    @unittest.skipUnless(os.path.exists(FOTO_8714), "foto della prova da 45 non presente su questo Mac")
+    def test_8714_risposta_del_giro_6(self):
+        import numpy as np
+        a = V.C.carica(FOTO_8714)
+        H, W = a.shape[:2]
+        p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True, "viso": [800, 390, 880, 500]}
+        for larga in (False, True):
+            fatto, sf, sv = [], [], []
+            V.togli_persone(a, esito([p]), larga, fatto, [], sf, sv)
+            self.assertFalse(any(f.startswith("persone non toccate") for f in fatto), fatto)
+            if any(f.startswith("viso coperto") for f in fatto):
+                m = np.zeros((H, W), bool)
+                for t in sv:
+                    m |= V.C.ellisse((H, W), t, 1.4 if larga else 1.25)
+                x0, y0, x1, y1 = TESTA_8714
+                self.assertGreaterEqual(m[y0:y1, x0:x1].mean(), 0.8, (larga, sv))
+                return
+        self.fail("testa di 8714 non coperta nemmeno al tentativo largo")
+
+    def test_targa_coperta_a_meta_non_conta(self):
+        R = V.R
+        self.assertFalse(R.coperta((100, 100, 100, 20), [(150, 90, 210, 130)]))       # metà destra
+        self.assertFalse(R.coperta((100, 100, 100, 20), [(108, 90, 210, 130)]))       # 92%
+        self.assertTrue(R.coperta((100, 100, 100, 20), [(104, 90, 210, 130)]))        # 96%
+        self.assertTrue(R.coperta((100, 100, 100, 20), [(90, 90, 150, 130), (150, 95, 205, 125)]))
+
+    def test_pezzo_di_targa_unito_al_riquadro_di_haiku(self):
+        pezzo = [[(3225, 2576), (3344, 2575), (3345, 2612), (3225, 2614)]]
+        u = V.unione_targa(pezzo, (2989, 2520, 3287, 2612), [], 4624, 3468)
+        self.assertIsNotNone(u)
+        self.assertTrue(u[0] <= 2989 and u[2] >= 3345, u)
+        intera = [[(100, 100), (290, 100), (290, 140), (100, 140)]]
+        self.assertIsNone(V.unione_targa(intera, (110, 95, 280, 145), [], 1000, 1000))
+
+    @unittest.skipUnless(os.path.exists(FOTO_30687), "foto della prova 44 non presente su questo Mac")
+    def test_30687_risposta_del_giro_7(self):
+        a = V.C.carica(FOTO_30687)
+        e = esito([])
+        e["targhe"] = [{"targa_leggibile": True, "dove_veicolo": [800, 470, 995, 580], "dove_targa": [862, 545, 948, 565]}]
+        fatto, sf = [], []
+        V.togli_targhe(a, e, False, fatto, [], sf)
+        x, y, w, h = TARGA_30687
+        self.assertTrue(V.R.coperta(TARGA_30687, [(zx, zy, zx + zw, zy + zh) for zx, zy, zw, zh in sf]), (fatto, sf))
 
 
 class LogoFallco(unittest.TestCase):

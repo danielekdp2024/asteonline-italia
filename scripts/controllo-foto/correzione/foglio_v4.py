@@ -39,6 +39,73 @@ def ridotta(p, nome):
     return q
 
 
+def _jsonl(p):
+    return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+
+
+# Daniele, 31/12 sera (4666744 foto 6): sul foglio la targa a metà sembrava a posto. Accanto a ogni auto e persona il
+# ritaglio ingrandito PRIMA/DOPO preso dalla foto a grandezza piena: riquadri di Haiku (controllo e ricontrolli) e
+# zone sfocate di targhe e visi del tentativo che ha dato il DOPO.
+LENTE = os.environ.get("LENTE", "1") == "1"
+HAIKU = collections.defaultdict(list)
+for f in ["controllo_prima.jsonl", "controllo_ritagli.jsonl"] + [f"ricontrollo{k}.jsonl" for k in (1, 2, 3)]:
+    for d in _jsonl(f"{C}/{f}"):
+        es = d.get("esito") or {}
+        HAIKU[d["id"]] += [("auto", t.get("dove_targa")) for t in es.get("targhe", []) if t.get("dove_targa")]
+        HAIKU[d["id"]] += [("persona", q.get("viso")) for q in es.get("persone", []) if q.get("viso")]
+PASSI = {k: {d["id"]: d for d in _jsonl(f"{C}/passo{k}.jsonl")} for k in (1, 2, 3)}
+
+
+def _zone_lente(i, do):
+    zz = list(HAIKU.get(i, []))
+    if do and "/dopo" in do:
+        k = int(do.split("/dopo")[1][0])
+        p = PASSI.get(k, {}).get(i) or {}
+        zz += [("auto", z) for z in p.get("zone_targhe", [])] + [("persona", z) for z in p.get("zone_visi", [])]
+    out = []
+    for t, z in zz:
+        z = [max(0, min(1000, v)) for v in z]
+        if z[2] <= z[0] or z[3] <= z[1]:
+            continue
+        cx, cy = (z[0] + z[2]) / 2, (z[1] + z[3]) / 2
+        if any(t == t2 and abs(cx - (o[0] + o[2]) / 2) < max(o[2] - o[0], 20) and abs(cy - (o[1] + o[3]) / 2) < max(o[3] - o[1], 20) for t2, o in out):
+            continue
+        out.append((t, z))
+    return out
+
+
+def lente(i, pr, do):
+    if not LENTE or not pr or not os.path.exists(pr):
+        return ""
+    zz = _zone_lente(i, do)
+    if not zz:
+        return ""
+    a = Image.open(pr).convert("RGB")
+    b = Image.open(do).convert("RGB") if do and os.path.exists(do) else a
+    W, H = a.size
+    pezzi = []
+    for j, (t, z) in enumerate(zz):
+        w, h = (z[2] - z[0]) * W / 1000, (z[3] - z[1]) * H / 1000
+        k = 2.2 if t == "auto" else 1.8
+        m = max(w, h) * (k - 1) / 2 + 0.02 * max(W, H)
+        box = (int(max(0, z[0] * W / 1000 - m)), int(max(0, z[1] * H / 1000 - m)),
+               int(min(W, z[2] * W / 1000 + m)), int(min(H, z[3] * H / 1000 + m)))
+        if box[2] - box[0] < 4 or box[3] - box[1] < 4:
+            continue
+        ca, cb = a.crop(box), b.crop(box)
+        lato = 300
+        f = lato / max(ca.size)
+        ca = ca.resize((max(1, int(ca.width * f)), max(1, int(ca.height * f))))
+        cb = cb.resize(ca.size)
+        im = Image.new("RGB", (ca.width * 2 + 4, ca.height), "white")
+        im.paste(ca, (0, 0))
+        im.paste(cb, (ca.width + 4, 0))
+        q = f"{C}/foglio/{nome_f(i)}_lente{j}.jpg"
+        im.save(q, quality=80)
+        pezzi.append(f'<div class="l"><div class="et">{t} {j + 1}: PRIMA | DOPO (foto piena)</div><img src="file://{html.escape(q)}"></div>')
+    return '<div class="ls">' + "".join(pezzi) + "</div>" if pezzi else ""
+
+
 def img(p, nome):
     return f'<img src="file://{html.escape(ridotta(p, nome))}">' if p and os.path.exists(p) else '<div class="vuoto">—</div>'
 
@@ -84,7 +151,7 @@ def blocco(e, sotto=None):
     return (f'<div class="r"><div class="h">{"<br>".join(righe)}</div><div class="d">'
             f'<div><div class="et">PRIMA</div>{img(pr, nome_f(i) + "_p.jpg")}</div>'
             f'<div><div class="et">DOPO</div>{img(do, nome_f(i) + "_d.jpg") if do else ("<div class=vuoto>uguale al PRIMA: nulla da correggere, si pubblica così</div>" if stato(e) == "approvata" else "<div class=vuoto>nessuna copia pubblicabile</div>")}</div>'
-            f"</div></div>")
+            f"</div>{lente(i, pr, do)}</div>")
 
 
 def foto(e):
@@ -129,7 +196,8 @@ CSS = """<style>@page{size:A4;margin:9mm} body{font-family:Helvetica,Arial;color
 h1{font-size:17px;margin:0 0 4px} h2{font-size:14px;margin:12px 0 5px;color:#036;break-after:avoid} p{margin:2px 0 7px;font-size:10.5px}
 .r{break-inside:avoid;border-top:1px solid #bbb;padding:5px 0 7px} .h{margin-bottom:4px;line-height:1.35}
 .d{display:flex;gap:6px} .d>div{width:50%} .d img{width:100%;max-height:92mm;object-fit:contain;background:#eee}
-.et{font-weight:bold;font-size:9px;color:#444} .vuoto{height:40mm;background:#f3f3f3;display:flex;align-items:center;justify-content:center;color:#777}
+.et{font-weight:bold;font-size:9px;color:#444} .ls{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.l img{width:88mm;object-fit:contain;background:#eee} .vuoto{height:40mm;background:#f3f3f3;display:flex;align-items:center;justify-content:center;color:#777}
 table{border-collapse:collapse;font-size:10.5px} td,th{border:1px solid #ccc;padding:3px 7px;text-align:left} a{color:#05c}</style>"""
 h = f"<html><head><meta charset='utf-8'>{CSS}</head><body><h1>{html.escape(TITOLO)}</h1>"
 h += ("<p>Percorso: controllo con Haiku → secondo controllo del viso su un ritaglio ingrandito (si copre solo un viso "

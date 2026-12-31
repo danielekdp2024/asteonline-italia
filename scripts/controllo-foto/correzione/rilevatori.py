@@ -175,8 +175,25 @@ def volti(a):
 
 
 def dentro(box, riq):
+    """Il centro del riquadro (x, y, w, h) cade nella zona [x0, y0, x1, y1]? Solo per i visi."""
     x, y, w, h = box
     return riq[0] <= x + w / 2 <= riq[2] and riq[1] <= y + h / 2 <= riq[3]
+
+
+def coperta(box, zone, quota=0.95):
+    """Quota del riquadro (x, y, w, h) che cade dentro l'unione delle zone [x0, y0, x1, y1] ≥ quota? Per le targhe
+    (Daniele, 31/12 sera, 4666744 foto 6): una targa sfocata solo a metà NON conta come già sfocata; conta solo se
+    almeno il 95% della targa è dentro la zona sfocata."""
+    x, y, w, h = (int(round(v)) for v in box)
+    if w <= 0 or h <= 0:
+        return False
+    m = np.zeros((h, w), bool)
+    for z in zone:
+        a0, b0 = max(0, int(z[0]) - x), max(0, int(z[1]) - y)
+        a1, b1 = min(w, int(np.ceil(z[2])) - x), min(h, int(np.ceil(z[3])) - y)
+        if a1 > a0 and b1 > b0:
+            m[b0:b1, a0:a1] = True
+    return bool(m.mean() >= quota)
 
 
 # ---------------------------------------------------------------- tutto insieme
@@ -184,11 +201,12 @@ def rileva(a, escludi_volti=(), gia_sfocate=()):
     """Tutto quello che i rilevatori locali trovano: {"volti": [...], "targhe": [box], "vietata": [box],
     "targhe_rilevatore": [box]} (box = [x, y, w, h] in pixel).
     escludi_volti: riquadri [x0,y0,x1,y1] di quadri, statue e TV dati sicuri dal controllo (i loro visi non contano).
-    gia_sfocate: zone (x, y, w, h) già sfocate in questo tentativo: una targa del rilevatore lì dentro non conta."""
+    gia_sfocate: zone (x, y, w, h) già sfocate in questo tentativo: una targa del rilevatore coperta lì almeno al 95%
+    non conta (coperta)."""
     righe = ocr_a_pezzi(a)
     vv = [v for v in volti(a) if not any(dentro(v["box"], r) for r in escludi_volti)]
     zs = [(x, y, x + w, y + h) for x, y, w, h in gia_sfocate]
-    ty = [list(t[:4]) for t in targhe_yolo(a) if not any(dentro(t[:4], z) for z in zs)]
+    ty = [list(t[:4]) for t in targhe_yolo(a) if not coperta(t[:4], zs)]
     return {"volti": vv,
             "targhe": [list(b) for t, b in righe if e_targa(t)],
             "targhe_rilevatore": ty,

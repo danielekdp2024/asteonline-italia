@@ -16,6 +16,7 @@ export const Esito = z.object({
   persone: z.array(z.object({
     tipo: z.enum(["persona_vera", "foto_di_famiglia", "in_tv_o_schermo", "quadro_poster_o_statua"]),
     viso_riconoscibile: z.boolean(),
+    di_spalle: z.boolean(),
     sicuro: z.boolean(),
     viso: Box,
   })),
@@ -49,7 +50,10 @@ l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia
   persona vera?». tipo: "persona_vera" (sul posto, anche riflessa); "foto_di_famiglia" per fotografie di persone
   appese o incorniciate; "in_tv_o_schermo" per persone su TV o monitor; "quadro_poster_o_statua" per dipinti, poster,
   santini, statue. viso_riconoscibile: true SOLO se si vede il viso e si potrebbe riconoscere chi è; false se la
-  persona è di spalle, il viso è già coperto o sfocato dal perito, non si vede o è troppo piccolo. sicuro: false se non
+  persona è di spalle, il viso è già coperto o sfocato dal perito, non si vede o è troppo piccolo. di_spalle: true SOLO
+  se il viso di quella persona non è nella foto: è girata di spalle, il viso è già coperto, sfocato o pixelato dal
+  perito, oppure la testa è fuori dall'inquadratura; false se si vede anche solo una parte del viso, anche piccolo,
+  lontano, di profilo o confuso (quel viso si sfoca). sicuro: false se non
   sei certo che sia una persona vera o che il viso sia riconoscibile. viso: riquadro stretto attorno al VISO (se non
   si vede, attorno alla testa).
 - targhe: ogni veicolo con la targa visibile. targa_leggibile: true se i caratteri si leggono o quasi. dove_veicolo: il

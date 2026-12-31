@@ -253,15 +253,27 @@ def sagoma_nel_riquadro(a, b):
 VERI = ("persona_vera", "foto_di_famiglia")
 
 
-def viso_da_coprire(p):
-    """Scelta di Daniele del 30/12: si sfoca il viso di una persona vera o di una foto di famiglia se un controllo lo dà
+def viso_ancora(p):
+    """Scelta di Daniele del 30/12: un viso di una persona vera o di una foto di famiglia conta se un controllo lo dà
     riconoscibile (viso_riconoscibile del controllo o zoom True del ritaglio ingrandito) o se il controllo è in dubbio
-    su quel viso (sicuro: false). Dopo la prova da 36 (30/12 sera) si sfoca anche ogni viso VISIBILE, piccolo o dato
-    «non riconoscibile»: lo trova Apple Vision (togli_persone). Resta com'è solo la persona di spalle o con il viso già
-    coperto, cioè data non riconoscibile con sicurezza e senza un viso che Vision trovi."""
+    su quel viso (sicuro: false). È la regola del giudizio sul DOPO (problemi): lì «non riconoscibile, sicuro» vuol dire
+    di solito che il viso l'abbiamo già sfocato noi; se la testa è stata presa senza Apple Vision decide il ritaglio
+    ingrandito PRIMA/DOPO (zoom_visi)."""
     if p.get("tipo") not in VERI:
         return False
     return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True or p.get("sicuro") is False
+
+
+def viso_da_coprire(p):
+    """Che cosa si sfoca nella correzione. Oltre a viso_ancora: Daniele, 31/12 sera (4664139/8714, giro 6), se Haiku
+    segnala una PERSONA VERA con il riquadro del viso, la testa si copre anche quando la dà «non riconoscibile, sicuro».
+    Eccezione (regola di Daniele): persona di spalle o con il viso già coperto (campo di_spalle del controllo), la foto
+    non si tocca. Vale per le persone viste da Haiku sulla foto ORIGINALE: quelle dei ricontrolli sul DOPO (dal_dopo)
+    seguono viso_ancora, perché lì il viso «non riconoscibile» è di solito quello già sfocato."""
+    if viso_ancora(p):
+        return True
+    return (p.get("tipo") == "persona_vera" and bool(p.get("viso")) and not p.get("dal_dopo")
+            and p.get("di_spalle") is not True)
 
 
 def escludi_volti(e, H, W):
@@ -383,6 +395,16 @@ def testa_da_sagoma(a, viso, larga):
     return migliore[1] if migliore else None
 
 
+def nessuna_sagoma_vicina(a, viso):
+    """Apple Vision non trova nessuna sagoma di persona vicino al riquadro di Haiku (4 volte il riquadro)? Distingue
+    la «persona» in dubbio che non è una persona (4659004/1773: macchia sulla ringhiera) da quella vera con il
+    riquadro fuori posto (4664139/8714, giro 5: la sagoma c'è, sotto il riquadro)."""
+    H, W = a.shape[:2]
+    zona = _ritaglio_wh(H, W, box_px(viso, H, W, 1.0), 8.0, 0.4)
+    x0, y0, x1, y1 = box_px(viso, H, W, 4.0)
+    return not any(s[y0:y1, x0:x1].any() for s in _sagome_in_zona(a, zona))
+
+
 def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None):
     """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
     e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
@@ -410,8 +432,19 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
             # Daniele, 31/12: «viso coperto» solo se la zona sfocata copre davvero la testa. Senza Vision la testa si
             # prende dalla sagoma della persona; se la sagoma non c'è o non coincide col riquadro di Haiku si sfoca
             # comunque il riquadro (non costa nulla), ma la foto non si approva in questo tentativo.
-            t = testa_da_sagoma(a, p["viso"], larga)
-            if t is not None:
+            # Daniele, 31/12 sera, punto 4: nelle foto appese (foto di famiglia, ritratti) Vision non trova la sagoma e
+            # lì non serve: si copre il riquadro di Haiku e decide il ricontrollo ingrandito PRIMA/DOPO. Lo stesso per
+            # una «persona» in dubbio (sicuro: false) vista solo nel ricontrollo del DOPO (4659004/1773, 4637499/16468:
+            # di solito la macchia sfocata da noi, o un oggetto) o senza nessuna sagoma di persona vicina. Se una sagoma
+            # vicina c'è ma non coincide resta «non verificata» (4664139/8714, giro 5: riquadro sul muro sopra la testa).
+            t = None if p["tipo"] == "foto_di_famiglia" else testa_da_sagoma(a, p["viso"], larga)
+            if t is None and (p["tipo"] == "foto_di_famiglia" or (p.get("sicuro") is False and (p.get("dal_dopo") or nessuna_sagoma_vicina(a, p["viso"])))):
+                t = testa(p["viso"], H, W)
+                zone.append(t)
+                fatto.append("viso coperto sul riquadro di Haiku (foto appesa o persona in dubbio: decide il ricontrollo ingrandito)")
+                if senza_vision is not None:
+                    senza_vision.append(t)
+            elif t is not None:
                 zone.append(t)
                 fatto.append("viso coperto (testa presa dalla sagoma della persona)")
                 if senza_vision is not None:
@@ -422,7 +455,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 if senza_vision is not None:
                     senza_vision.append(None)
         else:
-            lasciate.append("di spalle o viso non visibile")
+            lasciate.append("di spalle o viso già coperto" if p.get("di_spalle") else "di spalle o viso non visibile")
     # visi trovati da Apple Vision che il controllo non ha segnalato (fuori da quadri, statue e TV sicuri)
     esc = escludi_volti(e, H, W)
     altri = [v["box"] for j, v in enumerate(volti_locali) if j not in usati and not any(R.dentro(v["box"], r) for r in esc)]
@@ -479,6 +512,28 @@ def trova_targa(a, b):
     return cand or None
 
 
+def unione_targa(polys, haiku, locali, H, W):
+    """Daniele, 31/12 sera (4666744 foto 6, giro 7): l'OCR legge solo un pezzo della targa (la metà destra) e si sfocava
+    solo quello. Se il pezzo trovato è più corto di una targa (largo meno di 3,5 volte l'altezza) o di gran parte del
+    riquadro di Haiku, si sfoca l'unione con il riquadro di Haiku e con le targhe di YOLO che lo toccano.
+    Restituisce [x0, y0, x1, y1] (con un piccolo margine) o None se la targa trovata è intera."""
+    xs = [x for p in polys for x, _ in p]
+    ys = [y for p in polys for _, y in p]
+    px0, py0, px1, py1 = min(xs), min(ys), max(xs), max(ys)
+    pw, ph = px1 - px0, max(1.0, py1 - py0)
+    hx0, hy0, hx1, hy1 = haiku
+    if pw >= 3.5 * ph and pw >= 0.7 * (hx1 - hx0):
+        return None
+    vicino = hx0 < px1 + max(pw, ph) and hx1 > px0 - max(pw, ph) and hy0 < py1 + 2 * ph and hy1 > py0 - 2 * ph
+    # riquadro di Haiku lontano dal pezzo (Haiku sul punto sbagliato del veicolo): si allarga solo con YOLO
+    u = [min(px0, hx0), min(py0, hy0), max(px1, hx1), max(py1, hy1)] if vicino else [px0, py0, px1, py1]
+    for x, y, w, h in locali or ():
+        if x < u[2] + ph and x + w > u[0] - ph and y < u[3] + ph and y + h > u[1] - ph:
+            u = [min(u[0], x), min(u[1], y), max(u[2], x + w), max(u[3], y + h)]
+    mg = max(4, int(0.3 * ph))
+    return (int(max(0, u[0] - mg)), int(max(0, u[1] - mg)), int(min(W, u[2] + mg)), int(min(H, u[3] + mg)))
+
+
 def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None):
     """Ogni targa che Haiku vede si sfoca, anche se la dà non leggibile (Daniele, 30/12: 4656992/186, targhe piccole);
     in più le targhe che l'OCR legge, anche se Haiku non le ha viste (4647914/9453)."""
@@ -495,8 +550,13 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None):
         polys = trova_targa(a, bt)
         if polys and not larga:
             m = C.poli_mask((H, W), polys, max(4, int(0.005 * max(H, W))))
+            u = unione_targa(polys, box_px(t["dove_targa"], H, W, 1.0), targhe_locali, H, W)
+            if u is not None:
+                m |= rett((H, W), u)
+                fatto.append("targa trovata solo in parte: sfocata insieme al riquadro di Haiku e di YOLO")
+            else:
+                fatto.append("targa trovata e sfocata")
             b = sfoca(b, m, 0.012)
-            fatto.append("targa trovata e sfocata")
             continue
         # fascia del paraurti: tutta la larghezza della targa indicata, più alta, dentro il veicolo
         x0, y0, x1, y1 = box_px(t["dove_targa"], H, W, 1.0)
@@ -927,7 +987,7 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
         out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
     # regola della correzione; il ritaglio ingrandito non lo annulla
-    pp = [p for p in e.get("persone", []) if viso_da_coprire(p)]
+    pp = [p for p in e.get("persone", []) if viso_ancora(p)]
     # Daniele, 30/12 (4640301/16421): viso già sfocato IN QUESTO TENTATIVO (il suo riquadro cade su una zona sfocata),
     # il ricontrollo è solo in dubbio e Apple Vision non trova più un viso sul DOPO → non è un problema. Un viso in
     # dubbio dove non si è sfocato niente resta un problema: il secondo tentativo lo sfoca (Daniele, 30/12 sera).
@@ -1115,10 +1175,21 @@ def correggi_fase(cart, n, solo=None):
                     x = rr.get(i)
                     if x:
                         for k in ("marchi", "persone", "targhe", "nomi"):
-                            base_e[k] = (base_e.get(k) or []) + (x.get(k) or [])
+                            nuovi = x.get(k) or []
+                            if k == "persone":       # viste sul DOPO: «non riconoscibile» è di solito già sfocato
+                                nuovi = [dict(q, dal_dopo=True) for q in nuovi]
+                            base_e[k] = (base_e.get(k) or []) + nuovi
             try:
                 esc = escludi_volti(base_e, *a.shape[:2])
                 loc = R.rileva(a, esc)
+                # Daniele, 31/12 sera: una targa che YOLO trovava ancora sul DOPO del tentativo prima (sfocata solo
+                # in parte) al tentativo dopo si sfoca intera, anche se sull'originale YOLO non la vede
+                if n > 1:
+                    gia = [list(t) for t in loc.get("targhe_rilevatore", [])]
+                    for t in ((prec.get(i) or {}).get("locali_dopo") or {}).get("targhe_rilevatore", []):
+                        if list(t) not in gia:
+                            gia.append(list(t))
+                    loc = dict(loc, targhe_rilevatore=gia)
                 sf = {"visi": [], "targhe": []}
                 linee = []
                 info = {}

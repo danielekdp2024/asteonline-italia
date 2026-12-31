@@ -1,8 +1,9 @@
 """Planimetrie dagli atti del PVP, solo per la Scheda Analisi (Daniele, 21/12, punto 5).
 
-Per ogni file (PDF o immagine) degli atti con «planimetria» nel nome:
+Per ogni file (PDF o immagine) degli atti che dal nome è una planimetria (planimetrie_pvp_tutte.sembra_planimetria):
   1. ogni pagina diventa un'immagine (PDF a 200 dpi; immagini al massimo 2400 px);
-  2. restano solo le pagine che sono disegni: le pagine di testo (visure, perizie) escono;
+  2. restano solo le pagine che sono disegni: le pagine di testo (visure, perizie) e le pagine di foto escono.
+     Si guardano TUTTE le pagine, non solo le prime 6 (31/12: in un «Foto e plan.» la pianta era la quindicesima);
   3. una pagina con marchi o scritte di portali (es. Aste Giudiziarie) esce;
   4. si oscurano nomi, codici fiscali, riquadro del tecnico, richiedente, ditta, timbri e firme;
   5. CONTROLLO: si rilegge la pagina oscurata; se si legge ancora qualcosa che può essere un dato di persona,
@@ -20,7 +21,9 @@ import metodi
 
 DPI = metodi.DPI
 MAX_LATO = 2400
-MAX_PAGINE = 6
+MAX_PAGINE = 12          # pagine TENUTE per file (prima erano 6, e contavano anche le foto)
+MAX_VISTE = 80           # pagine guardate per file: oltre è un fascicolo, non una planimetria
+FOTO = 0.30              # quota di mezzi toni oltre la quale la pagina è una foto, non un disegno
 # dopo queste parole, sulla stessa riga, c'è un nome (oltre a metodi.PAROLE_PERSONA)
 PAROLE_NOME = re.compile(
     r"firmat\w*\s*da|richiedent|compilat|dichiarant|propriet|ditta\b|intestat|tecnico|progettist|redatt|sottoscritt|"
@@ -60,6 +63,14 @@ def pagine_di(percorso):
         if max(im.size) > MAX_LATO:
             im.thumbnail((MAX_LATO, MAX_LATO))
         yield 0, im, None
+
+
+def e_foto(im) -> bool:
+    """Pagina di foto invece di un disegno: un disegno è nero su bianco, una foto è piena di mezzi toni."""
+    g = im.convert("L")
+    g.thumbnail((600, 600))
+    a = np.asarray(g)
+    return float(((a > 60) & (a < 200)).mean()) > FOTO
 
 
 def _righe_di(im, dx=0, dy=0, k=1.0):
@@ -160,12 +171,19 @@ def controllo(im) -> str | None:
     return None
 
 
-def pulisci(percorso):
-    """(esito, dettaglio, [immagini PIL delle pagine tenute]). esito: pulita | scartata."""
+def pulisci(percorso, solo_pagine=None):
+    """(esito, dettaglio, [immagini PIL delle pagine tenute]). esito: pulita | scartata.
+    solo_pagine: numeri di pagina da guardare, da 1 (per cercare la pianta dentro una perizia senza leggerla tutta)."""
     tenute, motivi, note = [], [], []
+    foto = 0
     for i, im, pag in pagine_di(percorso):
-        if len(tenute) >= MAX_PAGINE:
+        if len(tenute) >= MAX_PAGINE or i >= MAX_VISTE:
             break
+        if solo_pagine is not None and i + 1 not in solo_pagine:
+            continue
+        if e_foto(im):                             # prima di leggere: una foto non si legge e non si tiene
+            foto += 1
+            continue
         righe = _righe(im)
         if e_testo(im, righe):
             motivi.append(f"p{i + 1}: pagina di testo")
@@ -187,8 +205,10 @@ def pulisci(percorso):
             continue
         tenute.append(im)
         note += n
+    if foto:
+        motivi.append("%d pagine di foto" % foto)
     if not tenute:
-        return "scartata", "; ".join(motivi) or "nessuna pagina", []
+        return "scartata", "; ".join(motivi)[:400] or "nessuna pagina", []
     det = "pagine tenute %d; oscurati: %s" % (len(tenute), ", ".join(sorted(set(note))) or "niente")
     if motivi:
         det += "; fuori: " + "; ".join(motivi)

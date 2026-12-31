@@ -1,0 +1,1182 @@
+"""Planimetria per il Dossier: secondo controllo e ritaglio (Daniele, 30-31/12/2026).
+
+Da dove parte. Le planimetrie degli atti del PVP sono già state pulite una prima volta (pulizia/planimetrie_pvp.py, PR #118):
+la pagina intera, con nomi e codici fiscali coperti di nero, sta in
+«~/Library/Application Support/AstePulizia/pulite/pvp/<PROV>/<asta>/planimetria-N_sK.jpg» (1100 px) e l'esito in
+«pulite/registro_planimetrie_pvp.tsv». Il Dossier però vuole un'immagine sola, «planimetrie_approvate/<numero>.png», con
+il solo disegno, leggibile nella mezza colonna di pagina 4 (come Pomezia 4651124, fatta a mano il 30/12).
+
+Che cosa fa questo programma, per ogni asta:
+1. prende le pagine già pulite e, se c'è l'originale interno (atti_pvp/<asta>/<id>.<ext>), lo rilegge più grande e ci
+   riporta sopra le stesse coperture nere: il disegno resta nitido anche ingrandito;
+2. RITAGLIO: tiene solo il riquadro del disegno (via cornici, intestazioni, fasce del modulo, margini);
+3. SECONDO CONTROLLO sul ritaglio, cioè su quello che finirebbe davvero nel Dossier: due lettori diversi (Vision e
+   Tesseract), quattro rotazioni, immagine ingrandita. Si scarta se resta un codice fiscale (anche a pezzi), la parola
+   richiedente/intestatario/ditta, un titolo o «proprietà» seguiti da un nome, tecnico, firma, timbro, il marchio di un
+   sito, un telefono, una scritta che non è una parola da planimetria (potrebbe essere un nome), una scritta che i
+   lettori non riescono a leggere, uno scarabocchio che può essere una firma, un cerchio che può essere un timbro.
+   Due scritte affiancate si giudicano una per una («proprietà» e, staccato, un nome: il nome non passa). Il nome di
+   una strada passa solo accanto a «via», «piazza»…; il nome del paese solo se è quello dell'asta (--comuni).
+   Si scarta anche se una copertura nera grande cade sul disegno, o se nel ritaglio non c'è una pianta (nessuna
+   stanza chiusa, nessuna scritta da casa: è una mappa, una foto, un pezzo di modulo).
+   Nel dubbio si scarta: il Dossier dice allora dove trovare la planimetria, come fa oggi;
+4. tra le pagine che passano sceglie quella che nomina più stanze (l'appartamento, non il box o il lastrico), la
+   scrive in «AstePulizia/planimetrie_dossier/<numero>.png» (grigi, al massimo 1600 px) e mette una riga nel registro
+   lì accanto: pronta, scartata (con il motivo, pagina per pagina) o mancante.
+
+Limiti noti. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
+si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta sono un elenco: una parola giusta ma rara fa
+scartare. Si parte solo dalle pagine della prima pulizia: se quella non ha visto l'allegato, qui l'asta è «mancante».
+
+Che cosa NON fa: non scrive mai in «planimetrie_approvate» (ci entra solo quello che Daniele approva), non tocca le
+pagine pulite né gli originali, non va in rete, non usa l'AI a pagamento. Il motivo di uno scarto non riporta mai il
+testo letto (potrebbe essere proprio il nome).
+
+Uso (con il Python di AstePulizia/venv):
+    python pulizia/planimetrie_dossier.py 4649239 4654266          # alcune aste
+    python pulizia/planimetrie_dossier.py --elenco aste.txt        # un numero per riga
+    python pulizia/planimetrie_dossier.py --tutte                  # tutte quelle con planimetrie pulite (riprende)
+    … --uscita CARTELLA   dove scrivere (mai planimetrie_approvate)   … --rifai   rifà anche quelle già nel registro
+    … --comuni FILE       «numero<TAB>comune», dal database: il nome del paese scritto sul disegno non fa scartare
+
+Prove: python -m unittest pulizia/test_planimetrie_dossier.py   (quelle con i lettori veri girano solo sul Mac)
+"""
+from __future__ import annotations
+
+import csv
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+BASE = Path(os.environ.get("ASTE_PULIZIA") or Path.home() / "Library/Application Support/AstePulizia")
+PULITE = BASE / "pulite"
+REGISTRO_PULITE = PULITE / "registro_planimetrie_pvp.tsv"
+ATTI = BASE / "atti_pvp"
+USCITA = BASE / "planimetrie_dossier"
+VIETATA = "planimetrie_approvate"     # la cartella che legge il Dossier: qui non ci si scrive mai
+CAMPI = ["asta", "esito", "motivo", "file", "pagina", "origine", "larghezza", "altezza", "scritte_mm", "pagine_viste", "quando"]
+
+COLONNA_MM = 82.0          # larghezza del riquadro «Planimetria» a pagina 4: mezza colonna (86,5 mm) meno bordo e margine
+LARGHEZZA_MAX = 1600       # Pomezia è 1530 px
+PROPORZIONE_MAX = 1.25     # altezza / larghezza: più alta di così spinge fuori pagina i dati (Pomezia è 1,22)
+PESO_MAX = 400 * 1024      # il Dossier pesa già 800 KB: la planimetria non deve raddoppiarlo
+MAX_PAGINE = 24            # pagine pulite guardate per asta (le foto di un «foto e planimetrie» si scartano in un attimo)
+DPI_ORIGINALE = 300
+COPERTO_MAX = 0.05         # quota del ritaglio coperta di nero oltre la quale il disegno è rovinato (Pomezia: una barretta)
+SCRITTA_MINIMA_MM = 0.9    # sotto, nella mezza colonna le scritte non si leggono (si segnala, non si scarta)
+
+
+# ================================================================ 1. le regole sul testo (senza lettori: si provano da sole)
+_SPAZIATA = re.compile(r"(?<![a-z])(?:[a-z] ){3,}[a-z](?![a-z])")
+
+
+def piano(t: str) -> str:
+    """Minuscolo, senza accenti, e con le parole scritte a lettere staccate riunite («b a g n o» è «bagno»,
+    «R O S S I» è «rossi»)."""
+    s = "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn").lower()
+    return _SPAZIATA.sub(lambda m: m.group(0).replace(" ", ""), s)
+
+
+# Parole che su una planimetria non dicono niente di nessuno. Tutto il resto, se è una parola intera, è «nel dubbio».
+_VOCI = """
+cucina cucinino cucinotto cottura angolo bagno bagni bagnetto doccia antibagno anti camera camere cameretta letto
+matrimoniale singola doppia soggiorno pranzo salone sala salotto tinello ingresso ingr entrata corridoio disimpegno
+disimp ripostiglio ripost lavanderia stireria studio studiolo guardaroba cabina armadio balcone balconi terrazzo
+terrazza terrazzino loggia loggiato veranda portico porticato patio cantina cantine cantinola soffitta sottotetto
+mansarda locale locali sgombero deposito magazzino legnaia stalla fienile garage autorimessa rimessa posto auto
+scoperto scoperta coperto coperta cortile corte giardino orto area aree esterna esterno pertinenza pertinenziale
+esclusiva esclusivo comune comuni condominiale condominio vano vani scala scale ascensore pianerottolo androne atrio
+centrale termica caldaia tecnico tecnici intercapedine cavedio chiostrina pozzo luce lucernario vuoto tetto copertura
+lastrico solare solari praticabile accessibile manutenzione pannelli negozio ufficio uffici laboratorio retro
+retrobottega esposizione officina capannone tettoia serra piscina taverna tavernetta hobby palestra dispensa
+spogliatoio servizi servizio igienico igienici forno camino cisterna vasca terrapieno volume volumi sgabuzzino
+stenditoio soppalco bussola filtro passaggio accesso carrabile carraio pedonale rampa cancello marciapiede parcheggio
+abitazione appartamento alloggio villa villino fabbricato edificio palazzina corpo lotto unita immobiliare urbana
+piano piani terra terreno rialzato seminterrato interrato primo secondo terzo quarto quinto sesto settimo ottavo nono
+decimo ultimo ammezzato sottostrada strada attico superattico copertura
+altezza media minima massima metri metro scala orientamento nord superficie netta lorda utile calpestabile circa
+planimetria planimetrie pianta piante sezione prospetto stato attuale rilievo foglio particella mappale subalterno
+interno catasto fabbricati edilizio urbano nuovo agenzia entrate territorio provinciale dichiarazione protocollo data
+scheda schede formato acquisizione stampa richiesto totale ultima atti situazione identificativi catastali civico
+altra altre altro altri stessa stesso proprieta aliena altrui terzi confine confinante confinanti pubblica privata
+comunale statale vicinale distacco fiume fosso canale ferrovia mare parco giardini pubblici spazio spazi
+della dello degli delle dalla dallo sulla sullo nella nello alla allo agli alle con per non sopra sotto verso lato
+fuori pavimentata pavimentato ambientali ambientale sogg disimp ripost bagn corr terr balc cant sgomb lavand
+via viale vicolo piazza piazzale largo corso contrada localita lungomare frazione borgo prov provincia numero
+immobile situato presentata allegata ufficio tecnico erariale ministero finanze direzione generale servizi tecnici
+erariali decreto legge aprile lire modulario modello dati catastali identificativo dimostrazione grafica subalterni
+elaborato planimetrico superiore inferiore linea linee colmo gronda falda falde lati lato muratura murature muro
+muri tramezzo tramezzi tramezzatura tramezzature interne interni esterne esterni mancante mancanti ispezionabile
+concessione edilizia sanatoria condono autorizzato autorizzata difformita difforme conforme come legenda demolire
+demolizione demolito costruire costruzione costruito esistente progetto variante ampliamento apertura aperture
+finestra finestre porta porte portafinestra ringhiera parapetto pilastro pilastri trave travi solaio controsoffitto
+pavimento quota quote livello dislivello gradini gradino pendenza tetto piana inclinata inclinato abbaino terrapieno
+scavo riporto recinzione siepe alberi prato aiuola viale vialetto ghiaia asfalto lastricato pozzetto fognatura
+contatore contatori quadro elettrico idrico autoclave serbatoio stufa caminetto canna fumaria lavabo lavello bidet
+vaso piatto frigo lavatrice divano tavolo armadi mobile sottoscala sopra vista dall alto zona giorno notte
+ingombro proiezione sporto aggetto pensilina cornicione fabbricati adiacente adiacenti limitrofo limitrofi
+esclusiva pertinenze accessorio accessori principale secondario secondaria
+"""
+VOCI = frozenset(_VOCI.split())
+_RADICI = frozenset(v[:-1] for v in VOCI if len(v) >= 5)
+# parole che dicono «questa è la pianta di una casa»: ne serve almeno una, altrimenti può essere una mappa o altro
+_AMBIENTI = frozenset("""cucina cucinino cucinotto cottura bagno bagni doccia antibagno camera camere cameretta letto
+soggiorno pranzo salone sala salotto tinello ingresso corridoio disimpegno ripostiglio lavanderia studio balcone
+terrazzo terrazza loggia veranda portico cantina soffitta sottotetto locale sgombero deposito magazzino garage
+autorimessa cortile corte giardino vano scala piano pianta negozio ufficio laboratorio""".split())
+# dopo queste parole viene il nome di una strada o di un paese (anche «via Giuseppe Garibaldi»): non è il nome di qualcuno
+# le stanze di dentro: tra più pagine pronte vince quella che ne nomina di più (l'appartamento, non il lastrico o il box)
+_STANZE = frozenset("""cucina cucinino cottura bagno bagni doccia camera camere cameretta letto soggiorno pranzo salone
+sala salotto tinello ingresso corridoio disimpegno ripostiglio lavanderia studio""".split())
+_LUOGO = re.compile(r"\b(via|viale|vicolo|piazza|piazzale|piazzetta|largo|corso|strada|stradone|contrada|localita|loc|"
+                    r"lungomare|lungotevere|lungarno|salita|discesa|traversa|borgo|frazione|rione|calle|"
+                    r"comune\s+di|provincia\s+di|provinciale\s+di|prov|ufficio\s+di)\b\.?")
+_DOPO_LUOGO = 4            # quante parole dopo la parola di luogo passano senza controllo
+
+# il nome della provincia dell'asta si legge spesso sul disegno («Ufficio provinciale di Latina»): non è il nome di nessuno
+PROVINCE = dict(p.split("=") for p in """AG=agrigento AL=alessandria AN=ancona AO=aosta AP=ascoli,piceno AQ=aquila AR=arezzo
+AT=asti AV=avellino BA=bari BG=bergamo BI=biella BL=belluno BN=benevento BO=bologna BR=brindisi BS=brescia
+BT=barletta,andria,trani BZ=bolzano CA=cagliari CB=campobasso CE=caserta CH=chieti CL=caltanissetta CN=cuneo CO=como
+CR=cremona CS=cosenza CT=catania CZ=catanzaro EN=enna FC=forli,cesena FE=ferrara FG=foggia FI=firenze FM=fermo
+FR=frosinone GE=genova GO=gorizia GR=grosseto IM=imperia IS=isernia KR=crotone LC=lecco LE=lecce LI=livorno LO=lodi
+LT=latina LU=lucca MB=monza,brianza MC=macerata ME=messina MI=milano MN=mantova MO=modena MS=massa,carrara MT=matera
+NA=napoli NO=novara NU=nuoro OR=oristano PA=palermo PC=piacenza PD=padova PE=pescara PG=perugia PI=pisa PN=pordenone
+PO=prato PR=parma PT=pistoia PU=pesaro,urbino PV=pavia PZ=potenza RA=ravenna RC=reggio,calabria RE=reggio,emilia
+RG=ragusa RI=rieti RM=roma RN=rimini RO=rovigo SA=salerno SI=siena SO=sondrio SP=spezia SR=siracusa SS=sassari
+SU=sardegna SV=savona TA=taranto TE=teramo TN=trento TO=torino TP=trapani TR=terni TS=trieste TV=treviso UD=udine
+VA=varese VB=verbania VC=vercelli VE=venezia VI=vicenza VR=verona VT=viterbo VV=vibo,valentia""".split())
+
+
+def luoghi_di(sigla: str = "", comune: str = "") -> tuple:
+    """Le parole del comune e della provincia dell'asta, come le confronta il controllo (minuscole, senza accenti)."""
+    parole = re.findall(r"[a-z]{4,}", piano(comune)) + PROVINCE.get((sigla or "").upper(), "").split(",")
+    return tuple(sorted({w for w in parole if w}))
+
+
+_N = "0-9LMNPQRSTUVOIZBG"  # cifre, lettere dell'omocodia e lettere che un lettore scambia per cifre
+_CF = re.compile(r"[A-Z]{6}[%s]{2}[A-EHLMPRST][%s]{2}[A-Z][%s]{3}[A-Z]" % (_N, _N, _N))
+_CF_PEZZO = re.compile(r"[A-Z]{6}[0-9]{2}[A-EHLMPRST][0-9]{2}")      # cognome, nome, anno, mese, giorno: basta questo
+
+_PAROLE = [
+    ("la parola richiedente, intestatario o ditta", re.compile(
+        r"richiedent|intestat|\bditta\b|\beredi\b|coniug|\bnat[oa]\s+(a|il)\b|\bresidente\b|cod\w*\.?\s*fisc|\bc\.\s?f\.?\s*:")),
+    ("firma digitale", re.compile(r"firmat\w*\s*da|emess\w*\s*da|arubapec|serial\s*#|namirial|infocert")),
+    ("tecnico, firma o timbro", re.compile(
+        r"\bfirma\b|firmat|\btimbro|\bil\s+tecnico|tecnico\s+(incaricato|rilevatore|redattore|abilitato)|progettist|"
+        r"redatt[oa]\s+da|compilat|dichiarant|sottoscritt|iscritt\w*\s+all|\balbo\b|ordine\s+degli|collegio\s+dei|"
+        r"\bin\s+fede\b|\bdirettore\b|\bnotai|\bc\.?\s?t\.?\s?u\b|\bcustode\b|\bdelegat|\bperit[oi]\b|consulente|"
+        r"architett|geometra|ingegner")),
+    ("marchio o scritta di un sito", re.compile(
+        r"www\.|https?:|\b[a-z0-9-]{3,}\.(it|com|net|eu|org)\b|[\w.]+@[\w.]+\.[a-z]{2,}|aste\s*giudiziarie|astegiudiziarie|"
+        r"astalegale|fallco|asteannunci|\bivg\b|portale\s+delle\s+vendite|tribunal|giustizia|copyright|riproduzione\s+vietata")),
+    ("telefono", re.compile(r"\b(tel|cell|fax)\b\.?\s*:?\s*\+?\d|\b3\d{2}[\s./-]?\d{6,7}\b")),
+]
+_TITOLO = re.compile(r"\b(geom|arch|ing|dott|dr|sig|sigg|sigra|avv|rag|prof)\b\.?\s*(?:ra\b\.?\s*|ri\b\.?\s*)?([a-z']{3,})")
+_PROPRIETA = re.compile(r"propriet\w*'?\s+(?:(?:di|del|della|dei|degli|delle|dell|d)\b'?\s*)*([a-z']{3,})")
+_PAROLA = re.compile(r"[a-z']{4,}")
+FIDUCIA_MINIMA = 0.3       # sotto, una riga di Vision è quasi sempre un pezzo di disegno scambiato per lettere
+
+
+def _distanza(a: str, b: str, tetto: int) -> int:
+    """Quante lettere cambiano tra due parole (Levenshtein), fermandosi a tetto + 1."""
+    if abs(len(a) - len(b)) > tetto:
+        return tetto + 1
+    prima = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        riga = [i]
+        for j, cb in enumerate(b, 1):
+            riga.append(min(prima[j] + 1, riga[j - 1] + 1, prima[j - 1] + (ca != cb)))
+        if min(riga) > tetto:
+            return tetto + 1
+        prima = riga
+    return prima[-1]
+
+
+def _vicina(p: str, voci) -> bool:
+    """Un lettore sbaglia una lettera («leito», «pannelui»): fino a 4 lettere deve essere uguale, da 5 ne passa una
+    sbagliata, da 10 due. Così un nome corto non passa per somiglianza."""
+    tetto = 0 if len(p) < 5 else 1 if len(p) < 10 else 2
+    return tetto > 0 and any(_distanza(p, v, tetto) <= tetto for v in voci if len(v) >= 5)
+
+
+def nota(parola: str, luoghi=()) -> bool:
+    """La parola è una voce da planimetria (anche al plurale, al femminile o con una lettera letta male) oppure il
+    nome del comune o della provincia dell'asta?"""
+    p = parola.strip("'")
+    if "'" in p:                                     # «all'ufficio», «dell'immobile»: conta quello che viene dopo
+        p = p.split("'")[-1]
+    return len(p) < 4 or p in VOCI or p[:-1] in _RADICI or p in luoghi or _vicina(p, VOCI)
+
+
+def codice_fiscale(testo: str) -> bool:
+    """Un codice fiscale, intero o a pezzi, anche scritto con gli spazi o con cifre lette come lettere."""
+    s = re.sub(r"[^A-Z0-9]", "", testo.upper())
+    if _CF_PEZZO.search(s):
+        return True
+    for m in _CF.finditer(s):
+        t = m.group(0)
+        if sum(c.isdigit() for c in t[6:8] + t[9:11] + t[12:15]) >= 3:
+            return True
+    return False
+
+
+def parole_ignote(testo: str, luoghi=()) -> list[str]:
+    """Le parole intere che non sono voci da planimetria né il nome di una strada o di un paese."""
+    t = piano(testo)
+    libere = set()                                   # posizioni (inizio) delle parole coperte da «via …», «comune di …»
+    for m in _LUOGO.finditer(t):
+        for k, p in enumerate(re.finditer(r"[a-z']+", t[m.end():])):
+            if k >= _DOPO_LUOGO:
+                break
+            libere.add(m.end() + p.start())
+    pezzi = list(re.finditer(r"[a-z']+", t))         # una parola letta a pezzi: «cu cina», «sc he da»
+    for n in (2, 3):
+        for k in range(len(pezzi) - n + 1):
+            unita = "".join(x.group(0) for x in pezzi[k:k + n])
+            if len(unita) >= 5 and (unita in VOCI or unita[:-1] in _RADICI):
+                libere.update(x.start() for x in pezzi[k:k + n])
+    return [m.group(0) for m in _PAROLA.finditer(t) if m.start() not in libere and not nota(m.group(0), luoghi)]
+
+
+# parole vietate lunghe: valgono anche con una o due lettere lette male («riuhiedente», «geornetra»)
+_VIETATE_LUNGHE = ("richiedente", "intestatario", "intestato", "intestata", "geometra", "architetto", "ingegnere",
+                   "tribunale", "consulente", "dichiarante", "progettista", "sottoscritto", "compilata", "compilato")
+
+
+def segnale(testo: str, luoghi=()) -> str | None:
+    """Il segnale forte che fa scartare, da qualunque lettore e rotazione venga, oppure None. Mai il testo letto."""
+    if codice_fiscale(testo):
+        return "codice fiscale"
+    t = piano(testo)
+    for motivo, rx in _PAROLE:
+        if rx.search(t):
+            return motivo
+    for p in re.findall(r"[a-z]{8,}", t):
+        if p in VOCI or p[:-1] in _RADICI:
+            continue
+        if _vicina(p, _VIETATE_LUNGHE[:4]):
+            return "la parola richiedente, intestatario o ditta"
+        if _vicina(p, _VIETATE_LUNGHE[4:]):
+            return "tecnico, firma o timbro"
+    m = _TITOLO.search(t)
+    if m and not nota(m.group(2), luoghi):
+        return "titolo seguito da un nome"
+    m = _PROPRIETA.search(t)
+    if m and not nota(m.group(1), luoghi):
+        return "proprietà seguita da un nome"
+    return None
+
+
+def innocua(testo: str, luoghi=()) -> bool:
+    """La lettura spiega la scritta senza dubbi: nessuna parola ignota e almeno una voce nota, oppure soprattutto
+    numeri e sigle («H = 2,70», «W.C.», «mq 12»). Una lettura vuota o di sole letterine non spiega niente."""
+    if segnale(testo, luoghi) or parole_ignote(testo, luoghi):
+        return False
+    t = piano(testo)
+    if any(len(p.strip("'")) >= 4 for p in _PAROLA.findall(t)):
+        return True                                  # c'è almeno una parola intera, ed è nota
+    lettere, cifre = sum(c.isalpha() for c in t), sum(c.isdigit() for c in t)
+    return cifre >= 1 and lettere <= 2 * cifre + 3 or (2 <= lettere <= 6 and "." in t)
+
+
+def motivo_riga(testo: str, fiducia: float = 1.0, parole: bool = True, luoghi=()) -> str | None:
+    """Perché questa riga, letta dritta, fa scartare la planimetria, oppure None. Il motivo non riporta mai il testo."""
+    m = segnale(testo, luoghi)
+    if m:
+        return m
+    if parole and fiducia >= FIDUCIA_MINIMA and parole_ignote(testo, luoghi):
+        return "scritta che non è una parola da planimetria"
+    return None
+
+
+def voci_di_casa(righe, luoghi=()) -> int:
+    """Quante voci diverse da pianta di casa sono state lette (cucina, bagno, piano…)."""
+    trovate = set()
+    for testo, *_ in righe:
+        for p in re.findall(r"[a-z']{4,}", piano(testo)):
+            if p in _AMBIENTI or p[:-1] + "a" in _AMBIENTI or p[:-1] + "o" in _AMBIENTI:
+                trovate.add(p[:-1])
+    return len(trovate)
+
+
+def stanze_nominate(righe) -> int:
+    """Quante volte le scritte nominano una stanza di dentro (cucina, letto, bagno… anche abbreviate: «cuc.», «sogg.»)."""
+    n = 0
+    for testo, *_ in righe:
+        for p in re.findall(r"[a-z]{3,}", piano(testo)):
+            n += p in _STANZE or p[:-1] + "a" in _STANZE or p[:-1] + "o" in _STANZE or p in ("cuc", "sogg", "dis", "disimp", "rip", "ripost", "ingr")
+    return n
+
+
+# ================================================================ 2. i lettori
+def _indietro(box, rot, W, H):
+    """Riquadro letto sull'immagine girata di rot gradi (PIL, antiorario) riportato sull'immagine dritta W×H."""
+    x0, y0, x1, y1 = box
+    if rot == 0:
+        return box
+    if rot == 90:
+        return (W - y1, x0, W - y0, x1)
+    if rot == 180:
+        return (W - x1, H - y1, W - x0, H - y0)
+    return (y0, H - x1, y1, H - x0)          # 270
+
+
+def _vision(im):
+    """[(testo, (x0, y0, x1, y1), fiducia, verso)] letto da Vision (macOS, in locale). verso: di quanti gradi la
+    scritta è girata in senso orario rispetto all'immagine (0 dritta, 90 dall'alto in basso, 180 capovolta, 270)."""
+    import objc
+    with objc.autorelease_pool():        # senza, in un giro lungo la memoria di Vision cresce fino all'abort (#118)
+        import Quartz
+        import Vision
+        from Foundation import NSURL
+        f = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+        f.close()
+        try:
+            im.save(f.name)
+            src = Quartz.CGImageSourceCreateWithURL(NSURL.fileURLWithPath_(f.name), None)
+            cg = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+            req = Vision.VNRecognizeTextRequest.alloc().init()
+            req.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+            req.setRecognitionLanguages_(["it-IT"])
+            req.setUsesLanguageCorrection_(False)
+            Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg, None).performRequests_error_([req], None)
+        finally:
+            os.unlink(f.name)
+        W, H = im.size
+        out = []
+        for o in req.results() or []:
+            c = o.topCandidates_(1)[0]
+            b = o.boundingBox()
+            x0, y1 = b.origin.x * W, (1 - b.origin.y) * H
+            a, z = o.topLeft(), o.topRight()            # da dove a dove va la riga: dice il verso della scritta
+            verso = int(round(np.degrees(np.arctan2(-(z.y - a.y) * H, (z.x - a.x) * W)) / 90.0)) % 4 * 90
+            out.append((str(c.string()), (x0, y1 - b.size.height * H, x0 + b.size.width * W, y1), float(c.confidence()), verso))
+        return out
+
+
+def _tesseract_c():
+    return shutil.which("tesseract") or next((p for p in ("/usr/local/bin/tesseract", "/opt/homebrew/bin/tesseract") if os.path.exists(p)), None)
+
+
+def _tesseract(im):
+    """[(testo della riga, riquadro, fiducia 0-1)] letto da Tesseract; [] se non è installato."""
+    prog = _tesseract_c()
+    if not prog:
+        return []
+    f = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+    f.close()
+    try:
+        im.save(f.name)
+        r = subprocess.run([prog, f.name, "stdout", "--psm", "11", "-l", "ita", "tsv"], capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    finally:
+        os.unlink(f.name)
+    righe = {}
+    for riga in r.stdout.splitlines()[1:]:
+        c = riga.split("\t")
+        if len(c) < 12 or c[0] != "5" or not c[11].strip():
+            continue
+        try:
+            conf, x, y, w, h = float(c[10]), int(c[6]), int(c[7]), int(c[8]), int(c[9])
+        except ValueError:
+            continue
+        if conf < 55:
+            continue
+        righe.setdefault((c[2], c[3], c[4]), []).append((c[11], x, y, x + w, y + h, conf))
+    out = []
+    for parole in righe.values():
+        out.append((" ".join(p[0] for p in parole), (min(p[1] for p in parole), min(p[2] for p in parole),
+                                                     max(p[3] for p in parole), max(p[4] for p in parole)),
+                    min(p[5] for p in parole) / 100))
+    return out
+
+
+def leggi(im, tesseract: bool = True):
+    """Tutte le scritte dell'immagine: [(testo, fiducia, lettore, riquadro sull'immagine data, verso della scritta)].
+    Vision e Tesseract nelle quattro rotazioni, sull'immagine portata a 2200-3200 px. Vision legge da sola le scritte
+    di fianco, ma tra dritto e capovolto sceglie un verso solo per tutta la pagina: una scritta capovolta in mezzo a
+    scritte dritte la legge male in ogni rotazione. Tesseract invece la legge quando la pagina è girata dalla sua parte."""
+    g = im.convert("RGB")
+    W, H = g.size
+    k = 1.0
+    if max(W, H) < 2200:
+        k = min(3.0, 2200 / max(W, H))
+    elif max(W, H) > 3200:
+        k = 3200 / max(W, H)
+    if k != 1.0:
+        g = g.resize((max(1, round(W * k)), max(1, round(H * k))), Image.LANCZOS)
+    w, h = g.size
+    out = []
+    for rot in (0, 90, 180, 270):
+        r = g.rotate(rot, expand=True) if rot else g
+        for t, b, f, verso in _vision(r):
+            x0, y0, x1, y1 = _indietro(b, rot, w, h)
+            out.append((t, f, "vision", (x0 / k, y0 / k, x1 / k, y1 / k), (verso + rot) % 360))
+        if tesseract:
+            for t, b, f in _tesseract(r.convert("L")):
+                x0, y0, x1, y1 = _indietro(b, rot, w, h)
+                out.append((t, f, "tesseract", (x0 / k, y0 / k, x1 / k, y1 / k), rot))
+    return out
+
+
+# ================================================================ 3. il disegno: coperture, ritaglio, firme e timbri
+def _cv():
+    import cv2
+    return cv2
+
+
+def coperture(pulita: Image.Image, originale: Image.Image | None = None) -> np.ndarray:
+    """Maschera (vero = coperto di nero dalla prima pulizia), grande come la pagina pulita.
+    Con l'originale: è coperto ciò che nella pulita è nero e nell'originale no (più l'interno: le lettere sotto il nero).
+    Senza: i blocchi neri pieni e squadrati (i muri spessi di un disegno non lo sono)."""
+    cv2 = _cv()
+    p = np.asarray(pulita.convert("L"))
+    if originale is not None:
+        o = np.asarray(originale.convert("L").resize(pulita.size, Image.BILINEAR))
+        m = ((p < 48) & (o > 96)).astype(np.uint8)
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        pieno = np.zeros_like(m)
+        contorni, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in contorni:
+            if cv2.contourArea(c) >= 60:
+                cv2.drawContours(pieno, [c], -1, 1, thickness=cv2.FILLED)
+        return cv2.dilate(pieno, np.ones((5, 5), np.uint8)).astype(bool)
+    m = cv2.morphologyEx((p < 32).astype(np.uint8), cv2.MORPH_OPEN, np.ones((11, 11), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    etichette = cv2.connectedComponents(m, connectivity=8)[1]
+    out = np.zeros_like(m)
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if a >= 300 and a >= 0.72 * w * h and min(w, h) >= 14:
+            out[etichette == i] = 1
+    return cv2.dilate(out, np.ones((5, 5), np.uint8)).astype(bool)
+
+
+def _inchiostro(g: np.ndarray) -> np.ndarray:
+    """Il tratto scuro su fondo chiaro (uint8 0/1), anche nelle scansioni grigie."""
+    cv2 = _cv()
+    soglia, _ = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return (g < min(185, max(110, soglia))).astype(np.uint8)
+
+
+def _lavoro(im: Image.Image, lato: int = 1500):
+    """La pagina in grigio a una misura comoda per i conti, e quanto è stata rimpicciolita."""
+    g = im.convert("L")
+    k = min(1.0, lato / max(g.size))
+    if k < 1.0:
+        g = g.resize((max(1, round(g.size[0] * k)), max(1, round(g.size[1] * k))), Image.LANCZOS)
+    return np.asarray(g), k
+
+
+def _tratto(im: Image.Image, lato: int = 1500):
+    """Il tratto della pagina (0/1) alla misura di lavoro, e quanto è stata rimpicciolita. Si decide a piena misura che
+    cosa è tratto e poi si rimpicciolisce tenendo anche le righe di un pixel: le cornici sottili dei moduli non spariscono."""
+    cv2 = _cv()
+    g = np.asarray(im.convert("L"))
+    pieno = _inchiostro(g)
+    k = min(1.0, lato / max(g.shape))
+    if k < 1.0:
+        W, H = max(1, round(g.shape[1] * k)), max(1, round(g.shape[0] * k))
+        pieno = (cv2.resize(pieno.astype(np.float32), (W, H), interpolation=cv2.INTER_AREA) > 0.12).astype(np.uint8)
+    return pieno, k
+
+
+def _righe_lunghe(ink: np.ndarray) -> list[tuple]:
+    """Le righe dritte lunghe più di metà pagina (0,58): [(x0, y0, x1, y1)], anche storte fino a 6 gradi (le
+    scansioni). Sono cornici, riquadri e strisce del modulo, oppure i muri più lunghi di un disegno a tutta pagina."""
+    cv2 = _cv()
+    H, W = ink.shape
+    u = (W + H) / 200.0
+    trovate = cv2.HoughLinesP(ink * 255, 1, np.pi / 360, threshold=int(0.15 * min(W, H)), minLineLength=int(0.35 * min(W, H)),
+                              maxLineGap=int(1.5 * u))
+    out = []
+    for x0, y0, x1, y1 in (trovate.reshape(-1, 4) if trovate is not None else []):
+        x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        if dx >= 0.58 * W and dy <= 0.105 * dx:
+            out.append((min(x0, x1), y0 if x0 <= x1 else y1, max(x0, x1), y1 if x0 <= x1 else y0))
+        elif dy >= 0.58 * H and dx <= 0.105 * dy:
+            out.append((x0 if y0 <= y1 else x1, min(y0, y1), x1 if y0 <= y1 else x0, max(y0, y1)))
+    return out
+
+
+def _muro(righe, misura, attorno=None, spesso: int = 5) -> np.ndarray:
+    """Le righe lunghe disegnate (0/1). Con attorno = (x0, y0, x1, y1) solo quelle che sporgono dal riquadro da tutte e
+    due le parti: una cornice è più lunga del disegno che contiene, un muro del disegno no."""
+    cv2 = _cv()
+    H, W = misura
+    u = (W + H) / 200.0
+    out = np.zeros((H, W), np.uint8)
+    for x0, y0, x1, y1 in righe:
+        if attorno is not None:
+            orizzontale = abs(x1 - x0) >= abs(y1 - y0)
+            if orizzontale and not (x0 <= attorno[0] - u and x1 >= attorno[2] + u):
+                continue
+            if not orizzontale and not (y0 <= attorno[1] - u and y1 >= attorno[3] + u):
+                continue
+        cv2.line(out, (x0, y0), (x1, y1), 1, thickness=spesso)
+    return out
+
+
+def _pezzo_di_cornice(pezzo: np.ndarray, W: int, H: int) -> bool:
+    """Un pezzo di cornice che le righe lunghe non hanno preso (tratteggiata, interrotta da una copertura): lungo almeno
+    quattro decimi della pagina e fatto solo di tratti lungo i bordi del proprio riquadro (una I, una L, una C, un
+    rettangolo vuoto). Una stanza sola e vuota è fatta uguale, ma è piccola."""
+    h, w = pezzo.shape
+    if max(w / W, h / H) < 0.4:
+        return False
+    bx, by = max(3, int(0.035 * w)), max(3, int(0.035 * h))
+    dentro = pezzo[by:h - by, bx:w - bx]
+    return float(dentro.sum()) <= 0.08 * float(pezzo.sum())
+
+
+def _passa(muro: np.ndarray, a, b) -> bool:
+    """Dal riquadro a al riquadro b si va senza scavalcare una riga lunga? (si guarda il segmento tra i punti più vicini)"""
+    ax = min(max(b[0], a[0]), a[2]) if b[0] > a[2] or b[2] < a[0] else (max(a[0], b[0]) + min(a[2], b[2])) / 2
+    ay = min(max(b[1], a[1]), a[3]) if b[1] > a[3] or b[3] < a[1] else (max(a[1], b[1]) + min(a[3], b[3])) / 2
+    bx = min(max(ax, b[0]), b[2])
+    by = min(max(ay, b[1]), b[3])
+    n = int(max(abs(bx - ax), abs(by - ay))) + 1
+    xs = np.clip(np.linspace(ax, bx, n).astype(int), 0, muro.shape[1] - 1)
+    ys = np.clip(np.linspace(ay, by, n).astype(int), 0, muro.shape[0] - 1)
+    return not muro[ys, xs].any()
+
+
+def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list | None = None):
+    """Il riquadro del disegno nella pagina: (x0, y0, x1, y1) in pixel della pagina, oppure None se non si trova.
+
+    Si tolgono le coperture nere, le macchie piene (ombre di scansione, foto) e le righe lunghe (cornici e strisce del
+    modulo, muri lunghi). Dei pezzi di tratto che restano, il più carico è il disegno; ci si aggiungono gli altri pezzi
+    grandi vicini (altri piani, il box) e le scritte piccole vicine («PIANO PRIMO», «H = 2,70»), ma senza scavalcare
+    una riga lunga che sporge dal disegno (una cornice), e non i cerchi (timbri), né le scritte attaccate a una
+    copertura o sul bordo della pagina."""
+    cv2 = _cv()
+    ink, k = _tratto(pagina)
+    H, W = ink.shape
+    u = (W + H) / 200.0                                    # l'1% della pagina
+    cop = np.zeros_like(ink)
+    if coperto is not None:
+        cop = cv2.resize(coperto.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST)
+        ink[cv2.dilate(cop, np.ones((7, 7), np.uint8)) > 0] = 0
+    d = max(3, int(2.2 * u))                               # macchie piene più larghe di un muro: via
+    pieno = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((d, d), np.uint8))
+    if pieno.any():
+        ink[cv2.dilate(pieno, np.ones((d, d), np.uint8)) > 0] = 0
+    lunghe = _righe_lunghe(ink)
+    resto = cv2.morphologyEx(ink & (1 - _muro(lunghe, (H, W), spesso=max(3, int(0.5 * u)))), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, etichette, st, _ = cv2.connectedComponentsWithStats(resto, 8)
+    grandi, piccoli, sottili = [], np.zeros_like(resto), []
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if max(w, h) >= 12 * u and min(w, h) < 2.5 * u:
+            sottili.append((x, y, x + w, y + h))            # un muro o una riga: si vede dopo se tocca il disegno
+        elif (w >= 5 * u and h >= 5 * u) or (max(w, h) >= 12 * u and min(w, h) >= 2.5 * u):
+            pezzo = (etichette[y:y + h, x:x + w] == i).astype(np.uint8)
+            if _pezzo_di_cornice(pezzo, W, H):
+                continue
+            cont, _ = cv2.findContours(pezzo, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            guscio = cv2.convexHull(np.vstack(cont))
+            per = cv2.arcLength(guscio, True)
+            tondo = 4 * np.pi * cv2.contourArea(guscio) / (per * per) if per else 0
+            if tondo > 0.86 and 0.8 <= w / h <= 1.25 and max(w, h) <= 26 * u:
+                continue                                    # un cerchio: timbro o rosa dei venti, non il disegno
+            grandi.append(((x, y, x + w, y + h), a))
+        elif a >= 5 and max(w, h) <= 12 * u:
+            piccoli[etichette == i] = 1
+    if not grandi:
+        return None
+    area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    primo, carico = max(grandi, key=lambda p: p[1])
+    if spia is not None:
+        spia.append({"misura": (W, H), "righe": lunghe, "grandi": grandi, "primo": primo})
+    x0, y0, x1, y1 = primo
+    cambia = True
+    while cambia:                                           # gli altri pezzi di disegno, se vicini
+        cambia = False
+        muro = _muro(lunghe, (H, W), (x0, y0, x1, y1))
+        for b, a in grandi:
+            if (b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1) or (area(b) < 0.06 * area(primo) and a < 0.1 * carico):
+                continue
+            if (max(x0 - b[2], b[0] - x1, 0) <= 9 * u and max(y0 - b[3], b[1] - y1, 0) <= 9 * u
+                    and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, (x0, y0, x1, y1), b)):
+                x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+                cambia = True
+                break
+    # i muri lunghi tolti all'inizio e le righe sottili: rientrano se toccano il disegno e non ne sporgono (non sono cornici)
+    for _ in range(2):
+        for b in sottili + [(min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3])) for r in lunghe]:
+            tocca = b[0] <= x1 + 2.5 * u and b[2] >= x0 - 2.5 * u and b[1] <= y1 + 2.5 * u and b[3] >= y0 - 2.5 * u
+            dentro = b[0] >= x0 - 4 * u and b[2] <= x1 + 4 * u and b[1] >= y0 - 4 * u and b[3] <= y1 + 4 * u
+            if tocca and dentro:
+                x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+    muro = _muro(lunghe, (H, W), (x0, y0, x1, y1))
+    dd = max(3, int(1.4 * u))                               # le scritte piccole lì vicino
+    gruppi = cv2.dilate(piccoli, np.ones((dd, dd), np.uint8))
+    lato = int(4 * u) | 1
+    vicino_al_nero = cv2.dilate(cop, np.ones((lato, lato), np.uint8)) if cop.any() else None
+    n2, _, st2, _ = cv2.connectedComponentsWithStats(gruppi, 8)
+    ex0, ey0, ex1, ey1 = x0, y0, x1, y1
+    for i in range(1, n2):
+        x, y, w, h, _ = (int(v) for v in st2[i])
+        b = (x, y, x + w, y + h)
+        if max(w, h) > 45 * u or min(w, h) > 9 * u:
+            continue
+        if x < 1.5 * u or y < 1.5 * u or x + w > W - 1.5 * u or y + h > H - 1.5 * u:
+            continue                                        # sul bordo della pagina: intestazioni e piè di pagina
+        if vicino_al_nero is not None and vicino_al_nero[y:y + h, x:x + w].any():
+            continue                                        # attaccata a una copertura: era la riga di un nome
+        if muro[y:y + h, x:x + w].any():
+            continue                                        # a cavallo di una cornice: è una scritta del modulo
+        if max(x0 - b[2], b[0] - x1, 0) <= 7 * u and max(y0 - b[3], b[1] - y1, 0) <= 7 * u and _passa(muro, (x0, y0, x1, y1), b):
+            ex0, ey0, ex1, ey1 = min(ex0, x), min(ey0, y), max(ex1, x + w), max(ey1, y + h)
+    m = int(1.5 * u)
+    x0, y0, x1, y1 = max(0, ex0 - m), max(0, ey0 - m), min(W, ex1 + m), min(H, ey1 + m)
+    if x1 - x0 < 12 * u or y1 - y0 < 12 * u:
+        return None
+    return (int(x0 / k), int(y0 / k), min(pagina.size[0], int(np.ceil(x1 / k))), min(pagina.size[1], int(np.ceil(y1 / k))))
+
+
+def non_disegno(im: Image.Image) -> str | None:
+    """Motivo per cui il ritaglio non è un disegno a tratto (una foto, una mappa a colori, una pagina vuota), oppure None."""
+    g, _ = _lavoro(im, 900)
+    tratto = float(_tratto(im, 900)[0].mean())
+    if float((g > 200).mean()) < 0.55:
+        return "non è un disegno a tratto (foto o pagina scura)"
+    if tratto < 0.004:
+        return "ritaglio quasi vuoto"
+    if tratto > 0.35:
+        return "troppo nero nel ritaglio"
+    return None
+
+
+def stanze(im: Image.Image) -> tuple[int, float]:
+    """Quante stanze chiuse ha il disegno (zone bianche chiuse dal tratto, grandi almeno il 3 per mille del ritaglio e
+    non più dell'85%) e quanta parte del ritaglio occupano tutte insieme (il riquadro che le contiene). Una pianta ne ha
+    almeno una; una cornice aperta con due scritte, un pezzo di modulo o una mappa di sole linee no."""
+    cv2 = _cv()
+    ink, _ = _tratto(im, 1200)
+    ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    H, W = ink.shape
+    n, et, st, _ = cv2.connectedComponentsWithStats((1 - ink).astype(np.uint8), 4)
+    chiuse = []
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if x == 0 or y == 0 or x + w >= W or y + h >= H:
+            continue                                        # tocca il bordo: è il fuori
+        if 0.003 * W * H <= a <= 0.85 * W * H:
+            chiuse.append((x, y, x + w, y + h))
+    if not chiuse:
+        return 0, 0.0
+    x0, y0 = min(b[0] for b in chiuse), min(b[1] for b in chiuse)
+    x1, y1 = max(b[2] for b in chiuse), max(b[3] for b in chiuse)
+    return len(chiuse), (x1 - x0) * (y1 - y0) / float(W * H)
+
+
+def _sovrapposto(a, b) -> float:
+    """Quanta parte del riquadro a sta dentro il riquadro b (0-1)."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    return w * h / max(1.0, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+def scritte(im: Image.Image, px_mm: float, coperto: np.ndarray | None = None):
+    """Dove nel ritaglio c'è qualcosa di scritto, guardando il tratto e non i lettori: [(riquadro, tipo)] in pixel del
+    ritaglio. tipo «riga»: almeno quattro segni grandi come lettere, in fila; «corsivo»: un segno solo, lungo e
+    ondulato, staccato dal disegno (una parola a mano, una firma). I muri, le scale e i retini fanno pezzi grandi e
+    non contano; i trattini di una linea tratteggiata sono troppo sottili."""
+    cv2 = _cv()
+    g0 = np.asarray(im.convert("L"))
+    k = min(1.0, 6.0 / px_mm) if px_mm > 0 else 1.0        # si lavora a 6 px per millimetro (150 dpi)
+    g = cv2.resize(g0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1.0 else g0
+    mm = px_mm * k
+    H, W = g.shape
+    ink = _inchiostro(g)
+    if coperto is not None and coperto.any():
+        c = cv2.resize(coperto.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST)
+        ink[cv2.dilate(c, np.ones((5, 5), np.uint8)) > 0] = 0
+    n, et, st, cen = cv2.connectedComponentsWithStats(ink, 8)
+    out, lettere, centri = [], np.zeros_like(ink), {}
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if 1.0 * mm <= max(w, h) <= 7 * mm and min(w, h) >= 0.45 * mm and a >= 4:
+            lettere[et == i] = 1
+            centri[i] = (cen[i][0], cen[i][1], max(w, h))
+        elif 9 * mm < max(w, h) <= 90 * mm and 1.5 * mm <= min(w, h) <= 35 * mm and a <= 0.22 * w * h:
+            pezzo = (et[y:y + h, x:x + w] == i).astype(np.uint8)
+            dritte = np.zeros_like(pezzo)
+            ll = cv2.HoughLinesP(pezzo * 255, 1, np.pi / 180, threshold=int(3 * mm), minLineLength=int(4 * mm), maxLineGap=2)
+            for a0, b0, a1, b1 in (ll.reshape(-1, 4) if ll is not None else []):
+                cv2.line(dritte, (int(a0), int(b0)), (int(a1), int(b1)), 1, thickness=3)
+            quota_dritta = float((pezzo & dritte).sum()) / max(1, int(pezzo.sum()))
+            cont, _ = cv2.findContours(pezzo, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            guscio = cv2.convexHull(np.vstack(cont))
+            per = cv2.arcLength(guscio, True)
+            tondo = 4 * np.pi * cv2.contourArea(guscio) / (per * per) if per else 0
+            if quota_dritta < 0.35 and tondo < 0.80:
+                out.append(((x / k, y / k, (x + w) / k, (y + h) / k), "corsivo"))
+    d = max(3, int(1.6 * mm))
+    gruppi = cv2.dilate(lettere, np.ones((d, d), np.uint8))
+    n2, et2, st2, _ = cv2.connectedComponentsWithStats(gruppi, 8)
+    membri = {}
+    for i, (cx, cy, alta) in centri.items():
+        membri.setdefault(int(et2[int(cy), int(cx)]), []).append((cx, cy, alta))
+    for j, pp in membri.items():
+        if j == 0 or len(pp) < 4:
+            continue
+        x, y, w, h, _ = (int(v) for v in st2[j])
+        if max(w, h) < 6 * mm:
+            continue
+        pti = np.array([(cx, cy) for cx, cy, _ in pp], dtype=np.float32)
+        pti -= pti.mean(axis=0)
+        traverso = float(np.sqrt(max(0.0, np.linalg.eigvalsh(np.cov(pti.T))[0])))      # quanto escono dalla riga
+        if traverso <= 0.75 * float(np.median([a for *_, a in pp])) or len(pp) >= 8:
+            out.append((((x + d // 2) / k, (y + d // 2) / k, (x + w - d // 2) / k, (y + h - d // 2) / k), "riga"))
+    return out
+
+
+def timbro(im: Image.Image, px_mm: float) -> bool:
+    """Un cerchio da 1,5 a 4,5 cm con tante letterine nella corona: può essere un timbro (la rosa dei venti no)."""
+    cv2 = _cv()
+    g0 = np.asarray(im.convert("L"))
+    k = min(1.0, 6.0 / px_mm) if px_mm > 0 else 1.0
+    g = cv2.resize(g0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1.0 else g0
+    mm = px_mm * k
+    ink = _inchiostro(g)
+    cerchi = cv2.HoughCircles(cv2.medianBlur(g, 5), cv2.HOUGH_GRADIENT, dp=1.5, minDist=12 * mm, param1=120, param2=55,
+                              minRadius=int(7.5 * mm), maxRadius=int(23 * mm))
+    for cx, cy, r in (cerchi[0][:8] if cerchi is not None else []):
+        corona = np.zeros_like(ink)
+        cv2.circle(corona, (int(cx), int(cy)), int(0.97 * r), 1, thickness=cv2.FILLED)
+        cv2.circle(corona, (int(cx), int(cy)), int(0.62 * r), 0, thickness=cv2.FILLED)
+        pezzi = cv2.connectedComponentsWithStats(ink & corona, 8)[2][1:]
+        lettere = [(x + w / 2, y + h / 2) for x, y, w, h, a in pezzi if 0.8 * mm <= max(w, h) <= 5 * mm and a >= 4]
+        spicchi = {int((np.degrees(np.arctan2(ly - cy, lx - cx)) % 360) // 30) for lx, ly in lettere}
+        if len(lettere) >= 14 and len(spicchi) >= 9:        # tante letterine tutto attorno: non un cerchio tagliato dai muri
+            return True
+    return False
+
+
+def rileggi(pezzo: Image.Image):
+    """Un pezzetto del ritaglio riletto ingrandito (solo Vision): per le scritte minuscole che alla prima non escono."""
+    k = max(1.0, min(4.0, 700 / max(1, max(pezzo.size))))
+    if k > 1.0:
+        pezzo = pezzo.resize((round(pezzo.size[0] * k), round(pezzo.size[1] * k)), Image.LANCZOS)
+    return leggi(pezzo, tesseract=False)
+
+
+def nomi_di_strada(righe) -> set[int]:
+    """Le letture (posizione in righe) che sono il nome di una strada scritto a lettere larghe attorno alla pianta: il
+    lettore legge «VIA» e il nome come due scritte separate. Vale solo se le due stanno sulla stessa riga, nello stesso
+    verso, a non più di dodici altezze di lettera, e il nome è al massimo di tre parole."""
+    vie = []
+    for t, f, lettore, b, verso in righe:
+        m = _LUOGO.fullmatch(re.sub(r"[\s.]+", "", piano(t)))
+        if lettore == "vision" and m and "di" not in m.group(0):
+            vie.append((b, verso))
+    fuori = set()
+    for k, (t, f, lettore, b, verso) in enumerate(righe):
+        if lettore != "vision" or len(re.findall(r"[a-z']+", piano(t))) > 3:
+            continue
+        for v, verso_v in vie:
+            if verso_v != verso or v == b:
+                continue
+            asse = 0 if verso in (0, 180) else 1            # 0: la scritta corre in orizzontale
+            alt = min(v[3 - asse] - v[1 - asse], b[3 - asse] - b[1 - asse])
+            sopra = min(v[3 - asse], b[3 - asse]) - max(v[1 - asse], b[1 - asse])
+            vuoto = max(v[asse], b[asse]) - min(v[2 + asse], b[2 + asse])
+            if alt > 0 and sopra >= 0.5 * alt and vuoto <= 12 * alt:
+                fuori.add(k)
+                break
+    return fuori
+
+
+def controlla(im: Image.Image, px_mm: float, righe, coperto: np.ndarray | None = None, luoghi=()) -> str | None:
+    """IL SECONDO CONTROLLO sul ritaglio. righe: quello che hanno letto i lettori (leggi). Motivo dello scarto o None.
+
+    1. Un segnale forte in una lettura qualsiasi (ogni lettore, ogni rotazione): codice fiscale, richiedente, tecnico,
+       firma, marchio, telefono, titolo o «proprietà» con un nome.
+    2. Un cerchio con le letterine tutto attorno (timbro).
+    3. Ogni scritta che si vede nel tratto (scritte) deve essere spiegata: tra le letture che le cadono sopra, quelle
+       innocue devono essere almeno quante quelle con una parola ignota. Se nessuna è innocua può essere un nome; se
+       non ce n'è nessuna, i lettori non la leggono. Le lettere che un lettore «vede» nei muri non contano. Il nome
+       di una strada scritto accanto a «VIA» (nomi_di_strada) è innocuo."""
+    for t, f, lettore, b, verso in righe:
+        m = segnale(t, luoghi)
+        if m:
+            return m
+    if timbro(im, px_mm):
+        return "cerchio con scritte: può essere un timbro"
+    strade = nomi_di_strada(righe)
+    for box, tipo in scritte(im, px_mm, coperto):
+        sopra = [k for k, (t, f, lettore, b, verso) in enumerate(righe)
+                 if lettore == "vision" and (_sovrapposto(box, b) >= 0.4 or _sovrapposto(b, box) >= 0.6)]
+        letture = [(righe[k][0], righe[k][1]) for k in sopra]
+        # le letture dello stesso punto (una dentro l'altra) si giudicano insieme: a maggioranza, perché la rotazione
+        # sbagliata legge parole a caso. Ma due scritte affiancate («proprietà» e, staccato, un nome) sono due punti:
+        # ognuno deve passare per conto suo.
+        capo = {k: k for k in sopra}
+
+        def radice(k):
+            while capo[k] != k:
+                k = capo[k]
+            return k
+        for i, k in enumerate(sopra):
+            for j in sopra[:i]:
+                if max(_sovrapposto(righe[k][3], righe[j][3]), _sovrapposto(righe[j][3], righe[k][3])) >= 0.5:
+                    capo[radice(k)] = radice(j)
+        punti = {}
+        for k in sopra:
+            voto = punti.setdefault(radice(k), [0, 0])
+            if k in strade or innocua(righe[k][0], luoghi):
+                voto[0] += 1
+            elif righe[k][1] >= 0.5 and parole_ignote(righe[k][0], luoghi):
+                voto[1] += 1
+        if any(buone for buone, dubbie in punti.values()) and all(buone >= dubbie for buone, dubbie in punti.values()):
+            continue
+        if not letture:                                     # nessuno l'ha letta: si rilegge da vicino, ingrandita
+            mx, my = max(20, int(0.6 * (box[2] - box[0]))), max(20, int(0.6 * (box[3] - box[1])))
+            pezzo = im.crop((max(0, int(box[0]) - mx), max(0, int(box[1]) - my), min(im.size[0], int(box[2]) + mx), min(im.size[1], int(box[3]) + my)))
+            vicine = [(t, f) for t, f, lettore, b, verso in rileggi(pezzo) if len(re.sub(r"\W", "", t)) >= 2]
+            for t, f in vicine:
+                m = segnale(t, luoghi)
+                if m:
+                    return m
+            if vicine and all(innocua(t, luoghi) or not (f >= 0.5 and parole_ignote(t, luoghi)) for t, f in vicine) and any(innocua(t, luoghi) for t, f in vicine):
+                continue
+            letture = vicine
+        if letture:
+            return "scritta che non è una parola da planimetria (può essere un nome)"
+        return "scritta a mano o firma che i lettori non leggono" if tipo == "corsivo" else "scritta che i lettori non leggono"
+    return None
+
+
+# ================================================================ 4. dall'asta alla candidata
+def _pagine_originale(percorso: Path, dpi: int = DPI_ORIGINALE):
+    """[(immagine RGB, pixel per millimetro)] delle pagine dell'originale (PDF o immagine; un foglio immagine si prende A4)."""
+    if percorso.suffix.lower() == ".pdf":
+        import pypdfium2 as pdfium
+        d = pdfium.PdfDocument(str(percorso))
+        try:
+            for i in range(min(len(d), 40)):
+                w_pt, h_pt = d[i].get_size()
+                s = min(dpi / 72, 4200 / max(w_pt, h_pt))
+                yield d[i].render(scale=s).to_pil().convert("RGB"), s * 72 / 25.4
+        finally:
+            d.close()
+    else:
+        im = Image.open(percorso)
+        im.load()
+        im = im.convert("RGB")
+        yield im, min(im.size) / 210.0
+
+
+def _somiglia(pulita: Image.Image, originale: Image.Image) -> float:
+    """Quanto la pagina pulita è la stessa pagina dell'originale (1 = identica), senza guardare le zone coperte: il
+    tratto dell'una deve cadere sul tratto dell'altra, e viceversa."""
+    cv2 = _cv()
+    pw, ph = pulita.size
+    ow, oh = originale.size
+    if abs(pw / ph - ow / oh) > 0.015 * (pw / ph):
+        return 0.0
+    misura = (500, round(500 * ph / pw))
+    p = np.asarray(pulita.convert("L").resize(misura, Image.LANCZOS))
+    o = np.asarray(originale.convert("L").resize(misura, Image.LANCZOS))
+    vale = cv2.erode((p > 60).astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+    tp, to = (p < 190) & vale, (o < 190) & vale
+    if tp.sum() < 50 or to.sum() < 50:
+        return 0.0
+    largo = np.ones((5, 5), np.uint8)
+    a = float((tp & (cv2.dilate(to.astype(np.uint8), largo) > 0)).sum()) / float(tp.sum())
+    b = float((to & (cv2.dilate(tp.astype(np.uint8), largo) > 0)).sum()) / float(to.sum())
+    return min(a, b)
+
+
+def in_grande(pulita: Image.Image, originali) -> tuple[Image.Image, np.ndarray, float, str]:
+    """La pagina pulita rifatta dall'originale più grande, con le stesse coperture: (immagine, maschera coperta, px per mm,
+    origine). Se l'originale non c'è, non è la stessa pagina o una copertura non torna, resta la pagina pulita com'è."""
+    cv2 = _cv()
+    meglio, quanto = None, 0.0
+    for im, px_mm in originali:
+        s = _somiglia(pulita, im)
+        if s > quanto:
+            meglio, quanto = (im, px_mm), s
+    if meglio is not None and quanto >= 0.85 and meglio[0].size[0] > pulita.size[0] * 1.15:
+        im, px_mm = meglio
+        cop = coperture(pulita, im)
+        grande = cv2.resize(cop.astype(np.uint8), im.size, interpolation=cv2.INTER_NEAREST)
+        grande = cv2.dilate(grande, np.ones((9, 9), np.uint8)).astype(bool)
+        a = np.asarray(im).copy()
+        a[grande] = 0
+        fatta = Image.fromarray(a)
+        # verifica: dove la pulita è nera piena, anche la pagina rifatta deve esserlo
+        nero = np.asarray(pulita.convert("L")) < 30
+        nero = cv2.erode(nero.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        rifatta = np.asarray(fatta.convert("L").resize(pulita.size, Image.BILINEAR))
+        if not nero.any() or float((rifatta[nero] > 110).mean()) < 0.002:
+            return fatta, grande, px_mm, "originale"
+    return pulita.convert("RGB"), coperture(pulita), pulita.size[0] / 210.0 if pulita.size[0] <= pulita.size[1] else pulita.size[0] / 297.0, "pagina pulita"
+
+
+def rifila(box, coperto: np.ndarray):
+    """Stringe il ritaglio se lungo un bordo c'è una fetta di copertura nera (il resto di un'intestazione coperta):
+    al massimo un decimo del lato per bordo, e solo le strisce coperte per più di un quarto."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    w, h = x1 - x0, y1 - y0
+    if w < 100 or h < 100:
+        return x0, y0, x1, y1
+    px, py = max(2, w // 200), max(2, h // 200)
+    for _ in range(20):
+        if coperto[y0:y0 + py, x0:x1].mean() <= 0.25:
+            break
+        y0 += py
+    for _ in range(20):
+        if coperto[y1 - py:y1, x0:x1].mean() <= 0.25:
+            break
+        y1 -= py
+    for _ in range(20):
+        if coperto[y0:y1, x0:x0 + px].mean() <= 0.25:
+            break
+        x0 += px
+    for _ in range(20):
+        if coperto[y0:y1, x1 - px:x1].mean() <= 0.25:
+            break
+        x1 -= px
+    return x0, y0, x1, y1
+
+
+def per_il_dossier(ritaglio: Image.Image) -> Image.Image:
+    """Il ritaglio come lo vuole il Dossier: grigio, non più largo di 1600 px, non più alto di 1,25 volte la larghezza
+    (si allarga il foglio con del bianco ai lati, così l'altezza a pagina 4 resta quella di Pomezia)."""
+    g = ritaglio.convert("L")
+    if g.size[0] > LARGHEZZA_MAX:
+        g = g.resize((LARGHEZZA_MAX, round(g.size[1] * LARGHEZZA_MAX / g.size[0])), Image.LANCZOS)
+    w, h = g.size
+    if h > PROPORZIONE_MAX * w:
+        larga = int(np.ceil(h / PROPORZIONE_MAX))
+        foglio = Image.new("L", (larga, h), 255)
+        foglio.paste(g, ((larga - w) // 2, 0))
+        g = foglio
+        if g.size[0] > LARGHEZZA_MAX:
+            g = g.resize((LARGHEZZA_MAX, round(g.size[1] * LARGHEZZA_MAX / g.size[0])), Image.LANCZOS)
+    return g
+
+
+def salva(im: Image.Image, percorso: Path) -> Path:
+    """Scrive la candidata (PNG; se pesa troppo, meno grigi e poi più piccola). Mai nella cartella del Dossier."""
+    if VIETATA in str(percorso.resolve()):
+        raise PermissionError("in «%s» entra solo quello che Daniele approva: questo programma non ci scrive" % VIETATA)
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    for grigi, lato in ((256, None), (16, None), (8, 1300), (4, 1100)):
+        g = im
+        if lato and g.size[0] > lato:
+            g = g.resize((lato, round(g.size[1] * lato / g.size[0])), Image.LANCZOS)
+        if grigi < 256:
+            passo = 256 // grigi
+            g = g.point(lambda v, p=passo: min(255, (v // p) * p + p // 2 if v < 240 else 255))
+        g.save(percorso, optimize=True)
+        if percorso.stat().st_size <= PESO_MAX:
+            break
+    return percorso
+
+
+def scritte_mm(righe, larghezza_px: int, luoghi=()) -> float:
+    """Altezza, in millimetri sulla pagina del Dossier, delle voci di casa lette dritte (mediana; 0 se non ce ne sono)."""
+    alte = [min(b[3] - b[1], b[2] - b[0]) for t, f, lettore, b, verso in righe
+            if lettore == "vision" and voci_di_casa([(t,)]) and innocua(t, luoghi)]
+    if not alte or not larghezza_px:
+        return 0.0
+    return round(float(np.median(alte)) * COLONNA_MM / larghezza_px * 0.7, 2)      # il riquadro di una riga è più alto delle lettere
+
+
+def verso_delle_scritte(righe, luoghi=()) -> int:
+    """Di quanti gradi (0, 90, 180, 270, in senso orario) sono girate le scritte del disegno: il verso più frequente tra
+    le voci di casa lette da Vision, se è netto; altrimenti 0 (non si gira niente)."""
+    conta = {}
+    for t, f, lettore, b, verso in righe:
+        if lettore == "vision" and voci_di_casa([(t,)]) and innocua(t, luoghi):
+            conta[verso] = conta.get(verso, 0) + 1
+    if not conta:
+        return 0
+    meglio = max(conta, key=conta.get)
+    return meglio if meglio and conta[meglio] >= 2 and conta[meglio] >= 0.6 * sum(conta.values()) else 0
+
+
+def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()) -> dict:
+    """Una pagina pulita → {"esito": "pronta" | "scartata", "motivo", "immagine", "origine", "voci", "scritte_mm"}."""
+    pagina, coperto, px_mm, origine = in_grande(pulita, originali)
+    box = riquadro(pagina, coperto)
+    if box is None:
+        return {"esito": "scartata", "motivo": "disegno non trovato nella pagina", "origine": origine}
+    # per il rifilo contano anche le fasce nere che erano già nell'originale (le ha messe chi ha depositato l'atto)
+    box = rifila(box, coperto | coperture(pagina))
+    x0, y0, x1, y1 = box
+    ritaglio = pagina.crop(box)
+    cop = coperto[y0:y1, x0:x1]
+    perche = non_disegno(ritaglio)
+    if not perche and float(cop.mean()) > COPERTO_MAX:
+        perche = "una copertura nera grande cade sul disegno"
+    if not perche:
+        quante, quota = stanze(ritaglio)
+        if quante == 0 or quota < 0.12:
+            perche = "nel ritaglio non si riconosce una pianta (nessuna stanza chiusa, o disegno minuscolo)"
+    if perche:
+        return {"esito": "scartata", "motivo": perche, "origine": origine, "immagine": per_il_dossier(ritaglio)}
+    righe = leggi(ritaglio, tesseract=tesseract)
+    perche = controlla(ritaglio, px_mm, righe, cop, luoghi)
+    voci = voci_di_casa(righe)
+    if not perche and voci == 0:
+        perche = "nessuna scritta da pianta di casa: può essere una mappa o un altro disegno"
+    giro = verso_delle_scritte(righe, luoghi)
+    if giro:                                           # pagina scansionata di fianco: il disegno si raddrizza
+        ritaglio = ritaglio.rotate(giro, expand=True, fillcolor="white")
+    finale = per_il_dossier(ritaglio)
+    larga = ritaglio.size[0] if ritaglio.size[1] <= PROPORZIONE_MAX * ritaglio.size[0] else int(ritaglio.size[1] / PROPORZIONE_MAX)
+    return {"esito": "scartata" if perche else "pronta", "motivo": perche or "", "origine": origine, "immagine": finale,
+            "voci": voci, "stanze": stanze_nominate([r for r in righe if r[2] == "vision" and r[4] == giro]),
+            "scritte_mm": scritte_mm(righe, larga, luoghi)}
+
+
+_PAGINA = re.compile(r"planimetria-(\d+)_s(\d+)\.jpg$")
+
+
+def pagine_pulite(asta: str, registro: list[dict] | None = None, pulite: Path | None = None):
+    """[(percorso della pagina pulita, id dell'allegato o "")] dell'asta, in ordine: dal registro della prima pulizia,
+    oppure, se il registro non c'è, dai file nella cartella."""
+    pulite = pulite or PULITE
+    out = []
+    for r in registro or []:
+        if r.get("asta") == str(asta) and r.get("esito") == "pulita":
+            out += [(pulite / f, r.get("id", "")) for f in (r.get("file") or "").split() if (pulite / f).is_file()]
+    if not out and (pulite / "pvp").is_dir():
+        for prov in sorted((pulite / "pvp").iterdir()):
+            c = prov / str(asta)
+            if c.is_dir():
+                out = [(f, "") for f in sorted(c.iterdir(), key=lambda f: tuple(map(int, _PAGINA.search(f.name).groups())) if _PAGINA.search(f.name) else (99, 99))
+                       if _PAGINA.search(f.name)]
+    return out[:MAX_PAGINE]
+
+
+def _originali(asta: str, allegato: str, atti: Path | None = None):
+    c = (atti or ATTI) / str(asta)
+    if not allegato or not c.is_dir():
+        return []
+    f = next((p for p in c.iterdir() if p.stem == str(allegato)), None)
+    try:
+        return list(_pagine_originale(f)) if f else []
+    except Exception:
+        return []
+
+
+def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None = None, pulite: Path | None = None,
+            atti: Path | None = None, tesseract: bool = True, comune: str = "", viste_fuori: list | None = None) -> dict:
+    """La candidata dell'asta: tra le pagine pronte, quella che nomina più stanze (poi più voci da pianta). Scrive «<asta>.png» in uscita e ritorna
+    la riga del registro. Se nessuna pagina passa, il motivo è quello della pagina migliore tra le scartate."""
+    uscita = uscita or USCITA
+    riga = dict.fromkeys(CAMPI, "")
+    riga.update(asta=str(asta), quando=time.strftime("%Y-%m-%d %H:%M"))
+    pagine = pagine_pulite(asta, registro, pulite)
+    if not pagine:
+        scarti = [r for r in registro or [] if r.get("asta") == str(asta)]
+        riga.update(esito="mancante", motivo=("prima pulizia: " + "; ".join(sorted({re.sub(r"^p\d+:\s*", "", m.strip()) for r in scarti for m in r.get("dettaglio", "").split(";")}))) if scarti
+                    else "nessuna planimetria pulita per quest'asta")
+        return riga
+    viste, originali, ultimo = [], [], None
+    for percorso, allegato in pagine:
+        if allegato != ultimo:
+            originali, ultimo = _originali(asta, allegato, atti), allegato
+        try:
+            sigla = percorso.parent.parent.name if percorso.parent.parent.parent.name == "pvp" else ""
+            e = esamina(Image.open(percorso), originali, tesseract=tesseract, luoghi=luoghi_di(sigla, comune))
+        except Exception as x:                       # file rotto: fuori, come ogni dubbio
+            e = {"esito": "scartata", "motivo": "errore: " + type(x).__name__, "origine": ""}
+        e["pagina"] = percorso.name
+        viste.append(e)
+    pronte = [e for e in viste if e["esito"] == "pronta"]
+    riga["pagine_viste"] = len(viste)
+    if viste_fuori is not None:                      # per il foglio «prima e dopo»: che cosa è successo a ogni pagina
+        viste_fuori.extend(viste)
+    if not pronte:
+        riga.update(esito="scartata", motivo="; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste)[:400])
+        return riga
+    scelta = max(pronte, key=lambda e: (e.get("stanze", 0), e["voci"]))    # a pari merito resta la prima
+    f = salva(scelta["immagine"], Path(uscita) / ("%s.png" % asta))
+    im = Image.open(f)
+    riga.update(esito="pronta", file=f.name, pagina=scelta["pagina"], origine=scelta["origine"], larghezza=im.size[0],
+                altezza=im.size[1], scritte_mm=scelta["scritte_mm"],
+                motivo="" if not scelta["scritte_mm"] or scelta["scritte_mm"] >= SCRITTA_MINIMA_MM else "scritte piccole nella mezza colonna")
+    return riga
+
+
+def leggi_registro(percorso: Path | None = None) -> list[dict]:
+    p = percorso or REGISTRO_PULITE
+    if not p.is_file():
+        return []
+    with open(p, newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def main(argv: list[str]) -> int:
+    uscita, rifai, aste, tutte, comuni = USCITA, False, [], False, {}
+    arg = list(argv)
+    while arg:
+        a = arg.pop(0)
+        if a == "--uscita":
+            uscita = Path(arg.pop(0))
+        elif a == "--elenco":
+            aste += [r.strip() for r in open(arg.pop(0)) if r.strip().isdigit()]
+        elif a == "--tutte":
+            tutte = True
+        elif a == "--comuni":                         # file «numero<TAB>comune»: il nome del paese non fa scartare
+            comuni = dict(r.rstrip("\n").split("\t")[:2] for r in open(arg.pop(0)) if "\t" in r)
+        elif a == "--rifai":
+            rifai = True
+        elif a.isdigit():
+            aste.append(a)
+        else:
+            print(__doc__)
+            return 2
+    if VIETATA in str(Path(uscita).resolve()):
+        print("In «%s» entra solo quello che Daniele approva: scegli un'altra cartella." % VIETATA)
+        return 2
+    registro = leggi_registro()
+    if tutte:
+        aste = sorted({r["asta"] for r in registro if r["esito"] == "pulita"})
+    if not aste:
+        print(__doc__)
+        return 2
+    Path(uscita).mkdir(parents=True, exist_ok=True)
+    reg = Path(uscita) / "registro_planimetrie_dossier.tsv"
+    gia = set() if rifai else {r["asta"] for r in leggi_registro(reg)}
+    nuovo = not reg.is_file()
+    with open(reg, "a", newline="") as out:
+        w = csv.DictWriter(out, CAMPI, delimiter="\t")
+        if nuovo:
+            w.writeheader()
+        t0, fatte = time.time(), 0
+        for a in aste:
+            if a in gia:
+                continue
+            riga = prepara(a, registro, uscita, comune=comuni.get(a, ""))
+            w.writerow(riga)
+            out.flush()
+            fatte += 1
+            print("%s %s %s %s" % (time.strftime("%H:%M"), a, riga["esito"], riga["motivo"]), flush=True)
+        print("fine: %d aste in %.0f s" % (fatte, time.time() - t0), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

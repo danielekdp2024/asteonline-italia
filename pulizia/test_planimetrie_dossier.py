@@ -351,6 +351,24 @@ class Geometria(unittest.TestCase):
         senza = D.riquadro(due_piani(False))                                   # senza titolo il pezzo lontano resta fuori, come prima
         self.assertTrue(senza[3] < 800 or senza[1] > 650, senza)
 
+    def test_i_piani_lontani_nella_stessa_cornice_stanno_insieme(self):
+        def scheda(cornice):
+            im = Image.new("L", (1200, 1700), 255)
+            d = ImageDraw.Draw(im)
+            for alto in (250, 950):                                            # due piani lontani 300 px, senza titoli
+                d.rectangle((350, alto, 850, alto + 400), outline=0, width=8)
+                d.line((600, alto, 600, alto + 400), fill=0, width=8)
+            d.text((390, 265), "CUCINA", fill=0, font=carattere(30))
+            if cornice:                                                        # il riquadro del disegno, come sulle schede del catasto
+                d.rectangle((100, 120, 1100, 1580), outline=0, width=3)
+            return im
+        con = D.riquadro(scheda(True))
+        self.assertLessEqual(con[1], 250)
+        self.assertGreaterEqual(con[3], 1350, "stessa cornice: i due piani vanno insieme")
+        self.assertGreater(con[0], 100, "la cornice non entra nel ritaglio")
+        senza = D.riquadro(scheda(False))                                      # senza cornice non si sa se è la stessa unità: resta fuori
+        self.assertTrue(senza[3] < 950 or senza[1] > 650, senza)
+
     def test_la_pianta_che_finisce_sotto_una_copertura_e_monca(self):
         mm = 300 / 25.4
         im = pianta()                                                          # la casa: x 400-900, y 500-1000, muri a x 400, 650, 900

@@ -53,12 +53,18 @@ tutti i piani? resta un nome, una firma o un simbolo?):
   è l'unica pagina di pianta dell'asta, passa con l'avviso «controllare che non manchi la casa».
 - DUE TEMPI. Prima legge Vision e si fa il controllo intero; Tesseract, lento, legge solo le pagine ancora in corsa
   e cerca un segnale forte in più. Se non arriva in fondo in 90 secondi (mappe fitte) la pagina non passa.
+- STESSA CORNICE. Sulle schede del catasto i piani della stessa unità stanno nello stesso riquadro del disegno, anche
+  lontani tra loro (Monreale: terra e primo a un terzo di pagina): un pezzo lontano entra nel ritaglio se sta dentro
+  la stessa cornice del primo. Senza cornice attorno resta la regola della distanza.
 
 Limiti noti. Il programma non sa quale interno o subalterno è in vendita: se l'allegato contiene le piante di più
 unità su pagine diverse, può scegliere quella sbagliata, e tra le «altre piante» può finire quella di un altro
 interno. Per questo ogni candidata va guardata prima di entrare nel Dossier. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
 si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta sono un elenco: una parola giusta ma rara fa
 scartare. Si parte solo dalle pagine della prima pulizia: se quella non ha visto l'allegato, qui l'asta è «mancante».
+Il lettore di Apple non è stabile sulle scritte a mano: la stessa immagine può essere letta con una lettera diversa
+secondo che cosa ha letto prima nello stesso processo (Monte San Biagio: passa in un giro, da sola è scartata). Le
+pagine al limite possono quindi cambiare esito da un giro all'altro; il rimedio proposto è un processo per asta.
 
 Che cosa NON fa: non scrive mai in «planimetrie_approvate» (ci entra solo quello che Daniele approva), non tocca le
 pagine pulite né gli originali, non va in rete, non usa l'AI a pagamento. Il motivo di uno scarto non riporta mai il
@@ -744,7 +750,35 @@ def _passa(muro: np.ndarray, a, b) -> bool:
     return not muro[ys, xs].any()
 
 
-def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list | None = None):
+def _cornice_attorno(righe, pezzo, u: float):
+    """La cornice del disegno: le quattro righe lunghe più vicine attorno al pezzo (sopra, sotto, a sinistra, a destra),
+    ognuna lunga almeno quanto metà del lato che chiude. (x0, y0, x1, y1), oppure None se un lato manca: su una scheda
+    del catasto è il riquadro grande sotto l'intestazione, e dentro ci sono solo i piani della stessa unità."""
+    x0, y0, x1, y1 = pezzo
+    su = giu = sx = dx = None
+    for a0, b0, a1, b1 in righe:
+        if abs(a1 - a0) >= abs(b1 - b0):                    # orizzontale
+            y = (b0 + b1) / 2
+            if min(a1, x1) - max(a0, x0) < 0.5 * (x1 - x0):
+                continue
+            if y <= y0 - u and (su is None or y > su):
+                su = y
+            elif y >= y1 + u and (giu is None or y < giu):
+                giu = y
+        else:
+            x = (a0 + a1) / 2
+            if min(b1, y1) - max(b0, y0) < 0.5 * (y1 - y0):
+                continue
+            if x <= x0 - u and (sx is None or x > sx):
+                sx = x
+            elif x >= x1 + u and (dx is None or x < dx):
+                dx = x
+    if None in (su, giu, sx, dx):
+        return None
+    return sx, su, dx, giu
+
+
+def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list | None = None, cornice: bool = True):
     """Il riquadro del disegno nella pagina: (x0, y0, x1, y1) in pixel della pagina, oppure None se non si trova.
 
     Si tolgono le coperture nere, le macchie piene (ombre di scansione, foto) e le righe lunghe (cornici e strisce del
@@ -792,6 +826,7 @@ def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list 
     if spia is not None:
         spia.append({"misura": (W, H), "righe": lunghe, "grandi": grandi, "primo": primo})
     x0, y0, x1, y1 = primo
+    cella = _cornice_attorno(lunghe, primo, u) if cornice else None
     vicino = lambda q, b, passi: max(q[0] - b[2], b[0] - q[2], 0) <= passi * u and max(q[1] - b[3], b[1] - q[3], 0) <= passi * u
     for _ in range(3):                                      # di solito un giro solo: vedi in fondo
         cambia = True
@@ -801,8 +836,10 @@ def riquadro(pagina: Image.Image, coperto: np.ndarray | None = None, spia: list 
             for b, a in grandi:
                 if (b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1) or (area(b) < 0.06 * area(primo) and a < 0.1 * carico):
                     continue
-                if (max(x0 - b[2], b[0] - x1, 0) <= 9 * u and max(y0 - b[3], b[1] - y1, 0) <= 9 * u
-                        and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, (x0, y0, x1, y1), b)):
+                accanto = max(x0 - b[2], b[0] - x1, 0) <= 9 * u and max(y0 - b[3], b[1] - y1, 0) <= 9 * u
+                # un altro piano della stessa scheda può stare lontano, ma dentro la stessa cornice del disegno
+                stessa = cella is not None and b[0] >= cella[0] and b[1] >= cella[1] and b[2] <= cella[2] and b[3] <= cella[3]
+                if (accanto or stessa) and not muro[b[1]:b[3], b[0]:b[2]].any() and _passa(muro, (x0, y0, x1, y1), b):
                     x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
                     cambia = True
                     break

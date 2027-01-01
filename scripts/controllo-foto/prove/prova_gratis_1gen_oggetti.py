@@ -35,6 +35,9 @@ FOTO = [  # (giro, id, che cosa era scoperto)
     (G12, "4619893/42818#2", "da riguardare: auto in fondo"),
     (G12, "4681811/42755#2", "da riguardare: scooter dietro il cancello"),
 ]
+if os.environ.get("PARTE"):               # PARTE=k/n: solo le foto k, k+n, k+2n... (prove in parallelo)
+    k, n = map(int, os.environ["PARTE"].split("/"))
+    FOTO = FOTO[k::n]
 if os.environ.get("SOLO"):
     FOTO = [f for f in FOTO if f[1] in os.environ["SOLO"].split(",")]
 OUT = sys.argv[2]
@@ -66,7 +69,9 @@ for g, i, cosa in FOTO:
         r.update(fatto=fatto, copertura=cop, oggetti={k: len(loc["oggetti"][k]) for k in ("veicoli", "appese", "targhette")},
                  problemi_rete=[p for p in V.problemi(e, None, None, zm("visi"), None, None, 0, zm("targhe"), zm("cartelli"),
                                                       zm("veicoli"), zm("appese"), cop)
-                                if p.startswith(("veicolo", "coperture", "ritratto", "targa visibile", "cartello"))])
+                                if p.startswith(("veicolo", "coperture", "ritratto", "targa visibile", "cartello"))]
+                 + V.scartati_scoperti(loc["oggetti"], sf, zone),
+                 scartati=loc["oggetti"].get("scartati", []), zone={k: [list(map(int, z)) for z in v] for k, v in sf.items()})
     except (V.C.VisionErrore, V.O.OggettiErrore) as err:
         r.update(errore=str(err), stato="da_guardare")
         b = a
@@ -81,5 +86,5 @@ for g, i, cosa in FOTO:
     c.save(f"{OUT}/{V.nome_f(i)}_prima_dopo.jpg", quality=92)
     righe.append(r)
     print(json.dumps(r, ensure_ascii=False)[:400], flush=True)
-json.dump(righe, open(f"{OUT}/esito.json", "w"), indent=1, ensure_ascii=False)
+json.dump(righe, open(f"{OUT}/esito{os.environ.get('PARTE', '').replace('/', '_')}.json", "w"), indent=1, ensure_ascii=False)
 print("secondi medi:", round(sum(x["s"] for x in righe) / max(1, len(righe)), 1))

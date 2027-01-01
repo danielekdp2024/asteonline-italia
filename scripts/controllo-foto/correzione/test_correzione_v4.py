@@ -7,6 +7,8 @@ import os
 import sys
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import correzione_v4 as V  # noqa: E402
 
@@ -651,9 +653,6 @@ class RitrattiInCornice(unittest.TestCase):
             shutil.rmtree(d)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 PROVA11 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova11_giro11")
 
@@ -745,3 +744,75 @@ class CartelliETarghe(unittest.TestCase):
         self.assertTrue(V.VEICOLI.search("Foto da balcone di strada con auto parcheggiate"))
         self.assertTrue(V.VEICOLI.search("Vista dal balcone su strada con auto e scooter"))
         self.assertFalse(V.VEICOLI.search("Foto dal balcone su strada e alberi"))
+
+
+# ---------------------------------------------------------------- veicoli e foto appese (oggetti.py), 1/1/2027 sera
+PROVA12 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova12_giro12")
+VUOTO = {"tipo": "foto", "marchi": [], "persone": [], "targhe": [], "nomi": [], "cartelli": []}
+
+
+def _coperto(centro, zone):
+    x, y = centro
+    return any(z[0] <= x <= z[0] + z[2] and z[1] <= y <= z[1] + z[3] for z in zone)
+
+
+@unittest.skipUnless(os.path.exists(f"{PROVA12}/perizia/4619893_42819_r1.jpg"), "foto del giro 12 non presenti")
+class VeicoliEFotoAppese(unittest.TestCase):
+    """Daniele, 1/1/2027 sera («COPRIRE L'OGGETTO INTERO»): ogni veicolo visto da Apple Vision o da OWLv2 si copre
+    (targa, parte bassa o intero); ogni foto appesa in cui potrebbe esserci una persona si copre intera."""
+
+    def test_auto_lontane_nella_foto_pulita_42819(self):
+        # due auto lontane davanti ai garage (larghe 30-40 px su 1299): nel giro 12 la zona targa restava scoperta
+        a = V.C.carica(f"{PROVA12}/perizia/4619893_42819_r1.jpg")
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        V.correggi(a, VUOTO, sfocati=sf)
+        zz = sf.get("veicoli", []) + sf["targhe"]
+        for c in [(697, 497), (797, 497), (140, 530), (230, 520)]:
+            self.assertTrue(_coperto(c, zz), f"veicolo in {c} non coperto")
+
+    def test_ritrattino_in_cornice_42750(self):
+        a = V.C.carica(f"{PROVA12}/ritagli/4681811_42750_r1.jpg")
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        V.correggi(a, VUOTO, sfocati=sf)
+        self.assertTrue(_coperto((593, 313), sf.get("appese", [])), "il ritrattino accanto alla finestra resta scoperto")
+
+    def test_apple_vision_chiuso_foto_da_guardare(self):
+        import subprocess
+        from unittest import mock
+        finto = subprocess.CompletedProcess([], -4, stdout="", stderr="")
+        with mock.patch.object(V.O.subprocess, "run", return_value=finto):
+            with self.assertRaises(V.O.OggettiErrore):
+                V.O.oggetti_vision(np.zeros((50, 50, 3), np.uint8))
+
+
+class ReteDiSicurezza(unittest.TestCase):
+    def test_veicolo_di_haiku_non_coperto(self):
+        e = dict(VUOTO, targhe=[{"targa_leggibile": False, "dove_targa": [100, 500, 120, 520], "dove_veicolo": [50, 400, 300, 600]}])
+        self.assertTrue(any(p.startswith("veicolo visto") for p in V.problemi(e, zone_targhe=[], zone_veicoli=[])))
+        # parte bassa coperta: va bene
+        self.assertFalse(any(p.startswith("veicolo visto") for p in
+                             V.problemi(e, zone_targhe=[[90, 490, 130, 530]], zone_veicoli=[[50, 480, 300, 600]])))
+
+    def test_coperture_oltre_un_quarto(self):
+        self.assertTrue(any(p.startswith("coperture oltre") for p in V.problemi(VUOTO, copertura=0.3)))
+        self.assertFalse(any(p.startswith("coperture oltre") for p in V.problemi(VUOTO, copertura=0.2)))
+
+    def test_dipinto_certo_non_si_tocca_cornice_dubbia_si(self):
+        def o(**k):
+            t = {q: 0.0 for q in V.O.DOMANDE}
+            t.update(k)
+            return {"domanda": max(t, key=t.get), "punteggio": max(t.values()), "box": [10, 10, 50, 50], "punteggi": t}
+        self.assertEqual(V.O.appese([o(**{"a painting": 0.5, "a picture frame": 0.3, "a portrait": 0.05})], 1000, 1000), [])
+        self.assertEqual(len(V.O.appese([o(**{"a painting": 0.2, "a picture frame": 0.25})], 1000, 1000)), 1)
+        self.assertEqual(len(V.O.appese([o(**{"a photo of a person": 0.2, "a painting": 0.5})], 1000, 1000)), 1)
+
+    def test_veicolo_alto_o_grande_da_un_solo_rilevatore_scartato(self):
+        vv = [{"etichetta": "train", "conf": 0.5, "box": [100, 0, 100, 400]},      # facciata presa per treno
+              {"etichetta": "bus", "conf": 0.5, "box": [0, 0, 600, 300]},          # grande, solo Apple Vision
+              {"etichetta": "automobile", "conf": 0.5, "box": [700, 800, 80, 40]}]
+        r = V.O.veicoli(vv, [], 1000, 1000)
+        self.assertEqual([x["box"] for x in r], [[700, 800, 80, 40]])
+
+
+if __name__ == "__main__":
+    unittest.main()

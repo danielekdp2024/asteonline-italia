@@ -814,5 +814,63 @@ class ReteDiSicurezza(unittest.TestCase):
         self.assertEqual([x["box"] for x in r], [[700, 800, 80, 40]])
 
 
+class ScartatiConAvviso(unittest.TestCase):
+    """Daniele, 1/1/2027 notte: nessun veicolo o foto appesa si scarta senza traccia; se lì non si copre niente la foto
+    va «da guardare». Due veicoli nello stesso riquadro con una sola targa: il secondo non resta scoperto."""
+
+    def _owl(self, box, **k):
+        t = {q: 0.0 for q in V.O.DOMANDE}
+        t.update(k)
+        return {"domanda": max(t, key=t.get), "punteggio": max(t.values()), "box": box, "punteggi": t}
+
+    def test_auto_grande_vista_da_un_solo_rilevatore(self):
+        sc = []
+        vv = [{"etichetta": "automobile", "conf": 0.9, "box": [100, 100, 500, 300]}]      # 15% di 1000x1000
+        self.assertEqual(V.O.veicoli(vv, [], 1000, 1000, sc), [])
+        self.assertEqual(len(sc), 1)
+        self.assertIn("un solo rilevatore", sc[0]["perche"])
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, sf)), 1)
+        sf["veicoli"] = [(150, 300, 400, 100)]                                            # lì si è coperto: va bene
+        self.assertEqual(V.scartati_scoperti({"scartati": sc}, sf), [])
+        self.assertTrue(V.problemi_passo(VUOTO, {"scartati_scoperti": ["veicolo scartato (...) senza niente di coperto"]}))
+
+    def test_scooter_visto_da_dietro(self):
+        vv = [{"etichetta": "automobile", "conf": 0.5, "box": [300, 300, 50, 105]}]
+        oo = [self._owl([302, 298, 50, 105], **{"a scooter": 0.4})]
+        sc = []
+        r = V.O.veicoli(vv, oo, 1000, 1000, sc)
+        self.assertEqual(len(r), 1, sc)
+        self.assertEqual(r[0]["tipo"], "moto")
+        self.assertIn("+", r[0]["da"])
+        # la parte bassa coperta parte dal 20% dell'altezza: prende la targa dello scooter
+        a = np.full((1000, 1000, 3), 120, np.uint8)
+        a[330:420, 300:350] = 255
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        V.togli_oggetti(a, {"veicoli": r}, [], False, [], sf)
+        self.assertTrue(_coperto((325, 360), sf["veicoli"]))
+
+    def test_ritratto_grande(self):
+        sc = []
+        oo = [self._owl([0, 0, 490, 490], **{"a portrait": 0.9})]                          # 24% della foto
+        self.assertEqual(V.O.appese(oo, 1000, 1000, sc), [])
+        self.assertEqual(len(sc), 1)
+        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, {"visi": []})), 1)
+
+    def test_due_veicoli_una_targa(self):
+        a = np.full((600, 1000, 3), 120, np.uint8)
+        vv = [{"box": [100, 200, 300, 150], "tipo": "auto", "da": "Apple Vision", "s": 0.8},
+              {"box": [250, 210, 300, 150], "tipo": "auto", "da": "OWLv2", "s": 0.7}]
+        targa = [(300, 320, 40, 12)]                              # dentro tutti e due i riquadri
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        V.togli_oggetti(a, {"veicoli": vv}, targa, False, [], sf)
+        self.assertEqual(len(sf["veicoli"]), 1, "la targa vale per un solo veicolo: l'altro si copre")
+        # un riquadro con due auto affiancate (largo 3 volte l'altezza) e una sola targa: si copre la parte bassa
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        V.togli_oggetti(a, {"veicoli": [{"box": [100, 200, 450, 150], "tipo": "auto", "da": "OWLv2", "s": 0.7}]},
+                        targa, False, [], sf)
+        self.assertEqual(len(sf["veicoli"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -673,7 +673,8 @@ def togli_cartelli(a, e, larga, fatto, sfocati=None):
 # ---------------------------------------------------------------- veicoli, foto appese, targhette (oggetti.py)
 # Daniele, 1/1/2027 sera («COPRIRE L'OGGETTO INTERO»): Haiku non elenca tutti i veicoli e tutte le foto appese, quindi
 # si coprono quelli che vedono i rilevatori locali (Apple Vision o OWLv2, basta uno dei due).
-PARTE_BASSA = {"auto": 0.4, "moto": 0.2}      # da dove parte, in altezza del veicolo, la zona coperta senza targa
+PARTE_BASSA = {"auto": 0.4, "moto": 0.2}
+LARGO_DUE = 2.6      # da dove parte, in altezza del veicolo, la zona coperta senza targa
 
 
 def _allarga(bx, k, H, W):
@@ -689,11 +690,22 @@ def togli_oggetti(a, ogg, targhe_loc, larga, fatto, sfocati):
     b = a
     if not ogg:
         return b
-    for v in ogg.get("veicoli", []):
+    # ogni targa vale per un solo veicolo, il più piccolo che la contiene (Daniele, 1/1/2027 notte: due veicoli nello
+    # stesso riquadro e una sola targa trovata, il secondo non resta scoperto)
+    vv = ogg.get("veicoli", [])
+    con_targa = set()
+    for t in targhe_loc:
+        cx, cy = t[0] + t[2] / 2, t[1] + t[3] / 2
+        cand = [k for k, v in enumerate(vv) if k not in con_targa and
+                v["box"][0] - 0.05 * v["box"][2] <= cx <= v["box"][0] + 1.05 * v["box"][2] and
+                v["box"][1] - 0.05 * v["box"][3] <= cy <= v["box"][1] + 1.05 * v["box"][3]]
+        if cand:
+            con_targa.add(min(cand, key=lambda k: vv[k]["box"][2] * vv[k]["box"][3]))
+    for k, v in enumerate(vv):
         x, y, w, h = v["box"]
-        dentro = [t for t in targhe_loc
-                  if x - 0.05 * w <= t[0] + t[2] / 2 <= x + 1.05 * w and y - 0.05 * h <= t[1] + t[3] / 2 <= y + 1.05 * h]
-        if dentro:
+        # un riquadro largo più di 2,6 volte l'altezza può tenere due auto affiancate: con una sola targa si copre
+        # lo stesso la parte bassa
+        if k in con_targa and w <= LARGO_DUE * h:
             continue
         if w * h < O.PICCOLO * H * W or h < 0.05 * H:
             z = _allarga((x, y, w, h), 0.15 if larga else 0.1, H, W)
@@ -722,6 +734,19 @@ def togli_oggetti(a, ogg, targhe_loc, larga, fatto, sfocati):
             b = C.sfoca(b, m, 0.03)
             fatto.append("cassetta delle lettere, citofono o targhetta coperti interi (OWLv2)")
     return b
+
+
+def scartati_scoperti(ogg, sfocati, zone_marchi=()):
+    """Veicoli e foto appese che i rilevatori hanno scartato per dimensione o forma (punteggio sopra la soglia) e dove
+    in questo tentativo non si è coperto niente: la foto va «da guardare» (Daniele, 1/1/2027 notte)."""
+    zz = [tuple(z[:4]) for k, v in sfocati.items() if k != "senza_vision" for z in v]
+    zz += [(z[0], z[1], z[2] - z[0], z[3] - z[1]) for z in zone_marchi]
+    out = []
+    for s in (ogg or {}).get("scartati", []):
+        x, y, w, h = s["box"]
+        if not any(min(x + w, zx + zw) > max(x, zx) and min(y + h, zy + zh) > max(y, zy) for zx, zy, zw, zh in zz):
+            out.append(f"{s['cosa']} scartato ({s['perche']}, {s['da']} {s['s']}) senza niente di coperto")
+    return out
 
 
 def copertura(shape, sfocati, zone_marchi=()):
@@ -1140,6 +1165,7 @@ def problemi_passo(e, p):
                    p.get("zone_veicoli"), p.get("zone_appese"), p.get("copertura"))
     if p.get("logo_fallco_resta"):
         out.append("il logo Fallco si riconosce ancora: restano la fascia rossa o il martelletto blu")
+    out += p.get("scartati_scoperti") or []
     return out
 
 
@@ -1342,6 +1368,22 @@ def _voci(cart):
     return voci
 
 
+def rileva_una_volta(a, esc, cache, chiave):
+    """R.rileva sull'originale una volta sola per foto (i tentativi 2 e 3 riusano il risultato se pixel e riquadri
+    esclusi sono gli stessi): stesso risultato, meno tempo (Daniele, 1/1/2027 notte, 42.000 foto da fare)."""
+    import hashlib
+    os.makedirs(cache, exist_ok=True)
+    imp = hashlib.sha1(np.ascontiguousarray(a).tobytes() + json.dumps(esc, default=str).encode()).hexdigest()
+    f = os.path.join(cache, nome_f(chiave) + ".json")
+    if os.path.exists(f):
+        d = json.load(open(f))
+        if d.get("impronta") == imp:
+            return d["locali"]
+    loc = R.rileva(a, esc)
+    json.dump({"impronta": imp, "locali": loc}, open(f, "w"), default=float)
+    return json.loads(json.dumps(loc, default=float))
+
+
 def correggi_fase(cart, n, solo=None):
     """solo: id separati da virgola da rifare; le altre righe del passo restano come sono."""
     n = int(n)
@@ -1392,7 +1434,7 @@ def correggi_fase(cart, n, solo=None):
                             base_e[k] = (base_e.get(k) or []) + nuovi
             try:
                 esc = escludi_volti(base_e, *a.shape[:2])
-                loc = R.rileva(a, esc)
+                loc = rileva_una_volta(a, esc, f"{cart}/locali", i)
                 loc["oggetti"] = O.rileva(a, cache=f"{cart}/oggetti", chiave=i)
                 # Daniele, 31/12 sera: una targa che YOLO trovava ancora sul DOPO del tentativo prima (sfocata solo
                 # in parte) al tentativo dopo si sfoca intera, anche se sull'originale YOLO non la vede
@@ -1430,6 +1472,7 @@ def correggi_fase(cart, n, solo=None):
                  "zone_veicoli": millesimi(sf.get("veicoli", []), *a.shape[:2]),
                  "zone_appese": millesimi(sf.get("appese", []), *a.shape[:2]),
                  "copertura": copertura(a.shape, sf, zone),
+                 "scartati_scoperti": scartati_scoperti(loc["oggetti"], sf, zone),
                  "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
                  "zone_cartelli": millesimi(sf["cartelli"], *a.shape[:2]),
                  "zone_zoom": gruppi_zone(zone, *a.shape[:2]) if corr and zone else [],
@@ -1551,15 +1594,17 @@ def perizia(cart):
         # locali anche qui (visi, targhe, veicoli, foto appese, cassette); errore dei rilevatori → non si usa
         try:
             sf = {"visi": [], "targhe": [], "cartelli": []}
-            b, fatto_z, _, zone_z = correggi(b, {"tipo": "foto", "marchi": [], "persone": [], "targhe": [], "nomi": [],
-                                                 "cartelli": []}, sfocati=sf)
+            ez = {"tipo": "foto", "marchi": [], "persone": [], "targhe": [], "nomi": [], "cartelli": []}
+            loc_z = dict(R.rileva(b, []), oggetti=O.rileva(b))
+            ogg_z = loc_z["oggetti"]
+            b, fatto_z, _, zone_z = correggi(b, ez, locali=loc_z, sfocati=sf)
         except (C.VisionErrore, O.OggettiErrore) as err:
             out[i] = {"trovata": False, "motivo": f"foto pulita trovata in {nome}, ma rilevatori in errore: {err}"}
             continue
         f = f"{cart}/perizia/{nome_f(i)}.jpg"
         Image.fromarray(b).save(f, quality=92)
         out[i] = {"trovata": True, "da": nome, "punti": ni, "s": round(time.time() - t, 1), "fatto": fatto_z,
-                  "copertura": copertura(b.shape, sf, zone_z)}
+                  "copertura": copertura(b.shape, sf, zone_z), "scartati_scoperti": scartati_scoperti(ogg_z, sf, zone_z)}
         lp.append({"id": i, "path": f})
         print(i, "trovata in", nome, ni, flush=True)
     json.dump(out, open(f"{cart}/perizia.json", "w"), indent=1, ensure_ascii=False)
@@ -1634,7 +1679,7 @@ def esiti(cart):
                     loc_z = R.rileva(az, escludi_volti(E0.get(i), *az.shape[:2]))
                 except C.VisionErrore:
                     loc_z = {"volti": [None], "targhe": [], "vietata": []}     # non verificata: non si approva
-            prz = problemi(RP.get(i), None, loc_z, copertura=z.get("copertura"))
+            prz = problemi(RP.get(i), None, loc_z, copertura=z.get("copertura")) + (z.get("scartati_scoperti") or [])
             if not prz:
                 return {"stato": "approvata", "fatto": [f"usata la stessa foto pulita dagli allegati PVP ({z['da']})"] + z.get("fatto", []), "problemi": [],
                         "dopo": f"perizia/{nome_f(i)}.jpg", "tentativi": 3}

@@ -42,6 +42,8 @@ SOGLIA_VEIC_OWL = 0.2
 SOGLIA_FOTO = 0.14
 ARTE_CERTA = 0.3
 INDIZIO_VEIC = 0.12              # basta per fare anche i riquadri 2x2 con OWLv2
+AUTO_ALTO = 1.6                 # auto: riquadro alto più di 1,6 volte la larghezza = facciata, ringhiera
+MOTO_ALTO = 3.0                 # moto e scooter visti da dietro: fino a 3 volte
 PICCOLO = 0.006                 # veicolo sotto lo 0,6% della foto (o basso meno del 5%): si copre intero
 
 
@@ -142,8 +144,11 @@ def _contiene(p, q, quota=0.8):
     return bw * bh > 0 and ix * iy >= quota * bw * bh
 
 
-def veicoli(vv, oo, H, W):
-    """Veicoli di Apple Vision (conf >= 0,2) e di OWLv2 (punteggio >= 0,2), uniti: [{"box", "da", "tipo"}]."""
+def veicoli(vv, oo, H, W, scartati=None):
+    """Veicoli di Apple Vision (conf >= 0,2) e di OWLv2 (punteggio >= 0,2), uniti: [{"box", "da", "tipo", "s"}].
+    Prima si uniscono i riquadri dello stesso veicolo (così uno scooter che Apple Vision chiama «automobile» e OWLv2
+    «scooter» resta moto), poi i filtri di forma e dimensione. Daniele, 1/1/2027 notte: niente si scarta senza traccia,
+    ogni riquadro scartato va in «scartati» con il motivo e, se lì non si copre niente, la foto va «da guardare»."""
     c = []
     for v in vv:
         if v["etichetta"] in VEIC_VISION and v["conf"] >= CONF_VISION:
@@ -154,32 +159,45 @@ def veicoli(vv, oo, H, W):
         if s >= SOGLIA_VEIC_OWL and o["domanda"] in VEIC:
             c.append({"box": o["box"], "da": "OWLv2", "tipo": "moto" if o["domanda"] in ("a motorcycle", "a scooter") else "auto",
                       "s": s})
-    # un riquadro molto più alto che largo non è un veicolo (Apple Vision dà «bus» o «train» a facciate e ringhiere,
-    # 4619893/42818 ritaglio 2, 4681811/42749 ritaglio 1); sopra il 10% della foto vale solo se i due rilevatori
-    # sono d'accordo (un'auto vicina è grande, ma la vedono tutti e due)
-    def grande_confermato(x):
+    # tipo: moto se uno dei rilevatori lo dice per lo stesso posto (uno scooter che Apple Vision chiama «automobile»)
+    for x in c:
+        if any(y["tipo"] == "moto" and _iou(x["box"], y["box"]) > 0.4 for y in c):
+            x["tipo"] = "moto"
+
+    def confermato(x):
         return any(y["da"] != x["da"] and _iou(x["box"], y["box"]) > 0.3 for y in c)
-    out = []
-    for x in sorted(c, key=lambda x: -x["s"]):
+    # filtri su ogni riquadro (un riquadro sbagliato non si porta via quello buono dello stesso veicolo): un riquadro
+    # molto più alto che largo non è un'auto (Apple Vision dà «bus» o «train» a facciate e ringhiere, 4619893/42818
+    # ritaglio 2, 4681811/42749 ritaglio 1); moto e scooter visti da dietro sono alti il doppio della larghezza (è la
+    # posizione in cui si legge la targa): per loro il limite è 3 volte. Sopra il 10% della foto vale solo se i due
+    # rilevatori sono d'accordo
+    buoni = []
+    for x in c:
         x0, y0, w, h = x["box"]
-        if w * h > 0.5 * H * W or w < 3 or h < 3 or h > 1.6 * w:
-            continue
-        if w * h > 0.1 * H * W and not grande_confermato(x):
-            continue
+        motivo = ("prende più di metà della foto" if w * h > 0.5 * H * W else
+                  "troppo piccolo" if w < 3 or h < 3 else
+                  "più alto che largo" if h > (MOTO_ALTO if x["tipo"] == "moto" else AUTO_ALTO) * w else
+                  "oltre il 10% della foto, visto da un solo rilevatore" if w * h > 0.1 * H * W and not confermato(x) else None)
+        if motivo:
+            if scartati is not None:
+                scartati.append({"cosa": "veicolo", "box": x["box"], "perche": motivo, "s": round(x["s"], 3), "da": x["da"]})
+        else:
+            buoni.append(x)
+    out = []
+    for x in sorted(buoni, key=lambda x: -x["s"]):
         doppio = next((o for o in out if _iou(o["box"], x["box"]) > 0.4), None)
         if doppio:
             if x["da"] not in doppio["da"]:
                 doppio["da"] += " + " + x["da"]
-            if x["tipo"] == "moto":
-                doppio["tipo"] = "moto"
             continue
         out.append(dict(x))
     return out
 
 
-def appese(oo, H, W):
+def appese(oo, H, W, scartati=None):
     """Foto appese (cornici, foto alle pareti e sul frigorifero) da coprire: [{"box", "foto", "arte"}]. Un riquadro che
-    OWLv2 dà arte certa (>= 0,3 e almeno il doppio del segno di foto più alto, che resta sotto 0,1) non si tocca."""
+    OWLv2 dà arte certa (>= 0,3 e almeno il doppio del segno di foto più alto, che resta sotto 0,1) non si tocca; uno
+    che prende più di un quinto della foto va in «scartati» (da guardare se lì non si copre niente)."""
     out = []
     for o in oo:
         t = o["punteggi"]
@@ -187,9 +205,14 @@ def appese(oo, H, W):
         fr = t.get("a picture frame", 0)
         ar = max(t.get(q, 0) for q in ARTE)
         x, y, w, h = o["box"]
-        if max(f, fr) < SOGLIA_FOTO or w * h > 0.2 * H * W or max(t.get(q, 0) for q in VEIC) > max(f, fr):
+        if max(f, fr) < SOGLIA_FOTO or max(t.get(q, 0) for q in VEIC) > max(f, fr):
             continue
         if ar >= ARTE_CERTA and ar >= 2 * f and f < 0.1:  # dipinto, poster, santino o statua certi
+            continue
+        if w * h > 0.2 * H * W:
+            if scartati is not None:
+                scartati.append({"cosa": "foto appesa", "box": o["box"], "perche": "oltre un quinto della foto",
+                                 "s": round(max(f, fr), 3), "da": "OWLv2"})
             continue
         if any(_iou(p["box"], o["box"]) > 0.5 for p in out):
             continue
@@ -218,14 +241,17 @@ def rileva(a, cache=None, chiave=None):
         f = os.path.join(cache, chiave.replace("/", "_").replace("#", "_r") + ".json")
         if os.path.exists(f):
             d = json.load(open(f))
-            if d.get("impronta") == imp:
+            if d.get("impronta") == imp and "scartati" in d:
                 return d
     import time
     t = time.time()
     H, W = a.shape[:2]
     vv = oggetti_vision(a)
     oo = oggetti_owl(a)
-    d = {"impronta": imp, "veicoli": veicoli(vv, oo, H, W), "appese": appese(oo, H, W), "targhette": targhette(oo), "s": round(time.time() - t, 1)}
+    sc = []
+    d = {"impronta": imp, "veicoli": veicoli(vv, oo, H, W, sc), "appese": appese(oo, H, W, sc), "targhette": targhette(oo),
+         "s": round(time.time() - t, 1)}
+    d["scartati"] = sc
     if f:
         json.dump(d, open(f, "w"))
     return d

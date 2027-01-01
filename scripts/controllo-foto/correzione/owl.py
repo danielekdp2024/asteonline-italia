@@ -68,7 +68,8 @@ def _sessione():
     if h != IMPRONTA:
         raise RuntimeError(f"OWLv2: impronta del modello diversa ({h})")
     o = ort.SessionOptions()
-    o.intra_op_num_threads = os.cpu_count() or 4
+    # OWL_THREADS: fili per processo quando si correggono più foto in parallelo (misura dei tempi, 1/1/2027)
+    o.intra_op_num_threads = int(os.environ.get("OWL_THREADS") or os.cpu_count() or 4)
     return ort.InferenceSession(p, o, providers=["CPUExecutionProvider"])
 
 

@@ -817,7 +817,7 @@ class Catena(unittest.TestCase):
         return [(scheda, 1.0, "vision", (0, 0, 10, 10), 270)] * 2 if scheda else []
 
     def test_pronta_scrive_il_png_solo_nella_cartella_delle_candidate(self):
-        self.letture("CAMERA")
+        self.letture("CAMERA", prima="PIANO TERRA")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual(riga["esito"], "pronta", riga)
         self.assertEqual(riga["file"], "111.png")
@@ -884,7 +884,7 @@ class Catena(unittest.TestCase):
             pagine.append(1)
             zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
             scheda = self.SCHEDA if len(pagine) <= 2 else self.SCHEDA.replace("Subalterno 3", "Subalterno 9")
-            return [("CAMERA", 1.0, "vision", b, 0) for b in zone] + self.intestazione(scheda)
+            return [("PIANO TERRA" if k == 0 else "CAMERA", 1.0, "vision", b, 0) for k, b in enumerate(zone)] + self.intestazione(scheda)
         D.leggi = finto
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual((riga["esito"], riga["pagina"], riga["altre_piante"]), ("pronta", "planimetria-1_s1.jpg", ""), riga)
@@ -898,7 +898,7 @@ class Catena(unittest.TestCase):
             d.rectangle((400, 1000, 400 + 110 * k, 1000 + 60 * k), outline=0, width=8)     # ogni pianta ha una stanza in più, diversa
             d.line((650, 1000, 650, 1000 + 60 * k), fill=0, width=8)
             im.save(self.pulite / "pvp" / "LT" / "111" / ("planimetria-1_s%d.jpg" % k), quality=80)
-        self.letture("CAMERA")
+        self.letture("CAMERA", prima="PIANO TERRA")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual(riga["esito"], "pronta", riga)
         self.assertEqual(sorted(p.name for p in self.uscita.glob("*.png")), ["111.png", "111_2.png", "111_3.png"])
@@ -949,15 +949,129 @@ class Catena(unittest.TestCase):
             titolo = "PIANO SEMINTERRATO" if len(pagine) <= 2 else "PIANO PRIMO"
             return [(titolo if k == 0 else "CAMERA", 1.0, "vision", b, 0) for k, b in enumerate(zone)] + self.intestazione()
         D.leggi = finto
-        avviso = dict(self.AVVISO, piani=["seminterrato", "rialzato", "primo", "secondo"])
+        avviso = dict(self.AVVISO, piani=["seminterrato", "primo"])
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)
         self.assertEqual((riga["esito"], riga["pagina"], riga["piano"]), ("pronta", "planimetria-1_s2.jpg", "primo"), riga)
         self.assertEqual(riga["altre_piante"], "111_2.png (piano seminterrato)", "il seminterrato dello stesso subalterno sta accanto")
+        self.assertEqual(riga["piani_mancanti"], "")
+        # la villa vera ha quattro livelli: rialzato e secondo non si vedono, e allora non è «pronta»
+        pagine.clear()
+        avviso = dict(self.AVVISO, piani=["seminterrato", "rialzato", "primo", "secondo"])
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)
+        self.assertEqual((riga["esito"], riga["pagina"], riga["piano"]), ("da guardare", "planimetria-1_s2.jpg", "primo"), riga)
         self.assertEqual(riga["piani_mancanti"], "rialzato, secondo")
         self.assertIn("l'avviso nomina anche il piano rialzato, secondo", riga["motivo"])
+        self.assertEqual(sorted(p.name for p in self.uscita.glob("**/*.png")), ["111.png"], "una sola immagine, tra le «da guardare»")
+        self.assertTrue((self.uscita / "da_guardare" / "111.png").is_file())
+
+    # ------------------------------------------------------------ i piani che mancano (Daniele, 01/01/2027, secondo messaggio)
+    def test_corleone_l_avviso_nomina_piani_della_casa_che_non_si_vedono(self):
+        """Corleone 4467171: la casa è a piano terra, primo e secondo; la pianta che passava mostra un piano solo."""
+        self.letture("CAMERA", prima="PIANO PRIMO")
+        avviso = dict(self.AVVISO, piani=["terra", "primo", "secondo"])
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)
+        self.assertEqual((riga["esito"], riga["file"]), ("da guardare", "da_guardare/111.png"), riga)
+        self.assertEqual(riga["piani_mancanti"], "terra, secondo")
+        self.assertIn("l'avviso nomina anche il piano terra, secondo, che qui non si vede", riga["motivo"])
+        self.assertIn("uguali a quelli dell'avviso", riga["certezza"], "che sia la casa in vendita resta scritto")
+        self.assertFalse((self.uscita / "111.png").exists(), "tra le pronte non c'è")
+        # se l'avviso nomina solo il piano che si vede, è pronta
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=dict(self.AVVISO, piani=["primo"]))
+        self.assertEqual((riga["esito"], riga["piani_mancanti"]), ("pronta", ""), riga)
+        # «rialzato» nell'avviso e «terra» sulla pianta sono lo stesso piano
+        self.letture("CAMERA", prima="PIANO TERRA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=dict(self.AVVISO, piani=["rialzato"]))
+        self.assertEqual(riga["esito"], "pronta", riga)
+
+    def test_piraino_i_piani_si_contano_su_tutte_le_piante_mostrate(self):
+        """Piraino 4659165: villa su più livelli, si vedeva solo il primo. Se le piante accanto mostrano gli altri
+        piani della casa, invece, non manca niente."""
+        pianta().convert("RGB").transpose(Image.FLIP_LEFT_RIGHT).save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
+        pagine = []
+
+        def finto(im, tesseract=True, vision=True, fuori_tempo=None):          # prima pagina: piano terra; seconda: primo
+            if not vision:
+                return []
+            pagine.append(1)
+            zone = sorted((b for b, _ in D.scritte(im, 300 / 25.4, None)), key=lambda b: (b[1], b[0]))
+            titolo = "PIANO TERRA" if len(pagine) <= 2 else "PIANO PRIMO"
+            return [(titolo if k == 0 else "CAMERA", 1.0, "vision", b, 0) for k, b in enumerate(zone)] + self.intestazione()
+        D.leggi = finto
+        villa = dict(self.AVVISO, piani=["seminterrato", "terra", "primo", "secondo"])
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=villa)
+        self.assertEqual((riga["esito"], riga["piani_mancanti"], riga["altre_piante"]), ("da guardare", "secondo", ""), riga)
+        self.assertEqual(sorted(p.name for p in self.uscita.glob("*.png")), [], "niente tra le pronte, nemmeno le piante accanto")
+        pagine.clear()
+        due_piani = dict(self.AVVISO, piani=["seminterrato", "terra", "primo"])    # il seminterrato che manca non conta
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=due_piani)
+        self.assertEqual((riga["esito"], riga["piani_mancanti"]), ("pronta", ""), riga)
+        self.assertEqual(sorted(p.name for p in self.uscita.glob("*.png")), ["111.png", "111_2.png"])
+
+    def test_fonte_se_il_piano_non_e_certo_non_e_pronta(self):
+        """Fonte 4643551: sulla pianta il piano non si legge (o è scritto a numero e le letture non concordano)."""
+        self.letture("CAMERA")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=dict(self.AVVISO, piani=["seminterrato", "primo"]))
+        self.assertEqual((riga["esito"], riga["piano"]), ("da guardare", ""), riga)
+        self.assertIn("il piano della pianta non è certo", riga["motivo"])
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
+        self.assertEqual(riga["esito"], "da guardare", "anche quando l'avviso non dice i piani")
+        self.letture("CAMERA", prima="Piano Il°")                             # un numero romano letto male: non è certo
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
+        self.assertEqual((riga["esito"], riga["piano"]), ("da guardare", ""), riga)
+
+    def test_cantina_soffitta_e_box_che_mancano_non_contano(self):
+        self.letture("CAMERA", prima="PIANO SECONDO")
+        avviso = dict(self.AVVISO, piani=["terra", "secondo", "quarto"], piani_pertinenze=["terra", "quarto"])
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)
+        self.assertEqual((riga["esito"], riga["piani_mancanti"]), ("pronta", ""), riga)
+        # lo stesso piano, se l'avviso non dice che è solo della cantina, è un piano della casa
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=dict(avviso, piani_pertinenze=["quarto"]))
+        self.assertEqual((riga["esito"], riga["piani_mancanti"]), ("da guardare", "terra"), riga)
+        # interrato e seminterrato non contano mai
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=dict(self.AVVISO, piani=["interrato", "seminterrato", "secondo"]))
+        self.assertEqual(riga["esito"], "pronta", riga)
+
+    def test_i_piani_delle_pertinenze_nel_testo_dell_avviso(self):
+        p = D.piani_delle_pertinenze
+        self.assertEqual(p(["Appartamento al piano secondo con cantina al piano terra e soffitta al piano quarto."]), ["terra", "quarto"])
+        self.assertEqual(p(["Appartamento al piano 2, box auto posto al piano S1, posto auto al piano terra"]), ["interrato", "terra"])
+        self.assertEqual(p(["Alloggio al primo piano e autorimessa al piano terreno"]), ["terra"])
+        self.assertEqual(p(["Villa con cantina e zona giorno al piano terra, camere al piano primo"]), [], "a piano terra c'è anche la casa")
+        self.assertEqual(p(["Box e appartamento al piano primo"]), [], "in mezzo c'è la casa")
+        self.assertEqual(p(["Cantina al piano terra.", "Negozio al piano terra"]), [], "un'altra volta lo stesso piano è della casa")
+        self.assertEqual(p(["Garage. Al piano terra ingresso e cucina"]), [], "un'altra frase")
+        self.assertEqual(p(["Appartamento al piano terzo"]), [])
+        self.assertEqual(p(["Un'abitazione e una piccola rimessa, collegate internamente, poste al piano terra"]), [],
+                         "a piano terra c'è anche l'abitazione")
+        self.assertEqual(p(["il piano terra adibito ad autorimesse pertinenziali e corti esterne, il piano primo ad abitazione"]), [])
+        self.assertEqual(p(["locale ad uso cantina di circa 50 mq, posto al piano terra. Cat A/3"]), ["terra"])
+        self.assertEqual(p(["una soffitta/ripostiglio al piano quarto e un posto auto in uso esclusivo sulla corte condominiale al piano terra"]),
+                         ["terra", "quarto"])
+
+    def test_chiusdino_una_decisione_di_daniele_la_tiene_tra_le_da_guardare(self):
+        """Chiusdino 4663372: per il programma è «pronta»; Daniele l'ha guardata e resta «da guardare»."""
+        self.letture("CAMERA", prima="PIANO PRIMO")
+        avviso = dict(self.AVVISO, piani=["primo"])
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)["esito"], "pronta")
+        f = self.base / "decisioni.tsv"
+        f.write_text("asta\tesito\tnota\n# una riga di commento\n111\tda guardare\tDaniele\n")
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso, decisione=D.leggi_decisioni(f).get("111"))
+        self.assertEqual((riga["esito"], riga["file"]), ("da guardare", "da_guardare/111.png"), riga)
+        self.assertIn("decisione di Daniele", riga["motivo"])
+        self.assertFalse((self.uscita / "111.png").exists())
+        self.assertEqual(D.leggi_decisioni(self.base / "non_c_e.tsv"), {})
+        self.assertEqual(D.leggi_decisioni()["4663372"]["esito"], "da guardare", "il file accanto al programma")
+
+    def test_una_pagina_indicata_a_mano_resta_pronta_con_la_nota(self):
+        """Latina 4649239: la pagina l'ha scelta una persona; il piano decimo (il lastrico) resta una nota."""
+        self.letture("CAMERA")
+        ind = {("111", "planimetria-1_s1.jpg"): {"riquadro": "0.30,0.27,0.78,0.62", "piano": "nono", "interno": "17", "fonte": "avviso"}}
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", indicazioni=ind, avviso=dict(self.AVVISO, piani=["nono", "decimo"]))
+        self.assertEqual((riga["esito"], riga["piani_mancanti"]), ("pronta", "decimo"), riga)
+        self.assertIn("l'avviso nomina anche il piano decimo", riga["motivo"])
 
     def test_un_asta_rifatta_non_lascia_in_giro_la_pianta_di_prima(self):
-        self.letture("CAMERA")
+        self.letture("CAMERA", prima="PIANO TERRA")
         D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertTrue((self.uscita / "111.png").is_file())
         (self.uscita / "1110.png").write_bytes(b"un'altra asta")                # non è sua: resta
@@ -973,9 +1087,10 @@ class Catena(unittest.TestCase):
         f.write_text("asta\tcomune\tcatasto\tperizia\tpiani\n111\tSezze\t31/288/3; 31/288/4\tconcorda\tseminterrato, primo\n222\tLatina\t\t\t\n")
         avvisi = D.leggi_avvisi(f)
         self.assertEqual(avvisi["111"], {"catasto": {("31", "288", "3"), ("31", "288", "4")}, "perizia": "concorda", "piani": ["seminterrato", "primo"],
-                                         "comune": "Sezze", "fonte": ""})
-        f.write_text("asta\tcomune\tcatasto\tperizia\tpiani\ttermine\tfonte\n111\tSezze\t31/288/3\t\t\t2027-01-11\ttesto\n")
+                                         "piani_pertinenze": [], "comune": "Sezze", "fonte": ""})
+        f.write_text("asta\tcomune\tcatasto\tperizia\tpiani\ttermine\tfonte\tpiani_pertinenze\n111\tSezze\t31/288/3\t\tterra, secondo\t2027-01-11\ttesto\tterra\n")
         self.assertEqual(D.leggi_avvisi(f)["111"]["fonte"], "testo")
+        self.assertEqual(D.leggi_avvisi(f)["111"]["piani_pertinenze"], ["terra"])
         self.assertEqual(avvisi["222"]["catasto"], set())
         self.assertEqual(D.leggi_avvisi(self.base / "non_c_e.tsv"), {})
 
@@ -1077,7 +1192,7 @@ class Catena(unittest.TestCase):
     def test_la_stessa_pianta_due_volte_si_salva_una_volta_sola(self):
         pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s2.jpg", quality=80)
         pianta().convert("RGB").save(self.pulite / "pvp" / "LT" / "111" / "planimetria-1_s3.jpg", quality=80)
-        self.letture("CAMERA")
+        self.letture("CAMERA", prima="PIANO TERRA")
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual((riga["esito"], riga["altre_piante"]), ("pronta", ""))
         self.assertFalse((self.uscita / "111_2.png").exists())
@@ -1116,7 +1231,7 @@ class Catena(unittest.TestCase):
             if not primo:
                 primo.append(1)
                 return [("ROSSI MARIO", 1.0, "vision", b, 0) for b in zone]
-            return [("CAMERA", 1.0, "vision", b, 0) for b in zone] + self.intestazione()
+            return [("PIANO TERRA" if k == 0 else "CAMERA", 1.0, "vision", b, 0) for k, b in enumerate(zone)] + self.intestazione()
         D.leggi = finto
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual((riga["esito"], riga["pagina"], riga["pagine_non_mostrate"], riga["altre_piante"]), ("pronta", "planimetria-1_s2.jpg", 1, ""))
@@ -1256,6 +1371,27 @@ class Avvisi(unittest.TestCase):
         self.assertEqual(p("seminterrato, terra, primo"), ["seminterrato", "terra", "primo"])
         self.assertEqual(p(None), [])
         self.assertEqual(p("non indicato"), [])
+
+    def test_corleone_gli_elenchi_di_piani_nel_testo(self):
+        p = self.A.piani_del_testo
+        self.assertEqual(p("Fabbricato, piano T-1-2, di tre elevazioni fuori terra"), {"terra", "primo", "secondo"})
+        self.assertEqual(p("cinque vani e mezzo catastali al primo e secondo piano"), {"primo", "secondo"})
+        self.assertEqual(p("Villetta ai piani terra, primo e secondo"), {"terra", "primo", "secondo"})
+        self.assertEqual(p("Appartamento al piano S1-T"), {"interrato", "terra"})
+        self.assertEqual(p("Appartamento al piano terzo, interno 7"), {"terzo"})
+        self.assertEqual(p("Terreno agricolo"), set())
+        # il numero davanti a un piano sotto terra conta i piani sotto terra: non è «il primo piano»
+        self.assertEqual(p("Appartamento al piano terzo e autorimessa al 1° piano interrato"), {"terzo", "interrato"})
+        self.assertEqual(p("cantina al piano 2° sotterraneo (secondo entro terra)"), {"interrato"})
+        self.assertEqual(p("cantina posta al primo piano sottostrada"), {"interrato"})
+
+    def test_la_colonna_dei_piani_delle_pertinenze(self):
+        r = self.riga(piano="2", descrizione="Appartamento al piano secondo con cantina al piano terra e soffitta al piano quarto.",
+                      beni=[{"tipologia": "APPARTAMENTO", "descrizione": "Box auto al piano S1", "dati_catastali": []}])
+        riga = self.A.riga_di(r, None)
+        self.assertEqual((riga["piani"], riga["piani_pertinenze"]), ("interrato, terra, secondo, quarto", "interrato, terra, quarto"))
+        self.assertEqual(set(riga), set(self.A.CAMPI))
+        self.assertEqual(self.A.riga_di(self.riga(), None)["piani_pertinenze"], "")
 
     def test_la_riga_di_un_asta(self):
         self.A.testo_del_pdf = lambda f, massimo=400: "Lotto unico: foglio 31, particella 288, sub 3 graffato al sub 4."

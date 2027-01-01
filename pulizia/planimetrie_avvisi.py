@@ -9,6 +9,8 @@ basta). Per ogni asta scrive una riga con:
 - catasto: gli immobili in vendita, «foglio/particella/subalterno; …», presi dai dati catastali che il PVP dà per ogni
   bene e dai testi dell'avviso («Fg. 31, Part. 288, Sub. 3»);
 - piani: i piani della casa nominati nell'avviso (e quello letto dall'analisi della perizia già nel database);
+- piani_pertinenze: quelli, tra i piani, che l'avviso nomina solo per la cantina, la soffitta o il box: se sulla
+  pianta non si vedono, alla casa non manca niente;
 - perizia: «non concorda» se l'analisi della perizia già fatta dice che il lotto non è quello dell'avviso, oppure se
   nella perizia in archivio (il suo testo, letto in locale) non c'è nessuno degli immobili dell'avviso; «concorda» se
   almeno uno c'è; vuoto se non si può dire (perizia che manca, o fatta di sole immagini);
@@ -34,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import planimetrie_dossier as pd  # noqa: E402
 
 ARCHIVIO = Path.home() / "Library/CloudStorage/GoogleDrive-daniele962@gmail.com/Il mio Drive/AsteOnline Italia/allegati"
-CAMPI = ["asta", "comune", "catasto", "perizia", "piani", "termine", "fonte"]
+CAMPI = ["asta", "comune", "catasto", "perizia", "piani", "termine", "fonte", "piani_pertinenze"]
 _SIGLE = {"t": "terra", "pt": "terra", "terra": "terra", "r": "rialzato", "pr": "rialzato", "rialzato": "rialzato",
           "s": "interrato", "int": "interrato", "interrato": "interrato", "seminterrato": "seminterrato",
           "sottotetto": "sottotetto", "attico": "attico", "ammezzato": "ammezzato"}
@@ -57,6 +59,39 @@ def piani_della_sigla(v: str) -> list[str]:
         elif pezzo in pd._ORDINALI:
             out.append(pezzo)
     return out
+
+
+_NOME = "(?:%s)" % pd._PIANI_A_PAROLE
+_UN_PEZZO = r"p?\.?(?:t|s\d?|\d{1,2})"
+# «piano T-1-2», «piani S1/T/1»: la sigla con più piani                 «piano terra e primo», «piani primo, secondo e terzo»
+_PIU_SIGLE = re.compile(r"\bpian[oi]\s+(%s(?:\s*[-/]\s*%s)+)(?![a-z0-9])" % (_UN_PEZZO, _UN_PEZZO))
+_PIU_NOMI = re.compile(r"\bpian[oi]\s+(%s(?:\s*(?:,|\be\b|\bed\b)\s*%s)+)\b" % (_NOME, _NOME))
+# «al primo e secondo piano»
+_PIU_NOMI_PRIMA = re.compile(r"\b(%s(?:\s*(?:,|\be\b|\bed\b)\s*%s)+)\s+pian[oi]\b" % (_NOME, _NOME))
+
+
+_ORD = r"(?:\d{1,2}\s*[°^º]?|%s)" % "|".join(pd._ORDINALI)
+_SOTTO_TERRA = r"(?:interrato|seminterrato|sottostrada|sotterraneo|entro terra)"
+# «1° piano interrato», «piano primo sottostrada», «piano 2° sotterraneo»: è un piano sotto terra, non il primo o il secondo
+_N_SOTTO_TERRA = re.compile(r"\b(?:piano\s+%s|%s\s+piano)\s+(%s)\b" % (_ORD, _ORD, _SOTTO_TERRA))
+
+
+def sotto_terra(testo: str) -> str:
+    """Il testo con «1° piano interrato» e simili riscritti «piano interrato»: il numero conta i piani sotto terra."""
+    return _N_SOTTO_TERRA.sub(lambda m: "piano " + ("seminterrato" if m.group(1) == "seminterrato" else "interrato"), pd.piano(testo or ""))
+
+
+def piani_del_testo(testo: str) -> set:
+    """I piani nominati nel testo di un avviso. Oltre a quelli che legge pd.piani_letti («piano primo», «2° piano»),
+    gli elenchi: «piano T-1-2», «piano terra e primo», «al primo e secondo piano» (Corleone: si leggeva solo l'ultimo)."""
+    t = sotto_terra(testo)
+    trovati = set(pd.piani_letti([t]))
+    for m in _PIU_SIGLE.finditer(t):
+        trovati.update(piani_della_sigla(m.group(1).replace("p", " ").replace(".", " ")))
+    for rx in (_PIU_NOMI, _PIU_NOMI_PRIMA):
+        for m in rx.finditer(t):
+            trovati.update(pd._nome_piano(v) for v in re.findall(_NOME, m.group(1)))
+    return trovati - {pd.DUBBIO}
 
 
 def testo_del_pdf(percorso: Path, massimo: int = 400) -> str:
@@ -109,15 +144,22 @@ def riga_di(r: dict, archivio: Path | None) -> dict:
         catasto |= pd.identificativi(t)
     catasto = pd._senza_doppioni(catasto)
     fonte = fonte or ("testo" if catasto else "")
-    piani = set(pd.piani_letti(testi)) | set(piani_della_sigla(r.get("piano") or ""))
-    piani = sorted(piani, key=lambda x: pd._ORDINE_PIANI.index(x) if x in pd._ORDINE_PIANI else 99)
+    del_testo = set()
+    for t in testi:
+        del_testo |= piani_del_testo(t)
+    della_sigla = set(piani_della_sigla(r.get("piano") or ""))
+    in_ordine = lambda v: sorted(v, key=lambda x: pd._ORDINE_PIANI.index(x) if x in pd._ORDINE_PIANI else 99)
+    piani = in_ordine(del_testo | della_sigla)
+    # un piano è di una pertinenza solo se il testo lo nomina sempre e soltanto per cantina, soffitta o box
+    pertinenze = in_ordine(set(pd.piani_delle_pertinenze([sotto_terra(t) for t in testi])) & set(piani))
     perizia = ""
     if str(r.get("lotto_trovato")).lower() == "false" or r.get("lotto_esito") == "discordante":
         perizia = "non concorda"
     elif archivio is not None:
         perizia = perizia_concorda(catasto, archivio / str(r.get("prov") or "") / str(r["asta"]))
     return {"asta": str(r["asta"]), "comune": r.get("comune") or "", "catasto": pd.scrivi_catasto(catasto),
-            "perizia": perizia, "piani": ", ".join(piani), "termine": r.get("termine") or "", "fonte": fonte}
+            "perizia": perizia, "piani": ", ".join(piani), "termine": r.get("termine") or "", "fonte": fonte,
+            "piani_pertinenze": ", ".join(pertinenze)}
 
 
 def main(argv: list[str]) -> int:

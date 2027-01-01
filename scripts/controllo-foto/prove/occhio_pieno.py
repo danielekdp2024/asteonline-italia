@@ -1,6 +1,7 @@
 """Controllo a occhio sulla foto a GRANDEZZA PIENA (Daniele, 31/12 sera: sul foglio la targa a metà di 4666744 sembrava
 a posto). Per ogni foto approvata di un giro ritaglia, dalla foto piena PRIMA e DOPO, ogni auto e ogni targa (riquadri
-di Haiku e zone sfocate), ogni persona (riquadri di Haiku e zone sfocate) e ogni zona pulita dei marchi, e mette i
+di Haiku e zone sfocate), ogni persona (riquadri di Haiku e zone sfocate), ogni cartello di agenzia e scritta «altro» (dall'1/1/2027) e ogni
+zona pulita dei marchi, e mette i
 ritagli PRIMA | DOPO in fogli da 6, da guardare uno per uno.
 
 uso: python occhio_pieno.py <cartella_giro> <uscita>
@@ -31,6 +32,9 @@ for f in ["controllo_prima.jsonl", "controllo_ritagli.jsonl"] + [f"ricontrollo{k
         for t in es.get("targhe", []):
             HAIKU[d["id"]] += [("auto", t.get("dove_veicolo"), "m"), ("targa", t.get("dove_targa"), "m")]
         HAIKU[d["id"]] += [("persona", q.get("viso"), "m") for q in es.get("persone", [])]
+        # Daniele, 1/1/2027: cartelli di agenzia (voce «cartelli» e marchi «altro», che possono essere cartelli)
+        HAIKU[d["id"]] += [("cartello", c.get("dove"), "m") for c in es.get("cartelli", [])]
+        HAIKU[d["id"]] += [("scritta «altro»", m.get("dove"), "m") for m in es.get("marchi", []) if m.get("portale") == "altro"]
 PASSI = {k: {d["id"]: d for d in jl(f"{C}/passo{k}.jsonl")} for k in (1, 2, 3)}
 
 
@@ -40,6 +44,7 @@ def zone(i, do):
         p = PASSI.get(int(do.split("/dopo")[1][0]), {}).get(i) or {}
         zz += [("targa sfocata", z, "m") for z in p.get("zone_targhe", [])]
         zz += [("viso sfocato", z, "m") for z in p.get("zone_visi", [])]
+        zz += [("cartello sfocato", z, "m") for z in p.get("zone_cartelli", [])]
         zz += [("zona pulita", z, "px") for z in p.get("zone_marchi", [])]
     return zz
 

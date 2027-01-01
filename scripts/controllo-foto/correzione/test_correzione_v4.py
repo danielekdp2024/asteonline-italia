@@ -141,9 +141,14 @@ class RilevatoriLocali(unittest.TestCase):
     def test_quadro_sicuro_non_si_tocca_anche_se_vision_vede_un_viso(self):
         import numpy as np
         a = np.full((400, 400, 3), 120, np.uint8)
-        p = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "sicuro": True, "viso": [100, 100, 300, 300]}
+        # dal 31/12/2026 (Daniele, punto 5) solo se il controllo è sicuro che sia un dipinto: aspetto «no»
+        p = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "sicuro": True, "aspetto_fotografico": "no",
+             "viso": [100, 100, 300, 300]}
         fatto = []
-        b = V.togli_persone(a, esito([p]), False, fatto, [{"box": (60, 60, 40, 40), "conf": 0.7}])
+        vv = [{"box": (60, 60, 40, 40), "conf": 0.7}]
+        esc = V.escludi_volti(esito([p]), 400, 400)
+        vv = [v for v in vv if not any(V.R.dentro(v["box"], r) for r in esc)]      # come R.rileva(a, esc)
+        b = V.togli_persone(a, esito([p]), False, fatto, vv)
         self.assertTrue(np.array_equal(a, b))
         self.assertIn("persone non toccate: quadro, poster o statua", fatto)
 
@@ -518,6 +523,132 @@ class LogoFallco(unittest.TestCase):
         a[:] = (40, 150, 210)
         a[60:80, 20:120] = (180, 60, 60)        # fascia rossa senza martelletto né lettere
         self.assertIsNone(V.trova_logo_fallco(a))
+
+
+PROVA9 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova8_giro2")
+
+
+def _foto(nome):
+    from PIL import Image
+    import numpy as np
+    return np.asarray(Image.open(f"{PROVA9}/prima/{nome}.jpg").convert("RGB")).copy()
+
+
+def _cambiata_in(a, b, box):
+    """La zona in millesimi è cambiata (sfocata) tra a e b?"""
+    import numpy as np
+    H, W = a.shape[:2]
+    x0, y0, x1, y1 = V.box_px(box, H, W)
+    return not np.array_equal(a[y0:y1, x0:x1], b[y0:y1, x0:x1])
+
+
+@unittest.skipUnless(os.path.exists(f"{PROVA9}/prima/4678296_38900.jpg"), "foto della prova 9 non presenti")
+class RitrattiInCornice(unittest.TestCase):
+    """Daniele, 31/12/2026: ritratti in cornice. Un viso con aspetto fotografico si copre sempre, anche stampa d'epoca;
+    nel dubbio si copre; dipinti, disegni, santini e statue no. Basta che lo dica un controllo. Vision dentro una
+    cornice si esclude solo se il controllo è sicuro che sia un dipinto, un disegno, un santino o una statua.
+    Riquadri presi dalle risposte vere di Haiku nei giri 8 e 9."""
+
+    # 4678296/38900: stampa in bianco e nero a sinistra (giro 9: «quadro», sicuro, e lasciata scoperta)
+    P38900 = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "di_spalle": False, "sicuro": True, "viso": [368, 284, 405, 349]}
+    # 4670301/13258: ritratto di donna in cornice
+    P13258 = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "di_spalle": False, "sicuro": False, "viso": [110, 399, 158, 486]}
+    # 4647431/7892: quadro dipinto sopra il camino
+    P7892 = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": False, "di_spalle": False, "sicuro": True, "viso": [519, 342, 569, 400]}
+    # 4650894/8777: statua della Madonna
+    P8777 = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": False, "di_spalle": False, "sicuro": True, "viso": [88, 628, 158, 790]}
+
+    def test_38900_stampa_d_epoca_fotografica_si_copre(self):
+        a = _foto("4678296_38900")
+        p = dict(self.P38900, aspetto_fotografico="si")
+        self.assertTrue(V.foto_in_cornice(p) and V.viso_da_coprire(p))
+        fatto, sf, sv = [], [], []
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
+        self.assertTrue(_cambiata_in(a, b, p["viso"]))
+        self.assertIn("viso del ritratto fotografico in cornice coperto", " ".join(fatto))
+        self.assertEqual(len(sv), 1)                             # lo verifica il ritaglio ingrandito PRIMA/DOPO
+        self.assertEqual(V.escludi_volti(esito([p]), *a.shape[:2]), [])
+
+    def test_38900_basta_uno_dei_controlli(self):
+        # primo controllo «no», ritaglio ingrandito «dubbio» → si copre; primo «no» e ricontrollo «si» → la foto si ferma
+        a = _foto("4678296_38900")
+        p = dict(self.P38900, aspetto_fotografico="no", zoom_foto="dubbio")
+        b = V.togli_persone(a, esito([p]), False, [], [], [], [])
+        self.assertTrue(_cambiata_in(a, b, p["viso"]))
+        r = dict(self.P38900, viso_riconoscibile=False, aspetto_fotografico="si", viso=[365, 255, 410, 340])
+        self.assertIn("ritratto fotografico in cornice non coperto (1)", V.problemi(esito([r])))
+        # ... ma non se in quel tentativo il ritratto è già stato coperto
+        self.assertEqual(V.problemi(esito([r]), zone_visi=[[350, 240, 420, 360]]), [])
+        # al secondo tentativo primo «no» sicuro e ricontrollo «si» nello stesso punto: Vision non si esclude
+        primo = dict(self.P38900, aspetto_fotografico="no")
+        self.assertEqual(V.escludi_volti(esito([primo, dict(r, dal_dopo=True)]), *a.shape[:2]), [])
+        b = V.togli_persone(a, esito([primo, dict(r, dal_dopo=True)]), True, [], [], [], [])
+        self.assertTrue(_cambiata_in(a, b, p["viso"]))
+
+    def test_13258_ritratto_in_dubbio_si_copre_e_vision_non_si_esclude(self):
+        a = _foto("4670301_13258")
+        p = dict(self.P13258, aspetto_fotografico="dubbio")
+        self.assertTrue(V.foto_in_cornice(p))
+        self.assertEqual(V.escludi_volti(esito([p]), *a.shape[:2]), [])
+        b = V.togli_persone(a, esito([p]), False, [], [], [], [])
+        self.assertTrue(_cambiata_in(a, b, p["viso"]))
+        # anche sicuro «no» ma non sicuro (sicuro: false): il viso trovato da Vision non si esclude
+        self.assertEqual(V.escludi_volti(esito([dict(self.P13258, aspetto_fotografico="no")]), *a.shape[:2]), [])
+
+    def test_7892_quadro_dipinto_non_si_tocca(self):
+        a = _foto("4647431_7892")
+        p = dict(self.P7892, aspetto_fotografico="no", zoom_foto="no")
+        self.assertFalse(V.foto_in_cornice(p) or V.viso_da_coprire(p))
+        H, W = a.shape[:2]
+        esc = V.escludi_volti(esito([p]), H, W)
+        self.assertEqual(len(esc), 1)
+        x0, y0, x1, y1 = V.box_px(p["viso"], H, W)
+        vv = [{"box": (x0, y0, x1 - x0, y1 - y0), "conf": 0.7}]             # viso del dipinto trovato da Vision
+        vv = [v for v in vv if not any(V.R.dentro(v["box"], r) for r in esc)]
+        fatto = []
+        b = V.togli_persone(a, esito([p]), False, fatto, vv)
+        self.assertIs(b, a)
+        self.assertIn("persone non toccate: quadro, poster o statua", fatto)
+        self.assertEqual(V.problemi(esito([p])), [])
+
+    def test_8777_statua_non_si_tocca(self):
+        a = _foto("4650894_8777")
+        p = dict(self.P8777, aspetto_fotografico="no")
+        self.assertFalse(V.viso_da_coprire(p))
+        self.assertEqual(len(V.escludi_volti(esito([p]), *a.shape[:2])), 1)
+        b = V.togli_persone(a, esito([p]), False, [], [])
+        self.assertIs(b, a)
+        # il ritaglio ingrandito dice «dubbio»: nel dubbio si copre
+        self.assertTrue(V.viso_da_coprire(dict(p, zoom_foto="dubbio")))
+        # controllo non sicuro che sia una statua: Vision non si esclude (punto 5)
+        self.assertEqual(V.escludi_volti(esito([dict(p, sicuro=False)]), *a.shape[:2]), [])
+
+    def test_ritaglio_ritratto_e_risposta_mancante(self):
+        # zoom() prepara un ritaglio «ritratto» per ogni quadro, poster o statua; applica() scrive zoom_foto, e una
+        # risposta mancante (errore, tetto) vale «dubbio»
+        import json
+        import shutil
+        import tempfile
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(f"{d}/prima")
+            shutil.copy(f"{PROVA9}/prima/4678296_38900.jpg", f"{d}/prima/{V.nome_f('4678296/38900')}.jpg")
+            shutil.copy(f"{PROVA9}/prima/4647431_7892.jpg", f"{d}/prima/{V.nome_f('4647431/7892')}.jpg")
+            righe = [{"id": "4678296/38900", "esito": esito([dict(self.P38900, aspetto_fotografico="no")])},
+                     {"id": "4647431/7892", "esito": esito([dict(self.P7892, aspetto_fotografico="no")])}]
+            open(f"{d}/controllo_prima.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in righe))
+            V.zoom(d, "prima")
+            lista = json.load(open(f"{d}/lista_zoom_prima.json"))
+            self.assertEqual(sorted(x["chiave"] for x in lista if x["tipo"] == "ritratto"), ["4647431/7892|r0", "4678296/38900|r0"])
+            open(f"{d}/zoom_prima.jsonl", "w").write(json.dumps({"chiave": "4678296/38900|r0", "tipo": "ritratto", "stop": "end_turn",
+                                                                 "esito": {"aspetto_fotografico": "si", "cosa_e": "foto d'epoca"}}) + "\n")
+            V.applica(d, "prima")
+            E = {r["id"]: r["esito"] for r in V.leggi_jsonl(f"{d}/controllo_prima.jsonl")}
+            self.assertEqual(E["4678296/38900"]["persone"][0]["zoom_foto"], "si")
+            self.assertEqual(E["4647431/7892"]["persone"][0]["zoom_foto"], "dubbio")
+            self.assertTrue(V.foto_in_cornice(E["4678296/38900"]["persone"][0]))
+        finally:
+            shutil.rmtree(d)
 
 
 if __name__ == "__main__":

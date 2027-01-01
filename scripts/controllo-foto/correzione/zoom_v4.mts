@@ -7,6 +7,9 @@
  *   tipo "viso_dopo": due ritagli della stessa zona, PRIMA e DOPO la sfocatura di un viso che Apple Vision non aveva
  *                   trovato (testa presa dalla sagoma della persona). «Nel DOPO si vede ancora il viso?» In dubbio la foto
  *                   non si approva (Daniele, 31/12, dopo 4664139/8714: il riquadro di Haiku era sopra la testa).
+ *   tipo "ritratto": un ritaglio con un viso che un controllo ha dato come quadro, poster o statua. «Il viso ha
+ *                   l'aspetto di una fotografia?» sì, no, dubbio (Daniele, 31/12/2026, dopo 4678296/38900: una stampa
+ *                   d'epoca in bianco e nero data per «quadro» e lasciata scoperta). Con sì o dubbio si copre.
  *   tipo "scritta": un ritaglio con una scritta che Haiku ha dato come marchio «altro». «È sovrimpressa alla foto o è
  *                   una scritta vera del posto (insegna, cartello)?» Si toglie solo se sovrimpressa.
  * Uso: npx tsx scripts/controllo-foto/correzione/zoom_v4.mts <lista_zoom.json> <uscita.jsonl> <spesa.json> [tetto_usd]
@@ -30,6 +33,7 @@ const client = new Anthropic({ maxRetries: 4 });
 const Viso = z.object({ viso_riconoscibile: z.boolean(), cosa_vedi: z.string().describe("al massimo 12 parole") });
 const Marchio = z.object({ resta: z.boolean(), cosa_resta: z.string().describe("al massimo 12 parole") });
 const VisoDopo = z.object({ si_vede: z.boolean(), sicuro: z.boolean(), cosa_vedi: z.string().describe("al massimo 12 parole") });
+const Ritratto = z.object({ aspetto_fotografico: z.enum(["si", "no", "dubbio"]), cosa_e: z.string().describe("al massimo 12 parole") });
 const Scritta = z.object({ sovrimpressa: z.boolean(), cosa_e: z.string().describe("al massimo 12 parole") });
 
 const SISTEMA_SCRITTA = `Guardi un ritaglio ingrandito di una foto di un immobile. Domanda: c'è una scritta, un logo o una
@@ -38,6 +42,12 @@ un'agenzia, timbro, nome o marca del telefono, data o testo digitale, nome di un
 contano le scritte vere presenti sul posto e fotografate: insegne di negozi o di centri commerciali, cartelli, targhe
 delle vie, scritte sui muri, manifesti, etichette di oggetti. Rispondi sovrimpressa: true solo se la scritta è stata
 aggiunta sopra la foto.`;
+
+const SISTEMA_RITRATTO = `Guardi un ritaglio ingrandito di una foto di un immobile in vendita, prima che vada su un sito
+pubblico. Nel ritaglio c'è un viso dentro un quadro, una cornice, un poster o una statua. Domanda: quel viso ha l'aspetto
+di una FOTOGRAFIA di una persona? Rispondi "si" anche per una stampa d'epoca, in bianco e nero o seppia, un ritratto
+fotografico incorniciato, un poster fotografico. Rispondi "no" solo se è chiaramente un dipinto, un disegno,
+un'illustrazione, un santino o una statua. Rispondi "dubbio" se non puoi dirlo con certezza. In cosa_e scrivi che cosa è.`;
 
 const SISTEMA_VISO = `Guardi un ritaglio ingrandito di una foto di un immobile in vendita, prima che vada su un sito pubblico.
 Domanda: si vede un viso riconoscibile di una persona vera? Contano le persone presenti sul posto (anche riflesse) e i
@@ -71,7 +81,7 @@ Persona di spalle o testa già coperta in modo che non si veda il viso: si_vede:
 sicuro: false se il ritaglio è troppo piccolo o confuso per dirlo con certezza. In cosa_vedi scrivi che cosa vedi nel
 DOPO al posto del viso.`;
 
-type Voce = { chiave: string; tipo: "viso" | "viso_dopo" | "marchio" | "scritta"; img: string; img2?: string };
+type Voce = { chiave: string; tipo: "viso" | "viso_dopo" | "marchio" | "scritta" | "ritratto"; img: string; img2?: string };
 const lista = JSON.parse(readFileSync(listaF, "utf8")) as Voce[];
 const fatti = new Set(existsSync(uscita) ? readFileSync(uscita, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.stop !== "errore").map((r) => r.chiave) : []);
 const spesa = existsSync(spesaF) ? JSON.parse(readFileSync(spesaF, "utf8")) : { dollari: 0, chiamate: 0 };
@@ -89,6 +99,8 @@ async function una(r: Voce) {
   try {
     const content = r.tipo === "viso"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "Si vede un viso riconoscibile di una persona vera?" }]
+      : r.tipo === "ritratto"
+      ? [immagine(await jpg(r.img)), { type: "text" as const, text: "Il viso ha l'aspetto di una fotografia di una persona?" }]
       : r.tipo === "scritta"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "La scritta è sovrimpressa alla foto o è vera, presente sul posto?" }]
       : r.tipo === "viso_dopo"
@@ -98,9 +110,9 @@ async function una(r: Voce) {
          { type: "text" as const, text: "Nel DOPO si legge ancora una parte della scritta o si riconosce il logo?" }];
     const m = await client.messages.parse({
       model: MODELLO, max_tokens: 1000,
-      system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "viso_dopo" ? SISTEMA_VISO_DOPO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,
+      system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "ritratto" ? SISTEMA_RITRATTO : r.tipo === "viso_dopo" ? SISTEMA_VISO_DOPO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,
       messages: [{ role: "user", content }],
-      output_config: { format: zodOutputFormat((r.tipo === "viso" ? Viso : r.tipo === "viso_dopo" ? VisoDopo : r.tipo === "scritta" ? Scritta : Marchio) as typeof Viso) },
+      output_config: { format: zodOutputFormat((r.tipo === "viso" ? Viso : r.tipo === "ritratto" ? Ritratto : r.tipo === "viso_dopo" ? VisoDopo : r.tipo === "scritta" ? Scritta : Marchio) as typeof Viso) },
     });
     const d = prezzo(m.usage.input_tokens, m.usage.output_tokens);
     spesa.dollari += d; spesa.chiamate += 1;

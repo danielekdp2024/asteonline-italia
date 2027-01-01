@@ -251,6 +251,29 @@ def sagoma_nel_riquadro(a, b):
 
 
 VERI = ("persona_vera", "foto_di_famiglia")
+FOTOGRAFICO = ("si", "dubbio")
+
+
+def foto_in_cornice(p):
+    """Daniele, 31/12/2026 (4678296/38900, giro 9: stampa d'epoca in bianco e nero data per «quadro» e lasciata
+    scoperta): un viso in un quadro, poster o statua che ha l'aspetto di una fotografia si copre come una foto di
+    famiglia, anche se è una stampa d'epoca; nel dubbio si copre. Basta che lo dica un controllo (aspetto_fotografico
+    del controllo o del ricontrollo, zoom_foto del ritaglio ingrandito). Dipinti, disegni, santini e statue no."""
+    return (p.get("tipo") == "quadro_poster_o_statua"
+            and (p.get("aspetto_fotografico") in FOTOGRAFICO or p.get("zoom_foto") in FOTOGRAFICO))
+
+
+def da_coprire_come_foto(p):
+    """Persona vera, foto di famiglia o ritratto fotografico in cornice: il viso si tratta come una persona."""
+    return p.get("tipo") in VERI or foto_in_cornice(p)
+
+
+def dipinto_sicuro(p):
+    """Daniele, 31/12/2026, punto 5: un viso trovato da Apple Vision dentro una cornice si lascia solo se il controllo
+    è sicuro che sia un dipinto, un disegno, un santino o una statua: tipo quadro, sicuro, aspetto «no» e il ritaglio
+    ingrandito non dice «sì» o «dubbio». Senza la risposta sull'aspetto (controlli vecchi) non è sicuro."""
+    return (p.get("tipo") == "quadro_poster_o_statua" and p.get("sicuro") is True
+            and p.get("aspetto_fotografico") == "no" and p.get("zoom_foto") not in FOTOGRAFICO)
 
 
 def viso_ancora(p):
@@ -270,16 +293,30 @@ def viso_da_coprire(p):
     Eccezione (regola di Daniele): persona di spalle o con il viso già coperto (campo di_spalle del controllo), la foto
     non si tocca. Vale per le persone viste da Haiku sulla foto ORIGINALE: quelle dei ricontrolli sul DOPO (dal_dopo)
     seguono viso_ancora, perché lì il viso «non riconoscibile» è di solito quello già sfocato."""
-    if viso_ancora(p):
+    if viso_ancora(p) or foto_in_cornice(p):
         return True
     return (p.get("tipo") == "persona_vera" and bool(p.get("viso")) and not p.get("dal_dopo")
             and p.get("di_spalle") is not True)
 
 
+def _si_toccano(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 def escludi_volti(e, H, W):
-    """Riquadri di quadri, statue, poster e TV che il controllo dà con sicurezza: i loro visi non si toccano."""
-    return [box_px(p["viso"], H, W, 1.3) for p in (e or {}).get("persone", [])
-            if p.get("tipo") not in VERI and p.get("sicuro") is not False and p.get("viso")]
+    """Riquadri di TV e schermi che il controllo dà con sicurezza, e di dipinti, disegni, santini e statue su cui è
+    sicuro (dipinto_sicuro): i loro visi non si toccano. Se un altro controllo vede nello stesso punto una persona o
+    un ritratto fotografico (primo controllo e ricontrollo uniti al secondo tentativo), il riquadro non si esclude."""
+    pp = [p for p in (e or {}).get("persone", []) if p.get("viso")]
+    tenere = [box_px(p["viso"], H, W, 1.0) for p in pp if da_coprire_come_foto(p)]
+    out = []
+    for p in pp:
+        if not ((p.get("tipo") == "in_tv_o_schermo" and p.get("sicuro") is not False) or dipinto_sicuro(p)):
+            continue
+        b = box_px(p["viso"], H, W, 1.3)
+        if not any(_si_toccano(b, t) for t in tenere):
+            out.append(b)
+    return out
 
 
 def volti_nel_riquadro(a, b):
@@ -405,6 +442,11 @@ def nessuna_sagoma_vicina(a, viso):
     return not any(s[y0:y1, x0:x1].any() for s in _sagome_in_zona(a, zona))
 
 
+def _coperto(p):
+    return {"persona_vera": "viso coperto (sfocatura)", "foto_di_famiglia": "viso della foto di famiglia coperto"}.get(
+        p["tipo"], "viso del ritratto fotografico in cornice coperto")
+
+
 def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None):
     """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
     e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
@@ -413,7 +455,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
     k = 1.4 if larga else 1.25
     zone, usati, lasciate = [], set(), []
     for p in pp:
-        if p.get("tipo") not in VERI or not p.get("viso"):
+        if not da_coprire_come_foto(p) or not p.get("viso"):
             if p.get("tipo") in ("in_tv_o_schermo", "quadro_poster_o_statua") and p.get("sicuro") is not False:
                 lasciate.append("in TV o schermo" if p["tipo"] == "in_tv_o_schermo" else "quadro, poster o statua")
             continue
@@ -422,12 +464,12 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         if miei:
             usati |= set(miei)
             zone += [volti_locali[j]["box"] for j in miei]
-            fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+            fatto.append(_coperto(p))
             continue
         trovati = volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2))
         if trovati:
             zone += trovati
-            fatto.append("viso coperto (sfocatura)" if p["tipo"] == "persona_vera" else "viso della foto di famiglia coperto")
+            fatto.append(_coperto(p))
         elif viso_da_coprire(p):
             # Daniele, 31/12: «viso coperto» solo se la zona sfocata copre davvero la testa. Senza Vision la testa si
             # prende dalla sagoma della persona; se la sagoma non c'è o non coincide col riquadro di Haiku si sfoca
@@ -437,11 +479,14 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
             # una «persona» in dubbio (sicuro: false) vista solo nel ricontrollo del DOPO (4659004/1773, 4637499/16468:
             # di solito la macchia sfocata da noi, o un oggetto) o senza nessuna sagoma di persona vicina. Se una sagoma
             # vicina c'è ma non coincide resta «non verificata» (4664139/8714, giro 5: riquadro sul muro sopra la testa).
-            t = None if p["tipo"] == "foto_di_famiglia" else testa_da_sagoma(a, p["viso"], larga)
-            if t is None and (p["tipo"] == "foto_di_famiglia" or (p.get("sicuro") is False and (p.get("dal_dopo") or nessuna_sagoma_vicina(a, p["viso"])))):
+            appesa = p["tipo"] != "persona_vera"       # foto di famiglia o ritratto fotografico in cornice
+            t = None if appesa else testa_da_sagoma(a, p["viso"], larga)
+            if t is None and (appesa or (p.get("sicuro") is False and (p.get("dal_dopo") or nessuna_sagoma_vicina(a, p["viso"])))):
                 t = testa(p["viso"], H, W)
                 zone.append(t)
-                fatto.append("viso coperto sul riquadro di Haiku (foto appesa o persona in dubbio: decide il ricontrollo ingrandito)")
+                fatto.append("viso del ritratto fotografico in cornice coperto sul riquadro di Haiku (decide il ricontrollo ingrandito)"
+                             if p["tipo"] == "quadro_poster_o_statua" else
+                             "viso coperto sul riquadro di Haiku (foto appesa o persona in dubbio: decide il ricontrollo ingrandito)")
                 if senza_vision is not None:
                     senza_vision.append(t)
             elif t is not None:
@@ -995,6 +1040,12 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
         pp = [p for p in pp if p.get("viso_riconoscibile") or p.get("zoom") is True or not gia_sfocato(p.get("viso"), zone_visi)]
     if pp:
         out.append(f"viso ancora riconoscibile o dubbio ({len(pp)})")
+    # Daniele, 31/12/2026: un ritratto fotografico in cornice (o in dubbio) visto dal ricontrollo dove in questo
+    # tentativo non si è coperto niente ferma la foto: il tentativo dopo lo copre (4678296/38900, giro 9)
+    rf = [p for p in e.get("persone", []) if foto_in_cornice(p) and not viso_ancora(p)
+          and (p.get("viso_riconoscibile") or not gia_sfocato(p.get("viso"), zone_visi))]
+    if rf:
+        out.append(f"ritratto fotografico in cornice non coperto ({len(rf)})")
     if visi_non_verificati:
         out.append(f"viso non trovato con certezza: sagoma della persona non trovata vicino al riquadro ({visi_non_verificati})")
     if visi_zoom and e["tipo"] == "foto":
@@ -1573,6 +1624,15 @@ def zoom(cart, fase):
             if not os.path.exists(img):
                 continue
             a = None
+            # ritratti (Daniele, 31/12/2026): ogni viso dato per quadro, poster o statua si ricontrolla ingrandito, «ha
+            # l'aspetto di una fotografia?»; con sì o dubbio si copre (foto_in_cornice)
+            for k, p in enumerate(e.get("persone", [])):
+                if p.get("tipo") == "quadro_poster_o_statua" and p.get("viso"):
+                    a = C.carica(img) if a is None else a
+                    H, W = a.shape[:2]
+                    q = f"{d}/{nome_f(i)}_r{k}.jpg"
+                    _salva_ingrandito(a, _ritaglio(a, box_px(p["viso"], H, W), 2.2, 0.12), q)
+                    lista.append({"chiave": f"{i}|r{k}", "tipo": "ritratto", "img": q})
             # visi: dal 30/12 il ritaglio ingrandito non può più annullare il «riconoscibile» degli altri controlli e si
             # fa solo per un viso già dato riconoscibile, quindi non cambierebbe nulla: non si chiede più (spesa zero)
             for k, m in enumerate(e.get("marchi", [])):
@@ -1610,6 +1670,7 @@ def zoom(cart, fase):
                     lista.append({"chiave": f"{i}|v{k}", "tipo": "viso_dopo", "img": q1, "img2": q2})
     json.dump(lista, open(f"{cart}/lista_zoom_{fase}.json", "w"), indent=0)
     print(len(lista), "ritagli da verificare:", sum(1 for x in lista if x["tipo"] == "viso_dopo"), "visi,",
+          sum(1 for x in lista if x["tipo"] == "ritratto"), "ritratti,",
           sum(1 for x in lista if x["tipo"] == "marchio"), "zone di marchi")
 
 
@@ -1630,6 +1691,12 @@ def applica(cart, fase):
                 continue
             i = r["id"]
             for k, p in enumerate(e.get("persone", [])):
+                if p.get("tipo") == "quadro_poster_o_statua" and f"{i}|r{k}" in (set(Z) | attese):
+                    z = Z.get(f"{i}|r{k}")
+                    # risposta mancante (errore, tetto): «dubbio», cioè si copre (Daniele: nel dubbio si copre)
+                    p["zoom_foto"] = "dubbio" if z is None else z.get("aspetto_fotografico")
+                    p["zoom_foto_nota"] = (z or {}).get("cosa_e")
+                    n += 1
                 if p.get("tipo") in VERI and p.get("viso_riconoscibile"):
                     z = Z.get(f"{i}|p{k}")
                     p["zoom"] = None if z is None else bool(z["viso_riconoscibile"])

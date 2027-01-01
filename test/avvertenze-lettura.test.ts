@@ -122,3 +122,44 @@ describe("lettura versione 5: avvertenze, altri costi, avviso di vendita", () =>
     expect(viste.map((p) => p.ruolo)).toEqual([undefined, "avviso"]);
   });
 });
+
+// Daniele, 1/1/2027 (Scheda dell'asta 4654526 di Pomezia: «Libero» su una casa abitata). Le stesse regole valgono anche
+// nel servizio, che le applica dopo la lettura: qui si controlla che la lettura le riceva.
+describe("istruzioni della lettura: occupazione della casa, avviso, dato assente, spese condominiali, box", () => {
+  async function istruzioni(): Promise<string> {
+    const { client, viste } = clientFinto({ occupazione_tipo: "occupato senza titolo", avvertenze_acquirente: "", unita: [] });
+    await leggiPerizia(client, annuncio, [
+      { nome: "p.pdf", tipo: "testo", testo: "x" },
+      { nome: "a.pdf", tipo: "testo", testo: "y", ruolo: "avviso" },
+    ], { schema: "estesa" });
+    const s = viste[0].system;
+    return (typeof s === "string" ? s : JSON.stringify(s)).replace(/\s+/g, " ");
+  }
+
+  it("l'occupazione è quella della casa: box e cantina non la cambiano, e «libero» dell'avviso non la corregge", async () => {
+    const s = await istruzioni();
+    expect(s).toContain("Box, garage, cantina, posto auto e le altre pertinenze non la cambiano");
+    expect(s).toContain('occupazione_tipo resta quello ANCHE SE l\'avviso scrive "libero"');
+    expect(s).toContain("o se la perizia stessa conclude che l'immobile è libero");
+  });
+
+  it("l'avviso non è un'integrazione della perizia e non entra nei dati aggiornati", async () => {
+    const s = await istruzioni();
+    expect(s).toContain("L'avviso NON è un'integrazione della perizia");
+    expect(s).toContain("non va MAI citato in dati_aggiornati");
+    expect(s).not.toContain("Valgono come documento più recente");
+  });
+
+  it("«N.D.» è un dato assente: né voce di costo né avvertenza sull'IVA", async () => {
+    const s = await istruzioni();
+    expect(s).toContain('"Vendita soggetta a IVA: N.D." NON è un\'avvertenza sull\'IVA');
+    expect(s).toContain('mai "n.d." al posto del motivo');
+  });
+
+  it("spese condominiali con gli importi della perizia; box con i metri reali, non convenzionali", async () => {
+    const s = await istruzioni();
+    expect(s).toContain("se la perizia dà gli importi, anche approssimati o solo dichiarati, riportali sempre con la cifra");
+    expect(s).toContain("I metri convenzionali o ragguagliati");
+    expect(s).toContain('"box di 27 mq netti"');
+  });
+});

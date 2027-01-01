@@ -1,4 +1,4 @@
-"""Planimetria per il Dossier: secondo controllo e ritaglio (Daniele, 30-31/12/2026).
+"""Planimetria per il Dossier: secondo controllo e ritaglio (Daniele, 30-31/12/2026 e 01/01/2027).
 
 Da dove parte. Le planimetrie degli atti del PVP sono già state pulite una prima volta (pulizia/planimetrie_pvp.py, PR #118):
 la pagina intera, con nomi e codici fiscali coperti di nero, sta in
@@ -22,7 +22,8 @@ Che cosa fa questo programma, per ogni asta:
    Nel dubbio si scarta: il Dossier dice allora dove trovare la planimetria, come fa oggi;
 4. tra le pagine che passano sceglie quella che mostra più piani, poi quella che nomina più stanze (l'appartamento,
    non il box o il lastrico), la scrive in «AstePulizia/planimetrie_dossier/<numero>.png» (grigi, al massimo 1600 px)
-   e mette una riga nel registro lì accanto: pronta, scartata (con il motivo, pagina per pagina) o mancante.
+   e mette una riga nel registro lì accanto: pronta, da guardare, scartata (con il motivo, pagina per pagina) o
+   mancante.
 
 Regole aggiunte il 31/12 (correzioni di Daniele prima del giro completo):
 - PIÙ APPARTAMENTI. Se nella stessa pianta ci sono più cucine in punti diversi (o tre subalterni), possono essere più
@@ -57,14 +58,49 @@ tutti i piani? resta un nome, una firma o un simbolo?):
   lontani tra loro (Monreale: terra e primo a un terzo di pagina): un pezzo lontano entra nel ritaglio se sta dentro
   la stessa cornice del primo. Senza cornice attorno resta la regola della distanza.
 
-Limiti noti. Il programma non sa quale interno o subalterno è in vendita: se l'allegato contiene le piante di più
-unità su pagine diverse, può scegliere quella sbagliata, e tra le «altre piante» può finire quella di un altro
-interno. Per questo ogni candidata va guardata prima di entrare nel Dossier. Un cognome uguale a una parola da pianta (Scala, Villa, Corte) passa. Le vecchie schede girate di fianco
-si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta sono un elenco: una parola giusta ma rara fa
-scartare. Si parte solo dalle pagine della prima pulizia: se quella non ha visto l'allegato, qui l'asta è «mancante».
-Il lettore di Apple non è stabile sulle scritte a mano: la stessa immagine può essere letta con una lettera diversa
-secondo che cosa ha letto prima nello stesso processo (Monte San Biagio: passa in un giro, da sola è scartata). Le
-pagine al limite possono quindi cambiare esito da un giro all'altro; il rimedio proposto è un processo per asta.
+Regole aggiunte il 01/01/2027 (quale casa è in vendita):
+- TRE ESITI: «pronta», «da guardare», «scartata» (e «mancante»). È «pronta» solo se è certo che sia la casa in
+  vendita. «Da guardare» passa lo stesso controllo sui nomi, ma serve una persona per dire se è la casa giusta: la
+  sua immagine sta in «da_guardare/<numero>.png», mai tra le pronte.
+- SUBALTERNO. Sulla scheda del catasto si leggono foglio, particella e subalterno (intestazione e riga sul margine;
+  valgono se almeno due letture concordano) e si confrontano con quelli dell'avviso (file degli avvisi, --avvisi: lo
+  prepara pulizia/planimetrie_avvisi.py dal database, in sola lettura). Uguali: può essere pronta. Diversi: è un
+  altro immobile, non passa. Non si leggono, l'avviso non li dà, oppure avviso e perizia non concordano: da guardare.
+- PIANI. Se si vedono solo interrato, seminterrato o pertinenze e l'avviso dice che la casa ha altri piani, la pagina
+  non passa; se l'avviso non dice i piani, è da guardare. Tra più pagine buone viene prima il piano dove si abita.
+  Accanto alla prima si tengono al massimo altre due piante, solo se sono dello stesso subalterno. Nel registro:
+  piani_casa (quelli dell'avviso) e piani_mancanti (quelli che nelle piante mostrate non si vedono).
+- PIANO A NUMERO. «Piano II°» scritto a mano viene letto «II», «Il», «I» secondo la rotazione: un piano scritto a
+  numero vale solo se almeno due letture dicono lo stesso numero e nessuna ne dice un altro. Se non è certo il campo
+  resta vuoto.
+- UN PROCESSO PER ASTA. Il lettore di Apple, sulle scritte a mano, legge la stessa immagine in modo diverso secondo
+  che cosa ha letto prima nello stesso processo: ogni asta gira in un processo suo, e lo stesso allegato dà sempre
+  lo stesso esito. Un'asta rifatta non lascia in giro le immagini del giro prima.
+- RITAGLIO. Se il bordo taglia a metà una scritta (un titolo), il ritaglio si allarga a prenderla tutta. Una
+  copertura nera piccola sul bordo, staccata dal disegno, diventa bianca (il quadrato nell'angolo).
+- PAROLE. Aggiunte «monolocale», «rilevato», «ricovero», «passo». Il controllo sul timbro resta severo.
+- TROVATE GUARDANDO LE IMMAGINI DELLA PROVA (01/01/2027):
+  · il ritaglio si allarga solo se sul bordo ci sono almeno due segni tagliati (una scritta): due puntini della
+    scansione non bastano, altrimenti entrava la cornice del foglio;
+  · fienile, stalla, legnaia, tettoia e simili: la pagina è una pertinenza anche se nomina un ripostiglio; resta
+    casa se nomina una stanza dove si abita o un w.c.;
+  · un titolo scritto largo («PIANO      PRIMO») arriva dal lettore in due pezzi: si riuniscono;
+  · «stato rilevato», «rilievo», «stato di fatto» dicono «disegno del perito» anche se nella pagina c'è la parola
+    «catasto»; il modulo del catasto si riconosce dalle sue scritte fisse;
+  · se il titolo del disegno nomina un subalterno («Piano primo – sub 4») e l'avviso non lo vende, è un altro
+    immobile: non passa;
+  · se l'avviso vende più immobili e sulla pianta non è scritto nessun locale di casa (può essere il box o la
+    cantina, con la scritta a mano non letta), è «da guardare» anche con il catasto uguale;
+  · se foglio e particella dell'avviso vengono solo dal testo della descrizione (colonna «fonte» del file degli
+    avvisi), una particella diversa sulla pianta non basta a scartare: il testo può non elencarle tutte. «Da guardare».
+
+Limiti noti. La certezza viene solo dai dati del catasto o da un'indicazione scritta a mano: un disegno del perito,
+che non li porta, è sempre «da guardare», e così ogni pianta di un'asta il cui avviso non dà foglio, particella e
+subalterno. I piani della casa si prendono dal testo dell'avviso, che a volte nomina anche i piani del palazzo:
+«piani_mancanti» è un avviso, non una certezza. Un cognome uguale a una parola da pianta (Scala, Villa, Corte)
+passa. Le vecchie schede girate di fianco si ritagliano larghe e quasi sempre vengono scartate. Le parole da pianta
+sono un elenco: una parola giusta ma rara fa scartare. Si parte solo dalle pagine della prima pulizia: se quella non
+ha visto l'allegato, qui l'asta è «mancante».
 
 Che cosa NON fa: non scrive mai in «planimetrie_approvate» (ci entra solo quello che Daniele approva), non tocca le
 pagine pulite né gli originali, non va in rete, non usa l'AI a pagamento. Il motivo di uno scarto non riporta mai il
@@ -77,7 +113,10 @@ Uso (con il Python di AstePulizia/venv):
     … --uscita CARTELLA   dove scrivere (mai planimetrie_approvate)   … --rifai   rifà anche quelle già nel registro
     … --comuni FILE       «numero<TAB>comune», dal database: il nome del paese scritto sul disegno non fa scartare
     … --indicazioni FILE  le indicazioni certe (asta, pagina, riquadro, piano, interno, fonte, tipo); se manca, quello in AstePulizia
-    … --aspetta NOME      prima di ogni asta aspetta che non giri nessun processo con NOME nel comando (un altro giro pesante)
+    … --avvisi FILE       che cosa vende ogni asta (foglio/particella/subalterno, piani, perizia): senza, niente è «pronta»
+    … --aspetta NOME      prima di ogni asta aspetta che non giri nessun processo con NOME nel comando (un altro giro
+                          pesante); si può ripetere, un nome per ogni lavoro a cui cedere il passo
+    … --stesso-processo   tutte le aste nello stesso processo (per le prove: gli esiti al limite possono cambiare)
     … --cerca-in-pdf FILE stampa le pagine di un PDF (una perizia) che possono essere piante di casa
 
 Prove: python -m unittest pulizia/test_planimetrie_dossier.py   (quelle con i lettori veri girano solo sul Mac)
@@ -85,6 +124,7 @@ Prove: python -m unittest pulizia/test_planimetrie_dossier.py   (quelle con i le
 from __future__ import annotations
 
 import csv
+import json
 import os
 import re
 import shutil
@@ -106,7 +146,9 @@ USCITA = BASE / "planimetrie_dossier"
 VIETATA = "planimetrie_approvate"     # la cartella che legge il Dossier: qui non ci si scrive mai
 CAMPI = ["asta", "esito", "motivo", "file", "pagina", "origine", "larghezza", "altezza", "scritte_mm", "pagine_viste",
          # i dati per la didascalia del Dossier (li usa chi scrive la pagina 4, non questo programma)
-         "tipo", "piano", "interno", "altre_piante", "pagine_non_mostrate", "indicazione", "quando"]
+         "tipo", "piano", "interno", "altre_piante", "pagine_non_mostrate", "indicazione",
+         # perché è certo che sia la casa in vendita, e i dati del confronto (foglio/particella/subalterno)
+         "certezza", "catasto_pianta", "catasto_avviso", "piani_casa", "piani_mancanti", "quando"]
 INDICAZIONI = BASE / "planimetrie_dossier_indicazioni.tsv"
 CAMPI_INDICAZIONI = ["asta", "pagina", "riquadro", "piano", "interno", "fonte", "tipo"]     # tipo: facoltativo
 
@@ -170,6 +212,7 @@ contatore contatori quadro elettrico idrico autoclave serbatoio stufa caminetto 
 vaso piatto frigo lavatrice divano tavolo armadi mobile sottoscala sopra vista dall alto zona giorno notte
 ingombro proiezione sporto aggetto pensilina cornicione fabbricati adiacente adiacenti limitrofo limitrofi
 esclusiva pertinenze accessorio accessori principale secondario secondaria
+monolocale rilevato ricovero passo
 """
 VOCI = frozenset(_VOCI.split())
 _RADICI = frozenset(v[:-1] for v in VOCI if len(v) >= 5)
@@ -362,31 +405,64 @@ def stanze_nominate(righe) -> int:
     return n
 
 
+def locali_di_casa(righe) -> bool:
+    """Sulla pianta è scritto almeno un locale di casa: una stanza (anche «rip.», «dis.»), un «w.c.», o la «K» della
+    cucina da sola. Serve quando l'avviso vende più immobili insieme (la casa e il box): una pianta senza nessuno di
+    questi nomi può essere quella del box, anche se il subalterno è giusto (San Nazzaro Sesia 4643883: usciva
+    l'autorimessa, con la scritta a mano che i lettori non leggono)."""
+    if stanze_nominate(righe):
+        return True
+    testi = [piano(testo).strip() for testo, *_ in righe]
+    return any(_WC.search(t) or t in ("k", "k.") for t in testi)
+
+
 # le pertinenze: locali che si vendono insieme alla casa ma non sono la casa
 _PERTINENZE = frozenset("""deposito depositi cantina cantine cantinola box garage autorimessa rimessa magazzino magazzini
 soffitta soffitte sottotetto lastrico terrazza terrazzo legnaia tettoia stalla fienile pollaio porcilaia sgombero
 ricovero locale""".split())
 
 
+# gli annessi di campagna: se la pianta ne nomina uno e nessuna stanza dove si abita, è la pianta dell'annesso, anche
+# se c'è un ripostiglio (Grosio: «ripostiglio» e «fienile»)
+_RUSTICI = frozenset("fienile fienili stalla stalle pollaio porcilaia legnaia tettoia ricovero".split())
+_DI_SERVIZIO = frozenset("ingresso corridoio disimpegno ripostiglio lavanderia".split())
+_WC = re.compile(r"\bw\.?\s?c\b")
+
+
 def solo_pertinenza(righe) -> bool:
     """Le scritte nominano una pertinenza (deposito, cantina, box, soffitta, terrazza…) e nessuna stanza di dentro
-    (cucina, camera, bagno…): è la pianta della cantina o del lastrico, non della casa. Una pianta senza scritte non
-    dice niente, e qui non conta."""
+    (cucina, camera, bagno, ma anche ripostiglio o disimpegno: molte piante di appartamento scrivono solo quelli): è
+    la pianta della cantina o del lastrico, non della casa. Per un annesso di campagna (fienile, stalla, legnaia…)
+    ripostiglio, disimpegno, corridoio, ingresso e lavanderia non bastano: ci vuole una stanza dove si abita.
+    Una pianta senza scritte non dice niente, e qui non conta."""
+    testi = [piano(testo) for testo, *_ in righe]
+    parole = [p for t in testi for p in re.findall(r"[a-z]{3,}", t)]
+    if any(p in _RUSTICI for p in parole):
+        abitata = any(_WC.search(t) for t in testi) or any(
+            (p in _STANZE or p[:-1] + "a" in _STANZE or p[:-1] + "o" in _STANZE or p in ("cuc", "sogg")) and p not in _DI_SERVIZIO
+            for p in parole)
+        return not abitata
     if stanze_nominate(righe):
         return False
-    return any(p in _PERTINENZE and p != "locale" for testo, *_ in righe for p in re.findall(r"[a-z]{3,}", piano(testo)))
+    return any(p in _PERTINENZE and p != "locale" for p in parole)
 
 
 # ---------------------------------------------------------------- i dati per la didascalia e le piante con più unità
 _ORDINALI = "primo secondo terzo quarto quinto sesto settimo ottavo nono decimo undicesimo dodicesimo".split()
 _PIANI_A_PAROLE = ("fuori terra|terra|terreno|rialzato|seminterrato|semi interrato|interrato|sottostrada|sottotetto|sotto tetto|"
                    "ammezzato|mezzanino|attico|copertura|cantinato|" + "|".join(_ORDINALI))
-_PIANO = re.compile(r"\bpiano\s*:?\s*(%s|s\s?\d|[ivx]{1,4}\b|\d{1,2}\b)" % _PIANI_A_PAROLE)
+# dopo «piano»: una parola (certa), «S1», oppure un numero, in cifre o romano. Un numero romano scritto a mano i
+# lettori lo leggono una volta «II», una volta «Il», una volta «Ill»: il pezzo si prende tutto, e se non è un numero
+# pulito il piano è dubbio (vedi piani_letti).
+_PIANO = re.compile(r"\bpiano\s*:?\s*(%s|s\s?\d\b|[ivxl1|!]{1,5}(?![a-z0-9])|\d{1,2}\b)" % _PIANI_A_PAROLE)
 # «primo piano», «2° piano»; non «interno 7 piano 2» (il 7 è l'interno): la cifra vale solo con il segno ° o ^
 _PIANO_PRIMA = re.compile(r"\b(?:(%s)\s+|(\d{1,2})\s*[°^º]\s*)piano\b" % "|".join(_ORDINALI))
 _PIANO_SIGLA = re.compile(r"\bp\.\s?(t|s\s?\d|\d{1,2})\b")
 _ROMANI = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
 _ORDINE_PIANI = ["interrato", "seminterrato", "terra", "fuori terra", "rialzato", "ammezzato"] + _ORDINALI + ["sottotetto", "attico", "copertura"]
+_PAROLE_DI_PIANO = frozenset(_PIANI_A_PAROLE.split("|"))
+SOTTO = ("interrato", "seminterrato")      # i piani dove non si abita: da soli non sono la pianta della casa
+DUBBIO = "?"                               # un numero di piano letto male: non si sa quale sia
 
 
 def _nome_piano(p: str) -> str:
@@ -404,19 +480,82 @@ def _nome_piano(p: str) -> str:
     n = int(p) if p.isdigit() else _ROMANI.get(p)
     if n is not None:
         return "terra" if n == 0 else _ORDINALI[n - 1] if n <= len(_ORDINALI) else "%d°" % n
+    if re.fullmatch(r"[ivxl1|!]+", p):                 # «il», «iil», «ill», «1l»: un numero romano letto male
+        return DUBBIO
     return p
+
+
+def _piani_di(testo: str) -> list[tuple[str, bool]]:
+    """I piani nominati in una riga: [(nome, a parole)]. A parole («terra», «primo») è certo; a numero («II°», «2»,
+    «P.1») vale solo se le letture della stessa scritta concordano. Un numero illeggibile torna come DUBBIO."""
+    t0 = piano(testo)
+    t = t0.replace("°", " ").replace("^", " ").replace("º", " ")
+    out = []
+    for rx, dove in ((_PIANO, t), (_PIANO_PRIMA, t0), (_PIANO_SIGLA, t)):
+        for m in rx.finditer(dove):
+            pezzo = next(g for g in m.groups() if g)
+            nome = _nome_piano(pezzo)
+            out.append((nome, re.sub(r"\s+", " ", pezzo.strip()) in _PAROLE_DI_PIANO))
+    return out
+
+
+def _in_fila(a, b) -> bool:
+    """Due riquadri di scritta sulla stessa riga, uno dopo l'altro (anche in verticale), staccati meno di tre altezze.
+    a è una parola intera («PIANO»): è più lunga che alta, e da lì si capisce in che verso corre la riga."""
+    for i, j in ((1, 0), (0, 1)):                      # i: l'asse dell'altezza delle lettere; j: quello lungo cui si scrive
+        ha, hb = a[i + 2] - a[i], b[i + 2] - b[i]
+        if min(ha, hb) <= 0 or a[j + 2] - a[j] < ha or max(ha, hb) > 1.6 * min(ha, hb):
+            continue
+        if min(a[i + 2], b[i + 2]) - max(a[i], b[i]) < 0.6 * min(ha, hb):
+            continue
+        stacco = max(a[j], b[j]) - min(a[j + 2], b[j + 2])
+        if -0.2 * min(ha, hb) <= stacco <= 3.0 * min(ha, hb):
+            return True
+    return False
+
+
+def _titoli_divisi(testi) -> list:
+    """Il titolo scritto largo («PIANO     PRIMO») i lettori lo danno in due pezzi, «PIANO» e «PRIMO», e il piano
+    non si leggeva (Castel Sant'Angelo 4657566). Qui i due pezzi tornano insieme: una riga che dice solo «piano» si
+    unisce alla scritta che le sta in fila, dello stesso lettore e della stessa rotazione."""
+    righe = [t for t in testi if not isinstance(t, str) and len(t) >= 5]
+    unite = []
+    for t in righe:
+        if piano(t[0]).strip(" .:-_") != "piano":
+            continue
+        for u in righe:
+            if u is t or u[2] != t[2] or u[4] != t[4] or "pian" in piano(u[0]) or not _in_fila(t[3], u[3]):
+                continue
+            box = (min(t[3][0], u[3][0]), min(t[3][1], u[3][1]), max(t[3][2], u[3][2]), max(t[3][3], u[3][3]))
+            unite.append(("piano " + u[0], min(t[1], u[1]), t[2], box, t[4]))
+    return unite
 
 
 def piani_letti(testi) -> list[str]:
     """I piani nominati nelle scritte («PIANTA PIANO TERRA», «Piano II°», «P.1», «primo piano», «PIANO S1»), con un
-    nome solo per piano e dal basso verso l'alto. testi: stringhe, oppure le righe dei lettori."""
-    trovati = set()
-    for t in testi:
-        t0 = piano(t if isinstance(t, str) else t[0])
-        t = t0.replace("°", " ").replace("^", " ").replace("º", " ")
-        for rx, dove in ((_PIANO, t), (_PIANO_PRIMA, t0), (_PIANO_SIGLA, t)):
-            for m in rx.finditer(dove):
-                trovati.add(_nome_piano(next(g for g in m.groups() if g)))
+    nome solo per piano e dal basso verso l'alto. testi: stringhe, oppure le righe dei lettori.
+    Un piano scritto a parole vale sempre. Un piano scritto a numero, quando arrivano le righe dei lettori (la stessa
+    scritta letta più volte: due lettori, quattro rotazioni), vale solo se almeno due letture dicono lo stesso numero
+    e nessuna ne dice un altro: «Piano II°» a mano, letto «II», «Il» e «I», non è certo e il piano resta vuoto."""
+    trovati, gruppi = set(), []                        # gruppi: [riquadro, {posizione nella riga: [nomi letti]}]
+    for t in list(testi) + _titoli_divisi(testi):
+        riga = None if isinstance(t, str) else t
+        for k, (nome, a_parole) in enumerate(_piani_di(t if riga is None else riga[0])):
+            if a_parole:
+                trovati.add(nome)
+            elif riga is None or len(riga) < 4:
+                if nome != DUBBIO:
+                    trovati.add(nome)
+            else:
+                g = next((g for g in gruppi if max(_sovrapposto(g[0], riga[3]), _sovrapposto(riga[3], g[0])) >= 0.3), None)
+                if g is None:
+                    g = [riga[3], {}]
+                    gruppi.append(g)
+                g[1].setdefault(k, []).append(nome)
+    for _, letture in gruppi:
+        for nomi in letture.values():
+            if len(nomi) >= 2 and len(set(nomi)) == 1 and nomi[0] != DUBBIO:
+                trovati.add(nomi[0])
     return sorted(trovati, key=lambda x: _ORDINE_PIANI.index(x) if x in _ORDINE_PIANI else 99)
 
 
@@ -447,21 +586,26 @@ def piano_dell_interno(testi) -> str:
     return trovati.pop() if len(trovati) == 1 else ""
 
 
-_CATASTALE = re.compile(r"catast|agenzia del(?:le)? (?:territorio|entrate)|n\.? ?c\.? ?e\.? ?u\b|ufficio tecnico erariale|"
-                        r"ufficio provinciale|planimetria di u\.? ?i\.? ?u|ultima planimetria in atti|dichiarazione protocollo|"
-                        r"identificativi catastali|accertamento della propriet|mod\.? ?b\b|scheda n")
-_DEL_PERITO = re.compile(r"\brilievo\b|stato di fatto|stato dei luoghi|stato attuale|\bc\.? ?t\.? ?u\b|\bperi[tz]|"
-                         r"esperto stimatore|restituzione grafica|elaborato grafico|\ballegato\b")
+# il modulo del catasto (le sue intestazioni) e il disegno fatto dal perito: segni certi e segni deboli
+_MODULO_CATASTO = re.compile(r"agenzia del(?:le)? (?:territorio|entrate)|ufficio tecnico erariale|ufficio provinciale|"
+                             r"planimetria di u\.? ?i\.? ?u|ultima planimetria in atti|dichiarazione protocollo|"
+                             r"accertamento della propriet|mod\.? ?b\b|scheda n")
+_RILIEVO = re.compile(r"\brilievo\b|stato di fatto|stato dei luoghi|stato attuale|stato rilevato|restituzione grafica|"
+                      r"elaborato grafico")
+_CATASTALE = re.compile(r"catast|n\.? ?c\.? ?e\.? ?u\b")
+_DEL_PERITO = re.compile(r"\bc\.? ?t\.? ?u\b|\bperi[tz]|esperto stimatore|\ballegato\b")
 
 
 def tipo_di_pianta(testi) -> str:
-    """«catastale» se la pagina porta i segni del modulo del catasto; «disegno del perito» se dice rilievo, stato di
-    fatto, CTU, allegato…; vuoto se non è certo (la didascalia allora dice solo «Planimetria»)."""
+    """«catastale» se la pagina porta le intestazioni del modulo del catasto; «disegno del perito» se dice rilievo,
+    stato di fatto, stato rilevato…; vuoto se non è certo (la didascalia allora dice solo «Planimetria»).
+    Un rilievo del perito che riporta i dati catastali («Stato rilevato», Fara in Sabina) resta un disegno del perito:
+    la parola «catastale» da sola vale meno del titolo del disegno, e «allegato» o «CTU» meno di tutte."""
     tutto = " | ".join(piano(t if isinstance(t, str) else t[0]) for t in testi)
-    if _CATASTALE.search(tutto):
-        return "catastale"
-    if _DEL_PERITO.search(tutto):
-        return "disegno del perito"
+    for segno, tipo in ((_MODULO_CATASTO, "catastale"), (_RILIEVO, "disegno del perito"), (_CATASTALE, "catastale"),
+                        (_DEL_PERITO, "disegno del perito")):
+        if segno.search(tutto):
+            return tipo
     return ""
 
 
@@ -477,6 +621,21 @@ def schema_del_piano(testi) -> bool:
 
 _CUCINA = re.compile(r"\b(cucin\w*|cottura|cuc)\b")
 _SUB = re.compile(r"\bsub(?:alterno)?\b\.?\s*(\d{1,4})\b")
+_RIGA_DI_TITOLO = re.compile(r"\b(?:pian[oi]|pianta|planimetria)\b")
+
+
+def sub_del_titolo(righe) -> set[str]:
+    """I subalterni nominati nel titolo di un disegno: una riga che dice insieme il subalterno e il piano («Pianta sub 4
+    piano primo»). Il perito che disegna più unità mette una pagina per subalterno: se il titolo ne nomina uno che
+    l'avviso non ha, quella pagina è di un altro immobile (4653897: in vendita il sub 3, e usciva la pianta del sub 4)."""
+    trovati = set()
+    for r in righe:
+        if not isinstance(r, str) and (r[2] != "vision" or r[1] < 0.5):
+            continue
+        t = piano(r if isinstance(r, str) else r[0])
+        if _RIGA_DI_TITOLO.search(t):
+            trovati.update(m.group(1) for m in _SUB.finditer(t))
+    return trovati
 
 
 def piu_unita(righe) -> str | None:
@@ -499,6 +658,134 @@ def piu_unita(righe) -> str | None:
     if len(sub) >= 3:
         return "più subalterni nella stessa pianta: non è la pianta di una sola casa"
     return None
+
+
+# ---------------------------------------------------------------- quale casa è in vendita: foglio, particella, subalterno
+_NUM = r"(?:n\.?\s*[°º]?\s*|nn\.?\s*|numero\s+)?:?\s*"
+_ID = re.compile(
+    r"\b(?:foglio|fogl|fg|fol)\b\.?\s*%s(?P<f>\d{1,4})\b"
+    r"|\b(?:particella|particelle|part|p\.?lla|p\.?lle|mappale|mappali|mapp|map)\b\.?\s*%s(?P<p>\d{1,5})\b"
+    r"|\b(?:subalterno|subalterni|subb?)\b\.?\s*%s(?P<s>\d{1,4}\b(?:\s*(?:,|e|ed)\s*\d{1,4}\b(?!\s*(?:vani|mq|metri|piani|euro|cat|classe)))*)" % (_NUM, _NUM, _NUM))
+_LEGA = 90                  # caratteri entro cui foglio, particella e subalterno sono dello stesso immobile
+
+
+def _n(v) -> str:
+    """Un numero del catasto come lo si confronta: solo le cifre, senza zeri davanti («0031» è «31»); vuoto se non c'è."""
+    m = re.search(r"\d+", str(v or ""))
+    return str(int(m.group(0))) if m else ""
+
+
+def _immobili(testo: str) -> list:
+    """Come identificativi, ma ogni immobile tante volte quante è scritto (serve per contare le letture concordi)."""
+    t = piano(testo or "")
+    pezzi = [(m.start(), m.end(), "f" if m.group("f") else "p" if m.group("p") else "s", m) for m in _ID.finditer(t)]
+    out, f, p, aperta, fine = [], "", "", False, -10 ** 6
+    for i, (inizio, termine, tipo, m) in enumerate(pezzi):
+        if inizio - fine > _LEGA:                        # troppo lontano da quello che precede: si ricomincia
+            if aperta and f and p:
+                out.append((f, p, ""))
+            f, p, aperta = "", "", False
+        if tipo == "f":
+            if aperta and f and p:
+                out.append((f, p, ""))
+            nuovo = _n(m.group("f"))
+            if p and not f and aperta:                   # «particella 288 del foglio 31»: il foglio arriva dopo
+                f = nuovo
+            else:
+                f, p, aperta = nuovo, "", False
+        elif tipo == "p":
+            if aperta and f and p:
+                out.append((f, p, ""))
+            p, aperta = _n(m.group("p")), True
+        elif p:
+            if not f:                                    # «particella 288 sub 3 del foglio 31»
+                dopo = next((q for q in pezzi[i + 1:i + 2] if q[2] == "f" and q[0] - termine <= 30), None)
+                f = _n(dopo[3].group("f")) if dopo else ""
+            if f:
+                out.extend((f, p, _n(s)) for s in re.findall(r"\d+", m.group("s")))
+                aperta = False
+        fine = termine
+    if aperta and f and p:
+        out.append((f, p, ""))
+    return out
+
+
+def _senza_doppioni(immobili) -> set:
+    """Toglie «foglio e particella senza subalterno» quando lo stesso foglio e la stessa particella ci sono anche con
+    il subalterno: è lo stesso immobile scritto due volte, una volta per intero."""
+    tutti = set(immobili or ())
+    return {v for v in tutti if v[2] or not any(w[:2] == v[:2] and w[2] for w in tutti)}
+
+
+def identificativi(testo: str) -> set:
+    """Gli immobili nominati in un testo con i dati del catasto: {(foglio, particella, subalterno)}, il subalterno vuoto
+    se non è scritto. «Fg. 31, Part. 288, Sub. 3», «foglio 16, particella 299, sub 4», «foglio 19 mappale 197
+    subalterni 14 e 15», «particella n. 288 del Fg 31». Foglio, particella e subalterno valgono insieme solo se sono
+    scritti vicini: un numero lontano è di un'altra frase."""
+    return _senza_doppioni(_immobili(testo))
+
+
+def catasto_letto(righe) -> set:
+    """Gli immobili scritti su una pagina (la scheda del catasto li porta nell'intestazione, «Foglio: 31 | Particella:
+    288 | Subalterno: 3», e nella riga sul margine, «< Foglio 31 - Particella 288 - Subalterno 3 >»), dalle righe dei
+    lettori. La stessa scritta viene letta più volte (quattro rotazioni) e ogni tanto con una cifra sbagliata («188»
+    per «288»): un immobile vale solo se almeno due letture lo dicono uguale. Se non si legge, niente: l'insieme vuoto."""
+    voti = {}
+    for v in _immobili(" | ".join(r if isinstance(r, str) else r[0] for r in righe)):
+        voti[v] = voti.get(v, 0) + 1
+    return _senza_doppioni(v for v, n in voti.items() if n >= 2)
+
+
+def identificativi_del_pvp(dati) -> set:
+    """Gli stessi, dai «dati catastali» che il PVP dà per ogni bene (una lista di voci con textFoglio, textParticella,
+    textSubalterno…). Il subalterno a volte è scritto nel campo sbagliato (textSubParticella); un «graffato» che è un
+    numero è un altro subalterno della stessa particella."""
+    out = set()
+    for d in dati or []:
+        f, p = _n(d.get("textFoglio")), _n(d.get("textParticella"))
+        if not f or not p:
+            continue
+        subs = [_n(d.get(k)) for k in ("textSubalterno", "textSubalterno2", "textSubParticella", "textGraffato")]
+        subs = [s for s in subs if s]
+        out.update((f, p, s) for s in subs or [""])
+    return out
+
+
+def confronta_catasto(scheda, avviso) -> str:
+    """La pianta è della casa in vendita? «uguali», «diversi» o «incerto».
+    - uguali: un immobile scritto sulla pianta è tra quelli dell'avviso (stesso foglio, stessa particella, stesso
+      subalterno; senza subalterno da tutte e due le parti vale foglio e particella);
+    - diversi: stesso foglio e stessa particella ma un altro subalterno (l'appartamento del vicino), oppure un'altra
+      particella;
+    - incerto: da una delle due parti i dati non ci sono, il subalterno c'è da una parte sola, oppure cambia solo il
+      foglio (più facile una cifra letta male che un altro immobile con la stessa particella e lo stesso subalterno)."""
+    scheda, avviso = _senza_doppioni(scheda), _senza_doppioni(avviso)
+    if not scheda or not avviso:
+        return "incerto"
+    if scheda & avviso:
+        return "uguali"
+    incerto = False
+    for f, p, s in scheda:
+        for g, q, z in avviso:
+            if (f, p) == (g, q) and (not s or not z):
+                incerto = True                           # il subalterno è scritto da una parte sola
+            if f != g and p == q and s == z and s:
+                incerto = True                           # cambia solo il foglio
+    return "incerto" if incerto else "diversi"
+
+
+def scrivi_catasto(immobili) -> str:
+    """«31/288/3; 31/288/4»: come gli immobili stanno nel registro e nel file degli avvisi."""
+    return "; ".join("/".join(v) for v in sorted(immobili, key=lambda v: tuple(int(x or 0) for x in v)))
+
+
+def leggi_catasto(testo: str) -> set:
+    out = set()
+    for pezzo in (testo or "").split(";"):
+        v = [x.strip() for x in pezzo.strip().split("/")]
+        if len(v) == 3 and v[0] and v[1]:
+            out.add((v[0], v[1], v[2]))
+    return out
 
 
 # ================================================================ 2. i lettori
@@ -1412,7 +1699,12 @@ def senza_schegge(box, pagina: Image.Image, coperto: np.ndarray | None = None):
     if h < 100 or w < 100:
         return x0, y0, x1, y1
 
-    def taglio(profilo, lato):
+    # il grigio chiaro: quello che resta di una scritta tagliata a metà (il tratto pieno è finito, l'alone no)
+    alone = np.asarray(pagina.crop((x0, y0, x1, y1)).convert("L")) < 215
+    if coperto is not None:
+        alone = alone & ~coperto[y0:y1, x0:x1]
+
+    def taglio(profilo, chiaro, lato):
         fascia, vuoto = int(0.03 * lato), max(6, int(0.01 * lato))
         pieno = profilo >= 2
         if not pieno[:max(3, fascia // 3)].any():
@@ -1423,11 +1715,86 @@ def senza_schegge(box, pagina: Image.Image, coperto: np.ndarray | None = None):
                 fine = i + 1
         if fine > fascia or pieno[fine:fine + vuoto].any():
             return 0
-        return fine + vuoto // 2
+        resto = 0
+        while resto < vuoto // 2 and chiaro[fine + resto] >= 2:     # l'alone sotto la scheggia se ne va con lei
+            resto += 1
+        return fine + max(vuoto // 2, resto + 1)
     righe_, colonne = ink.sum(axis=1), ink.sum(axis=0)
-    su, giu = taglio(righe_, h), taglio(righe_[::-1], h)
-    sx, dx = taglio(colonne, w), taglio(colonne[::-1], w)
+    ar, ac = alone.sum(axis=1), alone.sum(axis=0)
+    su, giu = taglio(righe_, ar, h), taglio(righe_[::-1], ar[::-1], h)
+    sx, dx = taglio(colonne, ac, w), taglio(colonne[::-1], ac[::-1], w)
     return x0 + sx, y0 + su, x1 - dx, y1 - giu
+
+
+def scritte_intere(box, pagina: Image.Image, px_mm: float, coperto: np.ndarray | None = None, limite_mm: float = 8.0):
+    """Se un bordo del ritaglio taglia a metà una scritta (il titolo «PIANO TERRA» diviso in due: Grosio), il ritaglio
+    si allarga da quel lato quanto basta perché la scritta entri tutta e passi dal controllo come le altre.
+    Una scritta tagliata si riconosce così: almeno due pezzi di tratto (le lettere) che attraversano il bordo, alti
+    più di un puntino e che finiscono entro 8 mm sia dentro sia fuori. Un muro o una cornice che escono dal ritaglio
+    continuano oltre e non contano; i puntini della scansione nemmeno (Pomezia: per due puntini sul bordo il ritaglio
+    si allargava fino a prendere la cornice del foglio)."""
+    cv2 = _cv()
+    x0, y0, x1, y1 = (int(v) for v in box)
+    W, H = pagina.size
+    if px_mm <= 0 or x1 - x0 < 100 or y1 - y0 < 100:
+        return x0, y0, x1, y1
+    ink = _inchiostro(np.asarray(pagina.convert("L"))).astype(bool)
+    if coperto is not None:
+        ink = ink & ~coperto
+    limite, aria, lettera = max(4, int(limite_mm * px_mm)), max(2, int(1.0 * px_mm)), max(3, int(1.2 * px_mm))
+
+    def fuori(banda):
+        """`banda`: la striscia a cavallo del bordo, con le prime `limite` righe dentro il ritaglio e le altre fuori.
+        Rende di quanto spostare il bordo verso fuori; 0 se non taglia nessuna scritta."""
+        if banda.shape[0] <= limite + 1 or not banda[limite - 1].any() or not banda[limite].any():
+            return 0
+        n, _, st, _ = cv2.connectedComponentsWithStats(np.ascontiguousarray(banda, dtype=np.uint8), 8)
+        sporge = []
+        for i in range(1, n):
+            _, alto, largo, h, _ = (int(v) for v in st[i])
+            if alto > limite - 1 or alto + h <= limite:                 # non attraversa il bordo
+                continue
+            if alto == 0 or alto + h >= banda.shape[0]:                  # continua oltre gli 8 mm: muro o cornice
+                continue
+            if h < lettera or largo > 3 * limite:                        # un puntino, o una linea lungo il bordo
+                continue
+            sporge.append(alto + h - limite)
+        return max(sporge) + aria if len(sporge) >= 2 else 0
+    su = fuori(ink[max(0, y0 - limite - 1):y0 + limite, x0:x1][::-1]) if y0 + limite <= y1 else 0
+    giu = fuori(ink[y1 - limite:min(H, y1 + limite + 1), x0:x1]) if y1 - limite >= y0 else 0
+    sx = fuori(ink[y0:y1, max(0, x0 - limite - 1):x0 + limite].T[::-1]) if x0 + limite <= x1 else 0
+    dx = fuori(ink[y0:y1, x1 - limite:min(W, x1 + limite + 1)].T) if x1 - limite >= x0 else 0
+    return max(0, x0 - sx), max(0, y0 - su), min(W, x1 + dx), min(H, y1 + giu)
+
+
+def senza_toppe(ritaglio: Image.Image, cop: np.ndarray, px_mm: float) -> Image.Image:
+    """Toglie dal ritaglio le coperture nere che stanno sul bordo, piccole e staccate dal disegno (il quadrato nero
+    nell'angolo di Trino: copriva un nome del cartiglio, fuori dalla pianta): diventano bianche. Quello che c'era
+    sotto resta coperto, cambia solo il colore. Una copertura contro cui finiscono dei muri non si tocca: lì manca
+    un pezzo di disegno e il nero deve dirlo."""
+    cv2 = _cv()
+    h, w = cop.shape
+    if not cop.any() or h < 100 or w < 100:
+        return ritaglio
+    g = np.asarray(ritaglio.convert("L"))
+    ink = (_inchiostro(g).astype(bool) & ~cop).astype(np.uint8)
+    n, et, st, _ = cv2.connectedComponentsWithStats(cop.astype(np.uint8), 8)
+    bordo, giro = max(3, int(0.01 * min(w, h))), max(3, int(2.0 * px_mm))
+    via = np.zeros_like(cop, bool)
+    for i in range(1, n):
+        x, y, cw, ch, a = (int(v) for v in st[i])
+        if a > 0.02 * w * h or not (x <= bordo or y <= bordo or x + cw >= w - bordo or y + ch >= h - bordo):
+            continue
+        X0, Y0, X1, Y1 = max(0, x - giro), max(0, y - giro), min(w, x + cw + giro), min(h, y + ch + giro)
+        attorno = ink[Y0:Y1, X0:X1].astype(bool) & ~(et[Y0:Y1, X0:X1] == i)
+        anello = (Y1 - Y0) * (X1 - X0) - cw * ch
+        if anello > 0 and attorno.sum() <= 0.01 * anello:
+            via |= cv2.dilate((et == i).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    if not via.any():
+        return ritaglio
+    a = np.asarray(ritaglio.convert("RGB")).copy()
+    a[via] = 255
+    return Image.fromarray(a)
 
 
 def per_il_dossier(ritaglio: Image.Image) -> Image.Image:
@@ -1489,7 +1856,8 @@ def verso_delle_scritte(righe, luoghi=()) -> int:
 
 def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=(), indicazione: dict | None = None) -> dict:
     """Una pagina pulita → {"esito": "pronta" | "scartata", "motivo", "immagine", "origine", "voci", "scritte_mm",
-    "piani", "interno", "tipo"}. indicazione: la riga del file delle indicazioni per questa pagina (riquadro certo
+    "piani", "interno", "tipo", "catasto", "sotto", "sub_disegno", "sub_titolo"}. Qui «pronta» vuol dire solo che la pagina passa
+    il controllo (nessun nome, una pianta vera): se è certo che sia la casa in vendita lo decide prepara. indicazione: la riga del file delle indicazioni per questa pagina (riquadro certo
     della casa in vendita, piano, interno), se c'è."""
     pagina, coperto, px_mm, origine = in_grande(pulita, originali)
     indicato = None
@@ -1503,6 +1871,8 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     box = indicato or riquadro(pagina, coperto)
     if box is None:
         return {"esito": "scartata", "motivo": "disegno non trovato nella pagina", "origine": origine}
+    if not indicato:
+        box = scritte_intere(box, pagina, px_mm, coperto)
     # per il rifilo contano anche le fasce nere che erano già nell'originale (le ha messe chi ha depositato l'atto)
     box = rifila(box, coperto | coperture(pagina))
     box = senza_fasce_coperte(box, pagina, coperto | coperture(pagina))
@@ -1545,12 +1915,16 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         # si guarda per ultimo: su una pagina già scartata per un nome direbbe una cosa meno vera (i muri che toccano
         # il nero possono essere la cornice del modulo, quando il ritaglio è venuto largo)
         perche = "il disegno finisce sotto una copertura nera: alla pianta manca un pezzo"
-    piani, interno, tipo = piani_letti(righe), "", ""
+    piani, interno, tipo, catasto, titoli = piani_letti(righe), "", "", set(), set()
     if not perche:                                     # i dati per la didascalia: anche dalle scritte fuori dal ritaglio
-        intera = leggi(pulita, tesseract=False)
+        # la pagina intera si legge in grande: l'intestazione della scheda del catasto (foglio, particella,
+        # subalterno) è scritta piccola. Sono numeri: i nomi su questa pagina restano coperti come prima.
+        intera = leggi(pagina, tesseract=False)
         if not indicato and schema_del_piano(list(intera) + list(righe)):
             perche = "elaborato planimetrico o schema del piano: non è la pianta della casa"
         tipo = tipo_di_pianta(intera)
+        catasto = catasto_letto(intera)
+        titoli = sub_del_titolo(list(intera) + list(righe))
         interno = interno_letto(intera)
         if not piani:
             # il piano scritto fuori dal disegno vale solo se la pagina ne nomina uno solo
@@ -1562,6 +1936,7 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         interno = (indicazione.get("interno") or "").strip() or interno
         detto = (indicazione.get("tipo") or "").strip().lower()
         tipo = detto if detto in ("catastale", "disegno del perito") else tipo
+    ritaglio = senza_toppe(ritaglio, cop, px_mm)       # dopo il controllo: il nero sul bordo, staccato dal disegno, va via
     giro = verso_delle_scritte(righe, luoghi)
     if giro:                                           # pagina scansionata di fianco: il disegno si raddrizza
         ritaglio = ritaglio.rotate(giro, expand=True, fillcolor="white")
@@ -1570,7 +1945,14 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     return {"esito": "scartata" if perche else "pronta", "motivo": perche or "", "origine": origine, "immagine": finale,
             "voci": voci, "stanze": stanze_nominate([r for r in righe if r[2] == "vision" and r[4] == giro]),
             "pertinenza": solo_pertinenza([r for r in righe if r[2] == "vision"]),
-            "scritte_mm": scritte_mm(righe, larga, luoghi), "piani": piani, "interno": interno, "tipo": tipo}
+            "locali": locali_di_casa([r for r in righe if r[2] == "vision"]),
+            "scritte_mm": scritte_mm(righe, larga, luoghi), "piani": piani, "interno": interno, "tipo": tipo,
+            # per sapere se è la casa in vendita: gli immobili scritti sulla pagina, i subalterni scritti dentro il
+            # disegno, e se si vedono solo piani dove non si abita
+            "catasto": catasto, "sotto": bool(piani) and all(v in SOTTO for v in piani),
+            "sub_disegno": sorted({m.group(1) for t, f, lettore, *_ in righe if lettore == "vision" and f >= 0.5
+                                   for m in _SUB.finditer(piano(t))}),
+            "sub_titolo": sorted(titoli)}
 
 
 def pagine_con_pianta(percorso: Path, massimo: int = 200) -> list[int]:
@@ -1655,16 +2037,87 @@ def leggi_indicazioni(percorso: Path | None = None) -> dict:
         return {(r["asta"].strip(), r["pagina"].strip()): r for r in csv.DictReader(f, delimiter="\t") if r.get("asta") and not r["asta"].startswith("#")}
 
 
+DA_GUARDARE = "da_guardare"     # sottocartella dell'uscita: le piante che passano il controllo ma non sono certe
+_UGUALI = {"rialzato": "terra", "fuori terra": "terra", "attico": "attico"}
+
+
+def leggi_avvisi(percorso: Path | None) -> dict:
+    """Il file degli avvisi (lo prepara pulizia/planimetrie_avvisi.py dal database, in sola lettura): {asta: {"catasto":
+    gli immobili in vendita (foglio, particella, subalterno), "perizia": «concorda», «non concorda» o vuoto, "piani":
+    i piani della casa detti dall'avviso, "comune", "fonte": «pvp» se gli immobili vengono dai campi del PVP, «testo» se
+    si leggono solo nella descrizione}}."""
+    if not percorso or not Path(percorso).is_file():
+        return {}
+    with open(percorso, newline="") as f:
+        return {r["asta"].strip(): {"catasto": leggi_catasto(r.get("catasto", "")), "perizia": (r.get("perizia") or "").strip(),
+                                    "piani": [v.strip() for v in (r.get("piani") or "").split(",") if v.strip()],
+                                    "comune": (r.get("comune") or "").strip(), "fonte": (r.get("fonte") or "").strip()}
+                for r in csv.DictReader(f, delimiter="\t") if (r.get("asta") or "").strip().isdigit()}
+
+
+def certezza(e: dict, avviso: dict | None, indicata: bool = False) -> tuple[str, str]:
+    """È certo che la pagina sia della casa in vendita? («certa» | «incerta» | «altra», perché).
+    certa: c'è un'indicazione scritta a mano, oppure foglio, particella e subalterno letti sulla pianta sono quelli
+    dell'avviso. altra: sono diversi, o il titolo del disegno nomina un subalterno che l'avviso non ha: è un altro
+    immobile. incerta: non si leggono, l'avviso non li dà, oppure avviso e
+    perizia non concordano. Il perché non riporta mai parole lette sulla pianta."""
+    if indicata:
+        return "certa", "indicazione certa"
+    dati = set((avviso or {}).get("catasto") or ())
+    esito = confronta_catasto(e.get("catasto"), dati)
+    if esito == "diversi":
+        stessa = {(f, p) for f, p, _ in e.get("catasto") or ()} & {(f, p) for f, p, _ in dati}
+        if (avviso or {}).get("fonte") == "testo" and not stessa:
+            # la descrizione nomina anche parti comuni e confini e può non elencare tutte le particelle del lotto (Cura
+            # Carpignano: la casa è sulla 702, il testo letto dava la 693): un'altra particella qui non basta a dire
+            # che è un altro immobile. Un altro subalterno della stessa particella sì.
+            return "incerta", "la particella della pianta non è tra quelle lette nel testo dell'avviso, che può non elencarle tutte"
+        return "altra", "i dati catastali scritti sulla pianta non sono quelli dell'avviso: è un altro immobile"
+    if esito == "uguali":
+        if (avviso or {}).get("perizia") == "non concorda":
+            return "incerta", "avviso e perizia non concordano sull'immobile in vendita"
+        return "certa", "foglio, particella e subalterno uguali a quelli dell'avviso"
+    if not dati:
+        return "incerta", "l'avviso non dà foglio, particella e subalterno: non è certo che sia la casa in vendita"
+    attesi = {v[2] for v in dati if v[2]}
+    nel_titolo = set(e.get("sub_titolo") or ())
+    if nel_titolo and attesi and not nel_titolo & attesi:
+        return "altra", "il titolo del disegno nomina un subalterno che l'avviso non ha: è un altro immobile"
+    if not e.get("catasto"):
+        nel_disegno = set(e.get("sub_disegno") or ())
+        if nel_disegno and attesi and not nel_disegno & attesi:
+            return "incerta", "i subalterni scritti nel disegno non sono quelli dell'avviso"
+        return "incerta", "foglio, particella e subalterno non si leggono sulla pianta"
+    return "incerta", "il subalterno è scritto da una parte sola (pianta o avviso), oppure il foglio non torna"
+
+
+def _togli_vecchie(asta: str, uscita: Path):
+    """Prima di rifare un'asta toglie le sue immagini di un giro precedente (solo «<asta>.png», «<asta>_N.png» e quella
+    in «da_guardare»): un'asta che oggi è scartata non deve lasciare in giro la pianta di ieri."""
+    for cartella in (Path(uscita), Path(uscita) / DA_GUARDARE):
+        if cartella.is_dir() and VIETATA not in str(cartella.resolve()):
+            for f in cartella.iterdir():
+                if re.fullmatch(r"%s(_\d+)?\.png" % re.escape(str(asta)), f.name):
+                    f.unlink()
+
+
 def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None = None, pulite: Path | None = None,
             atti: Path | None = None, tesseract: bool = True, comune: str = "", viste_fuori: list | None = None,
-            indicazioni: dict | None = None) -> dict:
-    """La candidata dell'asta. Tra le pagine pronte sceglie quella che mostra più piani, poi quella che nomina più
-    stanze. Scrive «<asta>.png» in uscita, le altre piante pronte come «<asta>_2.png», «<asta>_3.png»… e ritorna la
-    riga del registro con i dati per la didascalia: tipo, piano, interno, altre piante, pagine non mostrate.
-    Se nessuna pagina passa, il motivo dice che cosa è successo a ogni pagina."""
+            indicazioni: dict | None = None, avviso: dict | None = None) -> dict:
+    """La candidata dell'asta, con tre esiti.
+    - «pronta»: una pagina passa il controllo ED è certo che sia la casa in vendita (certezza). Si scrive «<asta>.png»
+      e, accanto, al massimo altre due piante dello stesso subalterno («<asta>_2.png», «<asta>_3.png»).
+    - «da guardare»: una pagina passa il controllo (nessun nome, una pianta vera) ma non è certo che sia la casa in
+      vendita, o mostra solo piani dove non si abita e non si sa se la casa ne ha altri. Si scrive in
+      «da_guardare/<asta>.png»: serve una persona.
+    - «scartata»: nessuna pagina passa, o quelle che passano sono di un altro immobile, o mostrano solo interrato,
+      seminterrato o pertinenze di una casa che ha altri piani. «mancante» se non c'è niente da cui partire.
+    Tra più pagine buone viene prima il piano dove si abita, poi quella che mostra più piani e nomina più stanze.
+    avviso: la riga del file degli avvisi per quest'asta (leggi_avvisi); senza, niente è certo."""
     uscita = uscita or USCITA
     riga = dict.fromkeys(CAMPI, "")
     riga.update(asta=str(asta), quando=time.strftime("%Y-%m-%d %H:%M"))
+    _togli_vecchie(asta, uscita)
     pagine = pagine_pulite(asta, registro, pulite)
     if not pagine:
         scarti = [r for r in registro or [] if r.get("asta") == str(asta)]
@@ -1683,49 +2136,90 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
             e = {"esito": "scartata", "motivo": "errore: " + type(x).__name__, "origine": ""}
         e["pagina"] = percorso.name
         viste.append(e)
-    pronte = [e for e in viste if e["esito"] == "pronta"]
     riga["pagine_viste"] = len(viste)
-    if viste_fuori is not None:                      # per il foglio «prima e dopo»: che cosa è successo a ogni pagina
+    if viste_fuori is not None:                      # per i fogli: che cosa è successo a ogni pagina
         viste_fuori.extend(viste)
-    if not pronte:
-        riga.update(esito="scartata", motivo="; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste)[:400])
+    casa = list((avviso or {}).get("piani") or [])
+    sopra = [v for v in casa if v not in SOTTO]
+    riga.update(catasto_avviso=scrivi_catasto((avviso or {}).get("catasto") or ()), piani_casa=", ".join(casa))
+    passano = [e for e in viste if e["esito"] == "pronta"]
+    for e in passano:                                # grado 2: può essere «pronta»; 1: «da guardare»; 0: non è la casa
+        e["indicata"] = (str(asta), e["pagina"]) in (indicazioni or {})
+        e["certezza"], e["perche"] = certezza(e, avviso, e["indicata"])
+        che_cosa = "una pertinenza (deposito, cantina, box, terrazza)" if e.get("pertinenza") else "il piano " + " e ".join(e.get("piani") or [])
+        accessoria = bool(e.get("sotto") or e.get("pertinenza")) and not e["indicata"]
+        if e["certezza"] == "altra":
+            e["grado"] = 0
+        elif accessoria and sopra:
+            e["grado"], e["perche"] = 0, "si vede solo %s: la casa ha altri piani (%s)" % (che_cosa, ", ".join(sopra))
+        elif (e["certezza"] == "certa" and not e["indicata"] and not e.get("locali", True)
+              and len((avviso or {}).get("catasto") or ()) >= 2):
+            e["grado"], e["perche"] = 1, ("l'avviso vende più immobili e sulla pianta non è scritto nessun locale di casa: "
+                                          "può essere il box o la cantina")
+        elif e["certezza"] == "certa" and (not accessoria or (casa and not e.get("pertinenza"))):
+            e["grado"] = 2
+        else:
+            e["grado"] = 1
+            if accessoria and e["certezza"] == "certa":
+                e["perche"] = "si vede solo %s: non si sa se la casa ha altri piani" % che_cosa
+    buone = [e for e in passano if e["grado"] > 0]
+    per_pagina = lambda e: "%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e.get("motivo") or e.get("perche") or "")
+    if not buone:
+        riga.update(esito="scartata", motivo="; ".join(per_pagina(e) for e in viste)[:400])
         return riga
-    indicate = [e for e in pronte if (str(asta), e["pagina"]) in (indicazioni or {})]
+    grado = max(e["grado"] for e in buone)
+    in_gara = [e for e in buone if e["grado"] == grado]
+    indicate = [e for e in in_gara if e["indicata"]]
     di_pianta = [e for e in viste if e["esito"] != "pronta" and not any(n in e.get("motivo", "") for n in _NON_PIANTA)]
-    # a pari merito resta la prima; una pagina con un'indicazione certa vince sulle altre; la pianta di una pertinenza
-    # (cantina, deposito, box) viene dopo quella della casa
-    scelta = max(indicate or pronte, key=lambda e: (not e.get("pertinenza"), len(e.get("piani") or []), e.get("stanze", 0), e["voci"]))
+    # prima il piano dove si abita; poi la pianta con più piani, con più stanze nominate. A pari merito resta la prima;
+    # una pagina con un'indicazione certa vince sulle altre.
+    ordine = lambda e: (e.get("stanze", 0) > 0 and not e.get("sotto") and not e.get("pertinenza"), not e.get("pertinenza"),
+                        len(e.get("piani") or []), e.get("stanze", 0), e["voci"])
+    scelta = max(indicate or in_gara, key=ordine)
     if scelta.get("pertinenza") and not indicate and di_pianta:
         # passa solo la pertinenza e un'altra pagina di pianta è stata scartata: quella era la casa. Mostrare il
         # deposito al posto dell'appartamento sarebbe sbagliato: meglio niente.
         riga.update(esito="scartata", motivo=("passa solo la pianta di una pertinenza (deposito, cantina, box, terrazza): la pagina della casa è scartata; "
-                    + "; ".join("%s: %s" % (e["pagina"].replace("planimetria-", "").replace(".jpg", ""), e["motivo"]) for e in viste if e["esito"] != "pronta"))[:400])
+                    + "; ".join(per_pagina(e) for e in viste if e is not scelta))[:400])
         return riga
-    f = salva(scelta["immagine"], Path(uscita) / ("%s.png" % asta))
-    im = Image.open(f)
-    altre, gia = [], [_impronta(scelta["immagine"])]
-    # le altre piante pronte («tutte le piante»). Con un'indicazione certa valgono solo le pagine indicate: le altre
-    # possono essere di un altro appartamento. La stessa pianta depositata due volte si salva una volta sola.
-    candidate = [e for e in pronte if e is not scelta and (not indicate or e in indicate)]
-    k = 1
-    for e in candidate:
+    pronta = grado == 2
+    f = salva(scelta["immagine"], (Path(uscita) if pronta else Path(uscita) / DA_GUARDARE) / ("%s.png" % asta))
+    with Image.open(f) as salvata:
+        larghezza, altezza = salvata.size
+    altre, mostrate, gia = [], [scelta], [_impronta(scelta["immagine"])]
+    # le altre piante, al massimo due (tre in tutto), solo per una «pronta» e solo se sono certe e dello stesso
+    # subalterno della prima (o indicate come lei): la pianta di un altro interno non deve finire accanto. La stessa
+    # pianta depositata due volte si salva una volta sola.
+    stesse = [e for e in passano if e is not scelta and e["certezza"] == "certa"
+              and ((e["indicata"] and scelta["indicata"]) or (not scelta["indicata"] and set(e.get("catasto") or ()) & set(scelta.get("catasto") or ())))]
+    for e in sorted(stesse, key=ordine, reverse=True) if pronta else []:
         orma = _impronta(e["immagine"])
-        if any(float(np.abs(orma - v).mean()) < 6.0 for v in gia) or len(altre) >= 5:
+        if any(float(np.abs(orma - v).mean()) < 6.0 for v in gia) or len(altre) >= 2:
             continue
         gia.append(orma)
-        k += 1
-        g = salva(e["immagine"], Path(uscita) / ("%s_%d.png" % (asta, k)))
+        mostrate.append(e)
+        g = salva(e["immagine"], Path(uscita) / ("%s_%d.png" % (asta, len(mostrate))))
         altre.append("%s (%s%s)" % (g.name, "piano " + ", ".join(e["piani"]) if e.get("piani") else "piano non scritto",
                                     ", pertinenza" if e.get("pertinenza") else ""))
     ind = (indicazioni or {}).get((str(asta), scelta["pagina"]))
-    riga.update(esito="pronta", file=f.name, pagina=scelta["pagina"], origine=scelta["origine"], larghezza=im.size[0],
-                altezza=im.size[1], scritte_mm=scelta["scritte_mm"],
-                tipo=scelta.get("tipo", ""), piano=", ".join(scelta.get("piani") or []), interno=scelta.get("interno", ""),
-                altre_piante="; ".join(altre), pagine_non_mostrate=len(altre) + len(di_pianta),
+    visti = {_UGUALI.get(v, v) for e in mostrate for v in e.get("piani") or []}
+    mancanti = [v for v in sopra if _UGUALI.get(v, v) not in visti] if visti and pronta else []
+    note = []
+    if not pronta:
+        note.append(scelta["perche"])
+    if scelta["scritte_mm"] and scelta["scritte_mm"] < SCRITTA_MINIMA_MM:
+        note.append("scritte piccole nella mezza colonna")
+    if mancanti:
+        note.append("l'avviso nomina anche il piano %s, che qui non si vede" % ", ".join(mancanti))
+    riga.update(esito="pronta" if pronta else "da guardare", file=f.name if pronta else "%s/%s" % (DA_GUARDARE, f.name),
+                pagina=scelta["pagina"], origine=scelta["origine"], larghezza=larghezza, altezza=altezza,
+                scritte_mm=scelta["scritte_mm"], tipo=scelta.get("tipo", ""), piano=", ".join(scelta.get("piani") or []),
+                interno=scelta.get("interno", ""), altre_piante="; ".join(altre),
+                # le altre pagine di pianta dell'asta: nel Dossier, che mostra un'immagine sola, non si vedono
+                pagine_non_mostrate=len([e for e in viste if e is not scelta and (e["esito"] == "pronta" or e in di_pianta)]),
                 indicazione=(ind.get("fonte") or "sì") if ind else "",
-                motivo="" if not scelta["scritte_mm"] or scelta["scritte_mm"] >= SCRITTA_MINIMA_MM else "scritte piccole nella mezza colonna")
-    if scelta.get("pertinenza") and not indicate:     # è l'unica pagina di pianta: può essere un'asta di solo box, o mancare la casa
-        riga["motivo"] = "; ".join(v for v in (riga["motivo"], "si vede solo una pertinenza (deposito, cantina, box, terrazza): controllare che non manchi la casa") if v)
+                certezza=scelta["perche"] if pronta else "", catasto_pianta=scrivi_catasto(scelta.get("catasto") or ()),
+                piani_mancanti=", ".join(mancanti), motivo="; ".join(note))
     return riga
 
 
@@ -1741,17 +2235,18 @@ def _io_e_chi_mi_ha_lanciato() -> set[str]:
     return miei
 
 
-def in_attesa(nome: str, pausa: int = 60) -> int:
-    """Aspetta finché gira un processo che ha `nome` nella riga di comando (un altro giro pesante sullo stesso Mac):
-    questo lavoro cede sempre il passo. Ritorna i secondi aspettati."""
+def in_attesa(nomi, pausa: int = 60) -> int:
+    """Aspetta finché gira un processo che ha uno dei `nomi` nella riga di comando (un altro giro pesante sullo stesso
+    Mac): questo lavoro cede sempre il passo. nomi: uno, o una lista. Ritorna i secondi aspettati."""
     aspettati = 0
+    nomi = [n for n in ([nomi] if isinstance(nomi, str) else list(nomi or [])) if n]
     miei = _io_e_chi_mi_ha_lanciato()                 # il nome sta anche nel comando di chi ha lanciato questo giro
-    while nome:
+    while nomi:
         try:
-            trovati = subprocess.run(["pgrep", "-f", nome], capture_output=True, text=True).stdout.split()
+            trovati = [q for n in nomi for q in subprocess.run(["pgrep", "-f", n], capture_output=True, text=True).stdout.split()]
         except OSError:
             break
-        if not [p for p in trovati if p not in miei]:
+        if not [q for q in trovati if q not in miei]:
             break
         time.sleep(pausa)
         aspettati += pausa
@@ -1766,28 +2261,70 @@ def leggi_registro(percorso: Path | None = None) -> list[dict]:
         return list(csv.DictReader(f, delimiter="\t"))
 
 
+_SEGNO = "RIGA\t"           # la riga con cui il processo di un'asta consegna il suo esito a chi l'ha lanciato
+TEMPO_ASTA = 3600
+
+
+def in_un_processo(asta: str, argomenti: list[str]) -> dict:
+    """Prepara un'asta in un processo tutto suo e ritorna la riga del registro. Il lettore di Apple, sulle scritte a
+    mano, legge la stessa immagine in modo diverso secondo che cosa ha letto prima nello stesso processo: con un
+    processo per asta lo stesso allegato dà sempre lo stesso esito, in qualunque ordine e in qualunque elenco."""
+    riga = dict.fromkeys(CAMPI, "")
+    riga.update(asta=str(asta), quando=time.strftime("%Y-%m-%d %H:%M"), esito="scartata")
+    try:
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--una", str(asta)] + list(argomenti),
+                           capture_output=True, text=True, timeout=TEMPO_ASTA)
+    except subprocess.TimeoutExpired:
+        riga["motivo"] = "errore: l'asta non è finita in un'ora"
+        return riga
+    except OSError as x:
+        riga["motivo"] = "errore: " + type(x).__name__
+        return riga
+    for linea in reversed(r.stdout.splitlines()):
+        if linea.startswith(_SEGNO):
+            try:
+                letta = json.loads(linea[len(_SEGNO):])
+            except ValueError:
+                break
+            return {k: letta.get(k, "") for k in CAMPI}
+    riga["motivo"] = "errore: il processo dell'asta si è fermato (codice %s)" % r.returncode
+    return riga
+
+
 def main(argv: list[str]) -> int:
-    uscita, rifai, aste, tutte, comuni, indicazioni, aspetta = USCITA, False, [], False, {}, None, ""
+    uscita, rifai, aste, tutte, comuni, indicazioni, aspetta, avvisi = USCITA, False, [], False, {}, None, [], None
+    una, stesso, passati = "", False, []
     arg = list(argv)
     while arg:
         a = arg.pop(0)
         if a == "--uscita":
             uscita = Path(arg.pop(0))
+            passati += [a, str(uscita)]
         elif a == "--elenco":
             aste += [r.split("\t")[0].strip() for r in open(arg.pop(0)) if r.split("\t")[0].strip().isdigit()]
         elif a == "--tutte":
             tutte = True
         elif a == "--comuni":                         # file «numero<TAB>comune»: il nome del paese non fa scartare
-            comuni = dict(r.rstrip("\n").split("\t")[:2] for r in open(arg.pop(0)) if "\t" in r)
+            f = arg.pop(0)
+            comuni = dict(r.rstrip("\n").split("\t")[:2] for r in open(f) if "\t" in r)
+            passati += [a, f]
+        elif a == "--avvisi":                         # file degli avvisi: immobili in vendita, piani, perizia
+            avvisi = arg.pop(0)
+            passati += [a, avvisi]
         elif a == "--aspetta":                        # prima di ogni asta aspetta che non giri nessun processo con questo nome
-            aspetta = arg.pop(0)
+            aspetta.append(arg.pop(0))                # (si può ripetere: un nome per ogni lavoro a cui cedere il passo)
         elif a == "--indicazioni":                    # file delle indicazioni certe (se manca: quello in AstePulizia)
             indicazioni = arg.pop(0)
+            passati += [a, indicazioni]
         elif a == "--cerca-in-pdf":                   # stampa le pagine di un PDF (una perizia) che possono essere piante
             print(",".join(str(n) for n in pagine_con_pianta(Path(arg.pop(0)))))
             return 0
         elif a == "--rifai":
             rifai = True
+        elif a == "--una":                            # (uso interno) un'asta sola, in questo processo: stampa la riga
+            una = arg.pop(0)
+        elif a == "--stesso-processo":                # tutte le aste in questo processo, come prima (per le prove)
+            stesso = True
         elif a.isdigit():
             aste.append(a)
         else:
@@ -1796,10 +2333,17 @@ def main(argv: list[str]) -> int:
     if VIETATA in str(Path(uscita).resolve()):
         print("In «%s» entra solo quello che Daniele approva: scegli un'altra cartella." % VIETATA)
         return 2
-    registro = leggi_registro()
-    indicazioni = leggi_indicazioni(indicazioni)
+    if una or stesso:
+        registro = leggi_registro()
+        indicazioni = leggi_indicazioni(indicazioni)
+        avvisi = leggi_avvisi(avvisi)
+    if una:
+        riga = prepara(una, registro, uscita, comune=comuni.get(una, "") or avvisi.get(una, {}).get("comune", ""),
+                       indicazioni=indicazioni, avviso=avvisi.get(una))
+        print(_SEGNO + json.dumps(riga), flush=True)
+        return 0
     if tutte:
-        aste = sorted({r["asta"] for r in registro if r["esito"] == "pulita"})
+        aste = sorted({r["asta"] for r in leggi_registro() if r["esito"] == "pulita"})
     if not aste:
         print(__doc__)
         return 2
@@ -1816,7 +2360,11 @@ def main(argv: list[str]) -> int:
             if a in gia:
                 continue
             in_attesa(aspetta)
-            riga = prepara(a, registro, uscita, comune=comuni.get(a, ""), indicazioni=indicazioni)
+            if stesso:
+                riga = prepara(a, registro, uscita, comune=comuni.get(a, "") or avvisi.get(a, {}).get("comune", ""),
+                               indicazioni=indicazioni, avviso=avvisi.get(a))
+            else:
+                riga = in_un_processo(a, passati)
             w.writerow(riga)
             out.flush()
             fatte += 1

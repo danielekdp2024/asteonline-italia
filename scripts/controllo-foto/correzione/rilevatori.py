@@ -41,6 +41,13 @@ PEZZO = 1000                # lato dei riquadri per l'OCR delle targhe
 MODELLO_TARGHE = "yolo-v9-t-640-license-plate-end2end"
 CONF_TARGA = 0.35          # misurato il 30/12: a 0,5 sfugge la targa mezza coperta di 4647914/9453 (0,36)
 PEZZO_YOLO = 640            # lato dei riquadri per il rilevatore (alla risoluzione vera della foto)
+# Daniele, 1/1/2027 ore 22:23: si copre solo la targa che si legge per intero. Misurato lo stesso giorno sulle 25 targhe
+# che YOLO trova nelle 247 foto dei giri di prova (misura_soglia_targhe.py, ramo lavoro-controllo-foto): sotto i 30 px
+# di larghezza nessuna si legge; tra 31 e 45 px dipende dalla nitidezza (qualche lettera sì, la targa intera quasi mai);
+# da 60 px in su si leggono tutte. Sotto i 30 px non si cerca niente; da 30 px in su la targa trovata si copre (se i
+# controlli non sono d'accordo sul fatto che si legga, si copre la sola targa).
+LARGHEZZA_TARGA = 30
+ALTEZZA_TARGA_MOTO = 10
 _yolo = None
 
 _A_LETTERA = str.maketrans("01", "OI")
@@ -110,6 +117,21 @@ def e_targa(t):
 
 
 # ---------------------------------------------------------------- targhe con il rilevatore
+_yolo_veicolo = None
+CONF_TARGA_VEICOLO = 0.2    # sul veicolo ingrandito: la targa del terzo scooter di 4681811/42749 esce a 0,26
+
+
+def _rilevatore_veicolo():
+    global _yolo_veicolo
+    if _yolo_veicolo is None:
+        import logging
+        from open_image_models import LicensePlateDetector
+        logging.getLogger("open_image_models").setLevel(logging.ERROR)
+        _yolo_veicolo = LicensePlateDetector(detection_model=MODELLO_TARGHE, conf_thresh=CONF_TARGA_VEICOLO,
+                                             providers=["CPUExecutionProvider"])
+    return _yolo_veicolo
+
+
 def _rilevatore():
     global _yolo
     if _yolo is None:
@@ -139,10 +161,38 @@ def targhe_yolo(a):
         for r in d.predict(np.ascontiguousarray(bgr[y0:y1, x0:x1])):
             b = r.bounding_box
             box = (b.x1 + x0, b.y1 + y0, b.x2 - b.x1, b.y2 - b.y1)
-            if box[2] < 4 or box[3] < 2 or box[2] < 1.2 * box[3]:     # una targa è più larga che alta
+            # una targa è più larga che alta, tranne quelle di moto e scooter, quasi quadrate (1/1/2027, 4681811/42749)
+            if box[2] < 4 or box[3] < 2 or box[2] < 0.8 * box[3]:
                 continue
             if not any(_iou(box, o[:4]) > 0.3 for o in out):
                 out.append((*box, round(float(r.confidence), 2)))
+    return out
+
+
+def targhe_nel_veicolo(a, box):
+    """Daniele, 1/1/2027 ore 22:23, punto 3: ogni veicolo abbastanza vicino si ingrandisce e si cerca la targa. Riquadro
+    del veicolo (x, y, w, h) con un margine, ingrandito fino a 640 px (al massimo 4 volte): YOLO e OCR. Restituisce le
+    targhe (x, y, w, h, da) nella foto intera, solo se larghe almeno LARGHEZZA_TARGA nella foto vera o lette dall'OCR."""
+    H, W = a.shape[:2]
+    x, y, w, h = box
+    x0, y0 = int(max(0, x - 0.1 * w)), int(max(0, y - 0.1 * h))
+    x1, y1 = int(min(W, x + 1.1 * w)), int(min(H, y + 1.1 * h))
+    cr = a[y0:y1, x0:x1]
+    if cr.shape[0] < 8 or cr.shape[1] < 8:
+        return []
+    k = max(1.0, min(4.0, PEZZO_YOLO / max(cr.shape[:2])))
+    big = cv.resize(cr, None, fx=k, fy=k, interpolation=cv.INTER_CUBIC) if k > 1 else cr
+    out = []
+    for r in _rilevatore_veicolo().predict(np.ascontiguousarray(cv.cvtColor(big, cv.COLOR_RGB2BGR))):
+        b = r.bounding_box
+        t = (x0 + b.x1 / k, y0 + b.y1 / k, (b.x2 - b.x1) / k, (b.y2 - b.y1) / k)
+        if t[2] >= 0.8 * t[3] and leggibile(t) and not gia_coperta(a, t):
+            out.append((*t, "YOLO sul veicolo ingrandito"))
+    for s, q in ocr(big):
+        if e_targa(s):
+            t = (x0 + q[0] / k, y0 + q[1] / k, q[2] / k, q[3] / k)
+            if not any(_iou(t, o[:4]) > 0.2 for o in out):
+                out.append((*t, "OCR sul veicolo ingrandito"))
     return out
 
 
@@ -180,6 +230,30 @@ def dentro(box, riq):
     return riq[0] <= x + w / 2 <= riq[2] and riq[1] <= y + h / 2 <= riq[3]
 
 
+def gia_coperta(a, box, quota=0.5):
+    """La zona (x, y, w, h) è già coperta da chi ha fatto la foto o la perizia (cerchio o striscia nera, rettangolo di
+    colore pieno)? Daniele, 1/1/2027 ore 22:23: testa già coperta dal perito (4681618 foto 4) e targa già nera
+    (4681666 foto 1) non si toccano. Conta la quota di pixel quasi neri e senza dettagli (o di un colore pieno)."""
+    H, W = a.shape[:2]
+    x, y, w, h = (int(round(v)) for v in box)
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 - x0 < 3 or y1 - y0 < 3:
+        return False
+    c = a[y0:y1, x0:x1].astype(np.int16)
+    g = cv.cvtColor(a[y0:y1, x0:x1], cv.COLOR_RGB2GRAY).astype(np.float32)
+    piatto = np.abs(cv.Laplacian(g, cv.CV_32F, ksize=3)) < 6
+    nero = c.max(axis=2) < 45
+    return bool((nero & piatto).mean() >= quota)
+
+
+def leggibile(box):
+    """Targa abbastanza grande da potersi leggere. Auto (larga almeno il doppio dell'altezza): larga almeno
+    LARGHEZZA_TARGA. Moto e scooter (targa quasi quadrata, su due righe, lettere alte circa 0,43 dell'altezza contro
+    0,72 delle auto): alta almeno ALTEZZA_TARGA_MOTO, cioè lettere alte come quelle di un'auto larga 30 px."""
+    w, h = box[2], box[3]
+    return w >= LARGHEZZA_TARGA if w >= 2 * h else h >= ALTEZZA_TARGA_MOTO
+
+
 def coperta(box, zone, quota=0.95):
     """Quota del riquadro (x, y, w, h) che cade dentro l'unione delle zone [x0, y0, x1, y1] ≥ quota? Per le targhe
     (Daniele, 31/12 sera, 4666744 foto 6): una targa sfocata solo a metà NON conta come già sfocata; conta solo se
@@ -206,7 +280,8 @@ def rileva(a, escludi_volti=(), gia_sfocate=()):
     righe = ocr_a_pezzi(a)
     vv = [v for v in volti(a) if not any(dentro(v["box"], r) for r in escludi_volti)]
     zs = [(x, y, x + w, y + h) for x, y, w, h in gia_sfocate]
-    ty = [list(t[:4]) for t in targhe_yolo(a) if not coperta(t[:4], zs)]
+    # solo targhe abbastanza larghe da leggersi, non già coperte dal perito (1/1/2027 ore 22:23)
+    ty = [list(t[:4]) for t in targhe_yolo(a) if not coperta(t[:4], zs) and leggibile(t) and not gia_coperta(a, t[:4])]
     return {"volti": vv,
             "targhe": [list(b) for t, b in righe if e_targa(t)],
             "targhe_rilevatore": ty,

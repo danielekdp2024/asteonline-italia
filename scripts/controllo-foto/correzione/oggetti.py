@@ -31,13 +31,23 @@ from PIL import Image
 QUI = os.path.dirname(os.path.abspath(__file__))
 VEIC_VISION = {"automobile", "motorcycle", "bus", "truck", "train", "van"}
 CONF_VISION = 0.2
-GRIGLIE_VISION = (1, 2, 3, 4)
+# Daniele, 1/1/2027 ore 22:23: il veicolo non si copre più; i veicoli servono solo a cercare la targa ingrandita
+# (correzione_v4.togli_targhe). Basta la foto intera e la griglia 2x2 (le auto lontane hanno targhe illeggibili).
+GRIGLIE_VISION = (1, 2)
 VEIC = ["a car", "a motorcycle", "a scooter", "a van", "a truck"]
-FOTO = ["a framed photograph", "a photo of a person", "a portrait", "a photograph stuck on a fridge", "a picture frame"]
-ARTE = ["a painting", "a poster", "a drawing", "a statue", "a religious icon"]
-NOMI = ["a mailbox", "an intercom with name labels", "a door name plate"]
-DOMANDE = VEIC + FOTO + ARTE + NOMI
-SOGLIA_NOMI = 0.2
+FOTO = ["a framed photograph", "a photo of a person", "a portrait", "a photograph stuck on a fridge", "a picture frame",
+        "a black and white photograph", "a family photo"]
+SEGNI_FOTO = [q for q in FOTO if q != "a picture frame"]     # segni che dentro c'è una fotografia (la cornice no)
+ARTE = ["a painting", "a poster", "a drawing", "a statue", "a religious icon", "a landscape painting", "a vintage poster"]
+# mai coperti (Daniele, 1/1/2027 ore 22:23): se OWLv2 dà a un riquadro più struttura che foto, non è una foto appesa
+STRUTTURE = ["a door", "a window", "a curtain", "a wardrobe", "a garage door", "a gate", "a railing", "a drainpipe"]
+NOMI = ["a mailbox", "an intercom with name labels"]       # «a door name plate» prendeva le porte intere (42750)
+DOMANDE = VEIC + FOTO + ARTE + STRUTTURE + NOMI
+VERSIONE = "2027-01-01-2223"        # cambia domande o rilevatori: la cache dei risultati grezzi si rifà
+SOGLIA_NOMI = 0.3
+CASSETTA_MIN = 40                # lato minimo (px) di cassetta o citofono: più piccoli, un nome non si legge
+ARTE_SICURA = 0.45               # quadro certo: arte >= 0,45 e segno di foto <= 0,3 (42750 quadro a destra: 0,49 / 0,29)
+MANIFESTO = 0.03                 # riquadro oltre il 3% della foto con più arte che foto: quadro o manifesto (38900)
 SOGLIA_VEIC_OWL = 0.2
 SOGLIA_FOTO = 0.14
 ARTE_CERTA = 0.3
@@ -111,15 +121,12 @@ def oggetti_vision(a):
 
 # ---------------------------------------------------------------- OWLv2
 def oggetti_owl(a):
-    """OWLv2 sulla foto intera; se la foto è più grande dei 960 px del modello e la foto intera mostra anche solo un
-    indizio di veicolo (punteggio >= 0,12), anche a riquadri 2x2 ingranditi: le auto lontane, larghe 30 px su 1300,
-    si trovano solo così (4619893/42819, foto pulita dagli allegati PVP). Le foto di interni restano a una passata."""
+    """OWLv2 sulla foto intera, una passata. Dal 1/1/2027 ore 22:23 niente più riquadri 2x2 per le auto lontane: il
+    veicolo non si copre e le loro targhe sono sotto la larghezza leggibile."""
     import owl
     im = Image.fromarray(a)
     try:
         r = owl.a_riquadri(im, DOMANDE, 0.1, (1,))
-        if max(im.size) > owl.LATO and any(max(x[3].get(q, 0) for q in VEIC) >= INDIZIO_VEIC for x in r):
-            r = owl.nms(r + owl.a_riquadri(im, DOMANDE, 0.1, (2,)))
     except Exception as e:      # modello mancante, impronta diversa, errore di onnxruntime
         raise OggettiErrore(f"OWLv2: {e}")
     return [{"domanda": d, "punteggio": round(float(s), 3), "box": [round(float(v), 1) for v in b], "punteggi": t} for d, s, b, t in r]
@@ -178,10 +185,7 @@ def veicoli(vv, oo, H, W, scartati=None):
                   "troppo piccolo" if w < 3 or h < 3 else
                   "più alto che largo" if h > (MOTO_ALTO if x["tipo"] == "moto" else AUTO_ALTO) * w else
                   "oltre il 10% della foto, visto da un solo rilevatore" if w * h > 0.1 * H * W and not confermato(x) else None)
-        if motivo:
-            if scartati is not None:
-                scartati.append({"cosa": "veicolo", "box": x["box"], "perche": motivo, "s": round(x["s"], 3), "da": x["da"]})
-        else:
+        if not motivo:
             buoni.append(x)
     out = []
     for x in sorted(buoni, key=lambda x: -x["s"]):
@@ -194,20 +198,39 @@ def veicoli(vv, oo, H, W, scartati=None):
     return out
 
 
-def appese(oo, H, W, scartati=None):
-    """Foto appese (cornici, foto alle pareti e sul frigorifero) da coprire: [{"box", "foto", "arte"}]. Un riquadro che
-    OWLv2 dà arte certa (>= 0,3 e almeno il doppio del segno di foto più alto, che resta sotto 0,1) non si tocca; uno
-    che prende più di un quinto della foto va in «scartati» (da guardare se lì non si copre niente)."""
+def _punti(t, qq):
+    return max(t.get(q, 0) for q in qq)
+
+
+def appese(oo, H, W, scartati=None, con_veicoli=False):
+    """Foto appese (alle pareti, in cornice, sul frigorifero) da coprire intere: [{"box", "foto", "cornice", "arte"}].
+    Daniele, 1/1/2027 ore 22:23: si copre tutta l'immagine solo se c'è, o potrebbe esserci, una persona fotografata;
+    quadri e manifesti in cui di sicuro non ci sono persone restano; porte, finestre, tende, ante... mai.
+    OWLv2 non separa bene una piccola foto di gruppo da un quadro (42666, foto accanto alla porta: quadro 0,39, foto 0,28),
+    quindi nel dubbio si copre; si lascia solo:
+      - più struttura (porta, finestra, tenda, anta, garage, cancello, ringhiera, grondaia) o veicolo che foto;
+      - quadro certo: arte >= 0,45 e segno di foto <= 0,3 (42750, quadro a destra);
+      - riquadro grande (oltre il 3% della foto) con più arte che foto: quadro o manifesto (38900, manifesto a destra).
+    Un ritratto oltre un quinto della foto va in «scartati»: da guardare se lì non si copre niente. Non contano: un
+    riquadro oltre metà della foto (è la foto stessa: «a black and white photograph», 42819, 42821); un riquadro col
+    lato sotto il 2% del lato lungo della foto (un passante lontano, 42819); la «foto sul frigorifero» in una foto con
+    veicoli (strada: OWLv2 la dà a cassette e paraurti, 42753 ritaglio 2)."""
     out = []
     for o in oo:
         t = o["punteggi"]
-        f = max(t.get(q, 0) for q in FOTO[:4])          # segni di foto (la cornice da sola non lo è)
+        f = _punti(t, [q for q in SEGNI_FOTO if not (con_veicoli and q == "a photograph stuck on a fridge")])
         fr = t.get("a picture frame", 0)
-        ar = max(t.get(q, 0) for q in ARTE)
+        ar = _punti(t, ARTE)
         x, y, w, h = o["box"]
-        if max(f, fr) < SOGLIA_FOTO or max(t.get(q, 0) for q in VEIC) > max(f, fr):
+        if max(f, fr) < SOGLIA_FOTO or w * h > 0.5 * H * W or min(w, h) < 0.02 * max(H, W):
             continue
-        if ar >= ARTE_CERTA and ar >= 2 * f and f < 0.1:  # dipinto, poster, santino o statua certi
+        if max(w, h) > 4 * min(w, h):      # striscia lunga e stretta: stipite, specchio, anta (4619893/42814 ritaglio 1)
+            continue
+        if _punti(t, STRUTTURE) > max(f, fr) or _punti(t, VEIC) > max(f, fr):
+            continue
+        if ar >= ARTE_SICURA and f <= 0.3:
+            continue
+        if w * h > MANIFESTO * H * W and ar >= f:
             continue
         if w * h > 0.2 * H * W:
             if scartati is not None:
@@ -220,41 +243,71 @@ def appese(oo, H, W, scartati=None):
     return out
 
 
-def targhette(oo):
-    """Cassette delle lettere, citofoni e targhette sulla porta (etichette che possono avere un nome, 4681926/42710):
-    si coprono intere. [{"box", "s"}]"""
+def etichetta(a, box):
+    """Dentro la cassetta o il citofono c'è un'etichetta (rettangolo chiaro e pieno, più largo che alto)? [w, h] o None."""
+    import cv2 as cv
+    H, W = a.shape[:2]
+    x, y, w, h = (int(v) for v in box)
+    cr = a[max(0, y):min(H, y + h), max(0, x):min(W, x + w)]
+    if cr.shape[0] < 8 or cr.shape[1] < 8:
+        return None
+    hsv = cv.cvtColor(np.ascontiguousarray(cr), cv.COLOR_RGB2HSV)
+    v, s = hsv[..., 2].astype(int), hsv[..., 1].astype(int)
+    chiaro = ((v > max(150, np.median(v) + 50)) & (s < 70)).astype(np.uint8)
+    n, _, st, _ = cv.connectedComponentsWithStats(chiaro, 8)
+    A = cr.shape[0] * cr.shape[1]
+    for k in range(1, n):
+        bx, by, bw, bh, ar = st[k]
+        if 0.004 * A <= ar <= 0.25 * A and bw >= 4 and bh >= 2 and 1.3 <= bw / bh <= 8 and ar >= 0.6 * bw * bh:
+            return [int(bw), int(bh)]
+    return None
+
+
+def targhette(oo, a=None):
+    """Cassette delle lettere e citofoni (4681926/42710): si coprono interi solo se c'è un'etichetta che può contenere un
+    nome (Daniele, 1/1/2027 ore 22:23) e se non sono così piccoli che un nome non si leggerebbe (lato >= 40 px).
+    Più struttura o veicolo che cassetta: niente. [{"box", "s", "etichetta"}]"""
     out = []
     for o in oo:
-        s = max(o["punteggi"].get(q, 0) for q in NOMI)
-        if s >= SOGLIA_NOMI and o["domanda"] in NOMI and not any(_iou(p["box"], o["box"]) > 0.5 for p in out):
-            out.append({"box": o["box"], "s": round(s, 3)})
+        t = o["punteggi"]
+        s = _punti(t, NOMI)
+        x, y, w, h = o["box"]
+        if s < SOGLIA_NOMI or o["domanda"] not in NOMI or min(w, h) < CASSETTA_MIN:
+            continue
+        if _punti(t, STRUTTURE) > s or _punti(t, VEIC) > s or any(_iou(p["box"], o["box"]) > 0.5 for p in out):
+            continue
+        et = etichetta(a, o["box"]) if a is not None else None
+        if et:
+            out.append({"box": o["box"], "s": round(s, 3), "etichetta": et})
     return out
 
 
 def rileva(a, cache=None, chiave=None):
-    """{"veicoli": [...], "appese": [...], "s": secondi}; con cache (cartella) e chiave (id della foto) il risultato
-    sull'originale si riusa nei tentativi 2 e 3 (stessa impronta dei pixel). Errore di un rilevatore → OggettiErrore."""
-    imp = hashlib.sha1(np.ascontiguousarray(a).tobytes()).hexdigest()
+    """{"veicoli", "appese", "targhette", "scartati", "s"}. Con cache (cartella) e chiave (id della foto) si salvano le
+    risposte grezze di Apple Vision e OWLv2 sull'originale (stessi pixel, stesse domande): i tentativi 2 e 3 e le prove
+    le riusano e rifanno solo le decisioni. Errore di un rilevatore → OggettiErrore."""
+    import time
+    imp = hashlib.sha1(np.ascontiguousarray(a).tobytes() + VERSIONE.encode()).hexdigest()
     f = None
+    g = None
     if cache and chiave:
         os.makedirs(cache, exist_ok=True)
         f = os.path.join(cache, chiave.replace("/", "_").replace("#", "_r") + ".json")
         if os.path.exists(f):
             d = json.load(open(f))
-            if d.get("impronta") == imp and "scartati" in d:
-                return d
-    import time
+            if d.get("impronta") == imp and "grezzi" in d:
+                g = d["grezzi"]
     t = time.time()
+    if g is None:
+        g = {"vision": oggetti_vision(a), "owl": oggetti_owl(a), "s": None}
+        g["s"] = round(time.time() - t, 1)
+        if f:
+            json.dump({"impronta": imp, "grezzi": g}, open(f, "w"), default=float)
     H, W = a.shape[:2]
-    vv = oggetti_vision(a)
-    oo = oggetti_owl(a)
     sc = []
-    d = {"impronta": imp, "veicoli": veicoli(vv, oo, H, W, sc), "appese": appese(oo, H, W, sc), "targhette": targhette(oo),
-         "s": round(time.time() - t, 1)}
-    d["scartati"] = sc
-    if f:
-        json.dump(d, open(f, "w"))
-    return d
+    vv = veicoli(g["vision"], g["owl"], H, W)
+    return {"veicoli": vv, "appese": appese(g["owl"], H, W, sc, con_veicoli=bool(vv)),
+            "targhette": targhette(g["owl"], a), "scartati": sc, "s": g["s"]}
 
 
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--vision":

@@ -163,18 +163,19 @@ class RilevatoriLocali(unittest.TestCase):
         self.assertIn("viso trovato da Apple Vision e sfocato (1)", fatto)
         self.assertFalse(np.array_equal(a, b))
 
-    def test_targa_data_non_leggibile_si_sfoca(self):
-        # 4656992/186: Haiku vede la targa ma la dà non leggibile → si sfoca lo stesso
+    def test_targa_data_non_leggibile_non_si_tocca(self):
+        # Daniele, 1/1/2027 ore 22:23: supera la regola del 30/12 (4656992/186): targa non leggibile, niente fascia
         import numpy as np
         a = np.random.default_rng(0).integers(0, 255, (443, 338, 3), dtype=np.uint8)
         e = esito([])
         e["targhe"] = [{"targa_leggibile": False, "dove_veicolo": [83, 639, 390, 813], "dove_targa": [281, 752, 331, 768]}]
         fatto = []
         from unittest import mock
-        with mock.patch.object(V, "trova_targa", lambda a, b: None):     # niente OCR né rilevatore in questa prova
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):
             b = V.togli_targhe(a, e, False, fatto)
-        self.assertEqual(fatto, ["targa piccola: sfocata la fascia del paraurti"])
-        self.assertFalse(np.array_equal(a, b))
+        self.assertEqual(fatto, [])
+        self.assertTrue(np.array_equal(a, b))
+
 
 
 class RilevatoreTarghe(unittest.TestCase):
@@ -184,7 +185,7 @@ class RilevatoreTarghe(unittest.TestCase):
         import rilevatori as R
         from unittest import mock
         import numpy as np
-        a = np.zeros((300, 400, 3), np.uint8)
+        a = np.full((300, 400, 3), 120, np.uint8)      # non nera: una zona nera è una targa già coperta dal perito
         with mock.patch.object(R, "targhe_yolo", lambda a: [(100, 100, 40, 15, 0.8)]), \
              mock.patch.object(R, "ocr_a_pezzi", lambda a: []), mock.patch.object(R, "volti", lambda a: []):
             self.assertEqual(len(R.rileva(a)["targhe_rilevatore"]), 1)
@@ -252,8 +253,8 @@ class ZoneDeiMarchi(unittest.TestCase):
 
 
 class TargaSulPuntoSbagliato(unittest.TestCase):
-    def test_4596143_fascia_su_tutto_il_veicolo(self):
-        # 4596143/14302 ritaglio 2: Haiku mette la targa sul fianco del furgone, la targa vera è sul muso (a destra)
+    def test_4596143_niente_fascia_del_paraurti(self):
+        # 1/1/2027 ore 22:23: targa non leggibile e non trovata: il veicolo non si copre (niente fascia)
         import numpy as np
         from unittest import mock
         a = np.random.default_rng(1).integers(0, 255, (331, 541, 3), dtype=np.uint8)
@@ -262,10 +263,8 @@ class TargaSulPuntoSbagliato(unittest.TestCase):
         zone = []
         with mock.patch.object(V, "trova_targa", lambda a, b: None):
             V.togli_targhe(a, e, False, [], sfocate=zone)
-        x, y, w, h = zone[0]
-        self.assertLessEqual(x, 162)
-        self.assertGreaterEqual(x + w, 175)       # il muso del furgone (targa vera verso x 162-173)
-        self.assertTrue(y <= 236 <= y + h)
+        self.assertEqual(zone, [])
+
 
 
 FOTO_4658261 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova5_giro3/prima/4658261_32206.jpg")
@@ -724,21 +723,21 @@ class CartelliETarghe(unittest.TestCase):
         self.assertFalse(V.marchio_cartello({"portale": "altro", "descrizione": "insegna del bar sulla facciata", "dove": [1, 1, 2, 2]}))
         self.assertFalse(V.marchio_cartello({"portale": "ivg", "descrizione": "logo IVG", "dove": [1, 1, 2, 2]}))
 
-    def test_42753_targhe_non_leggibili_fermano_il_ritaglio(self):
+    def test_42753_targhe_non_leggibili_non_fermano_il_ritaglio(self):
+        # 1/1/2027 ore 22:23: tolto il blocco «targa visibile non coperta, anche se non si legge»
         e = self._e(targhe=self.TARGHE_42753_1)
-        self.assertIn("targa visibile non coperta, anche se non si legge (2)", V.problemi(e, zone_targhe=[]))
+        self.assertEqual([p for p in V.problemi(e, zone_targhe=[]) if "targa" in p or "veicolo" in p], [])
 
-    def test_42753_targhe_non_leggibili_si_coprono(self):
+    def test_42753_targa_leggibile_non_trovata_da_guardare(self):
+        # punto 3: si legge (un controllo) ma il punto esatto non si trova: foto «da guardare», niente coperto
         from unittest import mock
         a = _carica(f"{PROVA11}/ritagli/4681811_42753_r1.jpg")
-        H, W = a.shape[:2]
-        e = self._e(targhe=self.TARGHE_42753_1)
-        zone = []
-        with mock.patch.object(V, "trova_targa", lambda a, b: None):   # l'OCR non le trova: fascia del paraurti
-            b = V.togli_targhe(a, e, True, [], sfocate=zone)
-        for t in self.TARGHE_42753_1:
-            self.assertTrue(_cambiata_in(a, b, t["dove_targa"]))
-        self.assertEqual(V.problemi(e, zone_targhe=V.millesimi(zone, H, W)), [])
+        e = self._e(targhe=[dict(self.TARGHE_42753_1[0], targa_leggibile=True)])
+        zone, avvisi = [], []
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):
+            b = V.togli_targhe(a, e, False, [], sfocate=zone, avvisi=avvisi)
+        self.assertEqual(zone, [])
+        self.assertEqual(len(avvisi), 1)
 
     def test_42753_stessa_scena_nota_con_veicoli(self):
         self.assertTrue(V.VEICOLI.search("Foto da balcone di strada con auto parcheggiate"))
@@ -756,25 +755,146 @@ def _coperto(centro, zone):
     return any(z[0] <= x <= z[0] + z[2] and z[1] <= y <= z[1] + z[3] for z in zone)
 
 
+G9 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova8_giro2")
+
+
+def _haiku(cart, i, f="controllo_ritagli.jsonl"):
+    for d in V.leggi_jsonl(f"{cart}/{f}"):
+        if d["id"] == i:
+            return d["esito"]
+    for d in V.leggi_jsonl(f"{cart}/controllo_prima.jsonl"):
+        if d["id"] == i:
+            return d["esito"]
+
+
+def _correggi(path, e):
+    a = V.C.carica(path)
+    sf = {"visi": [], "targhe": [], "cartelli": []}
+    b, fatto, _, zone = V.correggi(a, e, sfocati=sf)
+    return a, b, fatto, sf, zone
+
+
 @unittest.skipUnless(os.path.exists(f"{PROVA12}/perizia/4619893_42819_r1.jpg"), "foto del giro 12 non presenti")
-class VeicoliEFotoAppese(unittest.TestCase):
-    """Daniele, 1/1/2027 sera («COPRIRE L'OGGETTO INTERO»): ogni veicolo visto da Apple Vision o da OWLv2 si copre
-    (targa, parte bassa o intero); ogni foto appesa in cui potrebbe esserci una persona si copre intera."""
+class RegoleDelle2223FotoVere(unittest.TestCase):
+    """Daniele, 1/1/2027 ore 22:23 («VEICOLI: SOLO LA TARGA LEGGIBILE»), punto 9: risultati attesi sulle foto vere."""
 
-    def test_auto_lontane_nella_foto_pulita_42819(self):
-        # due auto lontane davanti ai garage (larghe 30-40 px su 1299): nel giro 12 la zona targa restava scoperta
-        a = V.C.carica(f"{PROVA12}/perizia/4619893_42819_r1.jpg")
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        V.correggi(a, VUOTO, sfocati=sf)
-        zz = sf.get("veicoli", []) + sf["targhe"]
-        for c in [(697, 497), (797, 497), (140, 530), (230, 520)]:
-            self.assertTrue(_coperto(c, zz), f"veicolo in {c} non coperto")
+    def test_42819_foto_pulita_nessun_intervento(self):
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/perizia/4619893_42819_r1.jpg", VUOTO)
+        self.assertEqual([k for k, v in sf.items() if v and k not in V.NON_ZONE], [], fatto)
 
-    def test_ritrattino_in_cornice_42750(self):
-        a = V.C.carica(f"{PROVA12}/ritagli/4681811_42750_r1.jpg")
+    def test_42749_solo_le_targhe_dei_tre_scooter(self):
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681811_42749_r1.jpg", _haiku(PROVA12, "4681811/42749#1"))
+        for c in [(171, 953), (276, 907), (311, 872)]:
+            self.assertTrue(_coperto(c, sf["targhe"]), (c, sf["targhe"]))
+        self.assertEqual(sf.get("veicoli", []), [])
+        self.assertEqual(len(sf["targhe"]), 3)
+
+    def test_42750_solo_il_ritrattino(self):
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681811_42750_r1.jpg", _haiku(PROVA12, "4681811/42750#1"))
+        self.assertTrue(_coperto((593, 313), sf.get("appese", [])))
+        self.assertFalse(_coperto((700, 300), sf.get("appese", [])), "il quadro a destra non si tocca")
+
+    def test_38900_ritratto_coperto_manifesto_resta(self):
+        a, b, fatto, sf, zone = _correggi(f"{G9}/prima/4678296_38900.jpg", _haiku(G9, "4678296/38900"))
+        self.assertTrue(_coperto((388, 236), sf.get("appese", []) + sf["visi"]))
+        self.assertFalse(_coperto((664, 136), sf.get("appese", []) + sf["visi"]), "il manifesto a destra resta")
+
+    def test_42768_testa_coperta_dal_perito_non_si_tocca(self):
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681618_42768_r2.jpg", _haiku(PROVA12, "4681618/42768#2"))
+        self.assertTrue(np.array_equal(a, b), fatto)
+
+    def test_42853_targa_gia_coperta_non_si_tocca(self):
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/prima/4681666_42853.jpg", _haiku(PROVA12, "4681666/42853"))
+        self.assertTrue(np.array_equal(a, b), fatto)
+
+    def test_42805_riflesso_senza_viso_non_si_tocca(self):
+        e = _haiku(PROVA12, "4681812/42805", "ricontrollo1.jsonl")
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/prima/4681812_42805.jpg", e)
+        self.assertTrue(np.array_equal(a, b), fatto)
+
+    def test_42814_statuetta_non_si_tocca(self):
+        e = _haiku(PROVA12, "4619893/42814#1", "ricontrollo1.jsonl")
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4619893_42814_r1.jpg", e)
+        self.assertTrue(np.array_equal(a, b), fatto)
+
+
+class RegoleDelle2223(unittest.TestCase):
+    def _o(self, box=(10, 10, 50, 50), **k):
+        t = {q: 0.0 for q in V.O.DOMANDE}
+        t.update(k)
+        return {"domanda": max(t, key=t.get), "punteggio": max(t.values()), "box": list(box), "punteggi": t}
+
+    def test_soglia_di_leggibilita(self):
+        R = V.R
+        self.assertEqual(R.LARGHEZZA_TARGA, 30)
+        self.assertFalse(R.leggibile((0, 0, 29, 10)))
+        self.assertTrue(R.leggibile((0, 0, 30, 10)))
+        self.assertTrue(R.leggibile((0, 0, 14, 16)))      # targa di scooter, quasi quadrata (42749, terzo scooter)
+        self.assertFalse(R.leggibile((0, 0, 12, 9)))
+
+    def test_gia_coperta(self):
+        a = np.random.default_rng(2).integers(0, 255, (100, 100, 3), dtype=np.uint8)
+        a[10:40, 10:60] = 0
+        self.assertTrue(V.R.gia_coperta(a, (10, 10, 50, 30)))
+        self.assertFalse(V.R.gia_coperta(a, (50, 50, 40, 40)))
+
+    def test_riflesso_e_statuetta(self):
+        e = {"nota": "Balcone; possibile sagoma riflessa nel vetro", "persone": [
+            {"tipo": "persona_vera", "viso_riconoscibile": False, "di_spalle": True, "sicuro": False, "viso": [510, 281, 550, 325]}]}
+        V.annota_persone(e)
+        self.assertFalse(V.viso_da_coprire(e["persone"][0]))
+        self.assertFalse(V.viso_ancora(e["persone"][0]))
+        e = {"nota": "Corridoio. Statuina di legno sul mobile", "persone": [
+            {"tipo": "quadro_poster_o_statua", "aspetto_fotografico": "no", "zoom_foto": "dubbio", "sicuro": False, "viso": [1, 1, 5, 5]}]}
+        V.annota_persone(e)
+        self.assertFalse(V.foto_in_cornice(e["persone"][0]))
+        # un viso riconoscibile nel riflesso si copre come prima
+        e = {"nota": "riflesso nel vetro", "persone": [{"tipo": "persona_vera", "viso_riconoscibile": True, "viso": [1, 1, 5, 5]}]}
+        V.annota_persone(e)
+        self.assertTrue(V.viso_da_coprire(e["persone"][0]))
+
+    def test_foto_appese_solo_con_persone(self):
+        A = V.O.appese
+        self.assertEqual(len(A([self._o(**{"a photograph stuck on a fridge": 0.45})], 1000, 1000)), 1)
+        self.assertEqual(A([self._o(**{"a painting": 0.49, "a portrait": 0.29})], 1000, 1000), [])          # quadro certo
+        self.assertEqual(len(A([self._o(**{"a painting": 0.39, "a portrait": 0.28})], 1000, 1000)), 1)      # nel dubbio
+        self.assertEqual(A([self._o((0, 0, 200, 200), **{"a painting": 0.29, "a portrait": 0.25})], 1000, 1000), [])  # manifesto
+        self.assertEqual(A([self._o((0, 0, 20, 190), **{"a framed photograph": 0.38})], 1000, 1000), [])     # striscia
+        self.assertEqual(A([self._o((0, 0, 900, 900), **{"a black and white photograph": 0.15})], 1000, 1000), [])
+        self.assertEqual(A([self._o(**{"a photograph stuck on a fridge": 0.21})], 1000, 1000, con_veicoli=True), [])
+        self.assertEqual(A([self._o(**{"a framed photograph": 0.2, "a curtain": 0.4})], 1000, 1000), [])     # tenda
+        sc = []
+        self.assertEqual(A([self._o((0, 0, 490, 490), **{"a portrait": 0.9})], 1000, 1000, sc), [])
+        self.assertEqual(len(sc), 1)                      # ritratto oltre un quinto: da guardare se non coperto
+        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, {"visi": []})), 1)
+
+    def test_cassetta_solo_con_etichetta(self):
+        a = np.full((400, 400, 3), 30, np.uint8)
+        o = self._o((100, 100, 80, 100), **{"a mailbox": 0.5})
+        self.assertEqual(V.O.targhette([o], a), [])
+        a[130:140, 120:150] = 240                                           # etichetta chiara
+        self.assertEqual(len(V.O.targhette([o], a)), 1)
+        self.assertEqual(V.O.targhette([self._o((100, 100, 30, 30), **{"a mailbox": 0.5})], a), [])   # troppo piccola
+
+    def test_il_veicolo_non_si_copre_mai(self):
+        a = np.random.default_rng(3).integers(0, 255, (600, 1000, 3), dtype=np.uint8)
+        vv = [{"box": [100, 200, 300, 150], "tipo": "auto", "da": "Apple Vision", "s": 0.8},
+              {"box": [250, 210, 300, 150], "tipo": "auto", "da": "OWLv2", "s": 0.7}]
         sf = {"visi": [], "targhe": [], "cartelli": []}
-        V.correggi(a, VUOTO, sfocati=sf)
-        self.assertTrue(_coperto((593, 313), sf.get("appese", [])), "il ritrattino accanto alla finestra resta scoperto")
+        b = V.togli_oggetti(a, {"veicoli": vv}, False, [], sf)
+        self.assertTrue(np.array_equal(a, b))
+        # due veicoli nello stesso riquadro, una targa trovata: si copre solo la targa
+        from unittest import mock
+        with mock.patch.object(V.R, "targhe_nel_veicolo", lambda a, b: []):
+            b = V.togli_targhe(a, VUOTO, False, [], [(300, 320, 40, 12)], sf["targhe"], vv)
+        self.assertEqual(len(sf["targhe"]), 1)
+        x, y, w, h = sf["targhe"][0]
+        self.assertLess(w * h, 60 * 30)
+
+    def test_persona_vera_non_e_una_foto_appesa(self):
+        e = {"persone": [{"tipo": "persona_vera", "viso": [500, 100, 560, 200]}]}
+        self.assertTrue(V._persona_dentro((480, 180, 120, 400), e, [], 1000, 1000))
+        self.assertFalse(V._persona_dentro((100, 100, 50, 50), e, [], 1000, 1000))
 
     def test_apple_vision_chiuso_foto_da_guardare(self):
         import subprocess
@@ -784,92 +904,16 @@ class VeicoliEFotoAppese(unittest.TestCase):
             with self.assertRaises(V.O.OggettiErrore):
                 V.O.oggetti_vision(np.zeros((50, 50, 3), np.uint8))
 
-
-class ReteDiSicurezza(unittest.TestCase):
-    def test_veicolo_di_haiku_non_coperto(self):
-        e = dict(VUOTO, targhe=[{"targa_leggibile": False, "dove_targa": [100, 500, 120, 520], "dove_veicolo": [50, 400, 300, 600]}])
-        self.assertTrue(any(p.startswith("veicolo visto") for p in V.problemi(e, zone_targhe=[], zone_veicoli=[])))
-        # parte bassa coperta: va bene
-        self.assertFalse(any(p.startswith("veicolo visto") for p in
-                             V.problemi(e, zone_targhe=[[90, 490, 130, 530]], zone_veicoli=[[50, 480, 300, 600]])))
-
-    def test_coperture_oltre_un_quarto(self):
+    def test_rete_di_sicurezza(self):
         self.assertTrue(any(p.startswith("coperture oltre") for p in V.problemi(VUOTO, copertura=0.3)))
         self.assertFalse(any(p.startswith("coperture oltre") for p in V.problemi(VUOTO, copertura=0.2)))
-
-    def test_dipinto_certo_non_si_tocca_cornice_dubbia_si(self):
-        def o(**k):
-            t = {q: 0.0 for q in V.O.DOMANDE}
-            t.update(k)
-            return {"domanda": max(t, key=t.get), "punteggio": max(t.values()), "box": [10, 10, 50, 50], "punteggi": t}
-        self.assertEqual(V.O.appese([o(**{"a painting": 0.5, "a picture frame": 0.3, "a portrait": 0.05})], 1000, 1000), [])
-        self.assertEqual(len(V.O.appese([o(**{"a painting": 0.2, "a picture frame": 0.25})], 1000, 1000)), 1)
-        self.assertEqual(len(V.O.appese([o(**{"a photo of a person": 0.2, "a painting": 0.5})], 1000, 1000)), 1)
-
-    def test_veicolo_alto_o_grande_da_un_solo_rilevatore_scartato(self):
-        vv = [{"etichetta": "train", "conf": 0.5, "box": [100, 0, 100, 400]},      # facciata presa per treno
-              {"etichetta": "bus", "conf": 0.5, "box": [0, 0, 600, 300]},          # grande, solo Apple Vision
-              {"etichetta": "automobile", "conf": 0.5, "box": [700, 800, 80, 40]}]
-        r = V.O.veicoli(vv, [], 1000, 1000)
-        self.assertEqual([x["box"] for x in r], [[700, 800, 80, 40]])
-
-
-class ScartatiConAvviso(unittest.TestCase):
-    """Daniele, 1/1/2027 notte: nessun veicolo o foto appesa si scarta senza traccia; se lì non si copre niente la foto
-    va «da guardare». Due veicoli nello stesso riquadro con una sola targa: il secondo non resta scoperto."""
-
-    def _owl(self, box, **k):
-        t = {q: 0.0 for q in V.O.DOMANDE}
-        t.update(k)
-        return {"domanda": max(t, key=t.get), "punteggio": max(t.values()), "box": box, "punteggi": t}
-
-    def test_auto_grande_vista_da_un_solo_rilevatore(self):
-        sc = []
-        vv = [{"etichetta": "automobile", "conf": 0.9, "box": [100, 100, 500, 300]}]      # 15% di 1000x1000
-        self.assertEqual(V.O.veicoli(vv, [], 1000, 1000, sc), [])
-        self.assertEqual(len(sc), 1)
-        self.assertIn("un solo rilevatore", sc[0]["perche"])
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, sf)), 1)
-        sf["veicoli"] = [(150, 300, 400, 100)]                                            # lì si è coperto: va bene
-        self.assertEqual(V.scartati_scoperti({"scartati": sc}, sf), [])
-        self.assertTrue(V.problemi_passo(VUOTO, {"scartati_scoperti": ["veicolo scartato (...) senza niente di coperto"]}))
-
-    def test_scooter_visto_da_dietro(self):
-        vv = [{"etichetta": "automobile", "conf": 0.5, "box": [300, 300, 50, 105]}]
-        oo = [self._owl([302, 298, 50, 105], **{"a scooter": 0.4})]
-        sc = []
-        r = V.O.veicoli(vv, oo, 1000, 1000, sc)
-        self.assertEqual(len(r), 1, sc)
-        self.assertEqual(r[0]["tipo"], "moto")
-        self.assertIn("+", r[0]["da"])
-        # la parte bassa coperta parte dal 20% dell'altezza: prende la targa dello scooter
-        a = np.full((1000, 1000, 3), 120, np.uint8)
-        a[330:420, 300:350] = 255
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        V.togli_oggetti(a, {"veicoli": r}, [], False, [], sf)
-        self.assertTrue(_coperto((325, 360), sf["veicoli"]))
-
-    def test_ritratto_grande(self):
-        sc = []
-        oo = [self._owl([0, 0, 490, 490], **{"a portrait": 0.9})]                          # 24% della foto
-        self.assertEqual(V.O.appese(oo, 1000, 1000, sc), [])
-        self.assertEqual(len(sc), 1)
-        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, {"visi": []})), 1)
-
-    def test_due_veicoli_una_targa(self):
-        a = np.full((600, 1000, 3), 120, np.uint8)
-        vv = [{"box": [100, 200, 300, 150], "tipo": "auto", "da": "Apple Vision", "s": 0.8},
-              {"box": [250, 210, 300, 150], "tipo": "auto", "da": "OWLv2", "s": 0.7}]
-        targa = [(300, 320, 40, 12)]                              # dentro tutti e due i riquadri
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        V.togli_oggetti(a, {"veicoli": vv}, targa, False, [], sf)
-        self.assertEqual(len(sf["veicoli"]), 1, "la targa vale per un solo veicolo: l'altro si copre")
-        # un riquadro con due auto affiancate (largo 3 volte l'altezza) e una sola targa: si copre la parte bassa
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        V.togli_oggetti(a, {"veicoli": [{"box": [100, 200, 450, 150], "tipo": "auto", "da": "OWLv2", "s": 0.7}]},
-                        targa, False, [], sf)
-        self.assertEqual(len(sf["veicoli"]), 1)
+        e = dict(VUOTO, targhe=[{"targa_leggibile": False, "dove_targa": [100, 500, 120, 520], "dove_veicolo": [50, 400, 300, 600]}])
+        self.assertEqual(V.problemi(e, zone_targhe=[]), [])     # non leggibile e veicolo scoperto: va bene
+        self.assertTrue(V.problemi_passo(VUOTO, {"scartati_scoperti": ["targa leggibile per un controllo, ma il punto esatto non si trova"]}))
+        # testa del perito rivista dal ricontrollo: non conta
+        e = dict(VUOTO, persone=[{"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [770, 380, 920, 590]}])
+        self.assertTrue(V.problemi(e))
+        self.assertFalse(V.problemi(e, visi_perito=[[776, 380, 923, 590]]))
 
 
 if __name__ == "__main__":

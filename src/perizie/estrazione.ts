@@ -218,8 +218,9 @@ certezza del documento, senza farlo diventare una certezza e senza ometterlo. Qu
 AVVISO DI VENDITA: se tra i documenti c'è anche l'avviso di vendita (o l'ordinanza), leggilo insieme alla perizia. Riporta
 spesso precisazioni successive del perito ("nella successiva integrazione ha precisato…") e obblighi per l'aggiudicatario
 che nella perizia non ci sono: opere non regolarizzabili da rimuovere, bonifiche, documenti da produrre con il loro costo.
-Valgono come documento più recente. Dell'avviso non servono modalità di partecipazione, cauzione, saldo e spese di
-trasferimento. I valori restano quelli della PERIZIA: valore_stima_euro è il valore finale del perito dopo gli
+Queste cose vanno in avvertenze_acquirente. L'avviso NON è un'integrazione della perizia: non corregge i dati della
+perizia e non va MAI citato in dati_aggiornati (lì solo integrazioni, chiarimenti e perizie aggiornate del perito).
+Dell'avviso non servono modalità di partecipazione, cauzione, saldo e spese di trasferimento. I valori restano quelli della PERIZIA: valore_stima_euro è il valore finale del perito dopo gli
 abbattimenti (anche se è vicino al prezzo base dell'avviso), valore_mercato_euro quello prima. In avvertenze_acquirente non
 riportare le clausole uguali in ogni avviso (vendita a corpo e non a misura, nello stato di fatto e di diritto, assenza
 di garanzia per vizi, termine di 120 giorni per la domanda di sanatoria, fabbricato anteriore o posteriore al 1967 o al
@@ -231,10 +232,26 @@ e conformita_catastale riguardano SOLO l'immobile in vendita: le opere sulle par
 Ogni avvertenza è una frase completa, che si capisce da sola; separa le avvertenze con ";" e non usare il punto e
 virgola dentro una stessa avvertenza. Non ripetere in avvertenze_acquirente lo stato di occupazione già scritto nei campi
 dell'occupazione.
+OCCUPAZIONE: è quella dell'ABITAZIONE (l'immobile principale del lotto), come la descrive la perizia. Box, garage,
+cantina, posto auto e le altre pertinenze non la cambiano: se la casa è occupata e il box è libero, la casa è occupata.
+Se la perizia dice che la casa è abitata dal debitore o occupata senza titolo, occupazione_tipo resta quello ANCHE SE
+l'avviso scrive "libero": negli avvisi "libero" vuol dire spesso libero per la procedura, o riguarda un'altra unità. Non
+è un contrasto e non è un dato aggiornato. "libero" solo se nella casa non abita nessuno, o se la perizia stessa conclude
+che l'immobile è libero.
 Se la perizia non indica l'occupazione e l'avviso sì, usa l'avviso; se l'avviso dice solo "occupato" senza dire da chi, o
 che è stato emesso l'ordine di liberazione, scrivilo in avvertenze_acquirente. Vanno in avvertenze_acquirente anche: la
 vendita soggetta (o che può essere soggetta) a IVA; unità o locali non censiti in catasto; morosità o pendenze verso il
 condominio di cui il documento non dà l'importo.
+DATO ASSENTE: "N.D.", "n.d.", "non determinato", "non disponibile" scritti nel documento vogliono dire che il dato manca.
+Metti null: non è una voce di costo e non è un'avvertenza (es. "Vendita soggetta a IVA: N.D." NON è un'avvertenza
+sull'IVA). In altri_costi_acquirente e in costi_regolarizzazione ogni voce ha il suo motivo: mai "n.d." al posto del motivo.
+SPESE CONDOMINIALI ARRETRATE: se la perizia dà gli importi, anche approssimati o solo dichiarati, riportali sempre con la
+cifra. spese_condominiali_insolute_euro è l'importo che risulta dall'amministratore o dai suoi prospetti (la somma delle
+unità del lotto). Un importo solo dichiarato dal debitore, o che la perizia dà in aggiunta, va in avvertenze_acquirente
+con la cifra e con chi lo indica (es. "morosità condominiale di circa 250 euro dichiarata dall'esecutato").
+SUPERFICI DI BOX, GARAGE, CANTINE E POSTI AUTO: in unita[].mq e nella descrizione scrivi i metri REALI indicati dal perito
+(netti o lordi), dicendo quali: "box di 27 mq netti", con mq_tipo "netta" o "lorda". I metri convenzionali o ragguagliati
+(i metri reali moltiplicati per un coefficiente) non sono la misura del locale: non scriverli come se lo fossero.
 Condominio: se il documento dice che il fabbricato non è costituito in condominio scrivilo in avvertenze_acquirente con
 queste parole: "fabbricato non costituito in condominio" (le spese comuni annue, se indicate, vanno comunque in
 spese_condominiali_annue_euro).

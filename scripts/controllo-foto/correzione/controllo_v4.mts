@@ -42,7 +42,7 @@ async function una(r: Voce) {
     img = await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
   } catch (err) {
     // file vuoto o in un formato che non si legge (su Drive c'era una foto di 0 byte): esclusa, il giro continua
-    appendFileSync(uscita, JSON.stringify({ id: r.id, stop: "illeggibile", esito: { tipo: "vuota_o_illeggibile", marchi: [], persone: [], targhe: [], nomi: [],
+    appendFileSync(uscita, JSON.stringify({ id: r.id, stop: "illeggibile", esito: { tipo: "vuota_o_illeggibile", marchi: [], persone: [], targhe: [], cartelli: [], nomi: [],
       dubbio: false, nota: "file vuoto o illeggibile" }, errore: String(err).slice(0, 120), ms: Date.now() - t0 }) + "\n");
     return;
   }

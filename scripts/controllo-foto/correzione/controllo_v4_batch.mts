@@ -54,7 +54,7 @@ for (const r of coda) {
     h = impronta(readFileSync(r.path), REGOLE);
     img = immagini.get(h) ?? await sharp(r.path).rotate().resize(LATO, LATO, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
   } catch (err) {
-    appendFileSync(uscita, JSON.stringify({ id: r.id, stop: "illeggibile", esito: { tipo: "vuota_o_illeggibile", marchi: [], persone: [], targhe: [], nomi: [],
+    appendFileSync(uscita, JSON.stringify({ id: r.id, stop: "illeggibile", esito: { tipo: "vuota_o_illeggibile", marchi: [], persone: [], targhe: [], cartelli: [], nomi: [],
       dubbio: false, nota: "file vuoto o illeggibile" }, errore: String(err).slice(0, 120) }) + "\n");
     continue;
   }

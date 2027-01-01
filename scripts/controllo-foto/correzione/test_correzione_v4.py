@@ -653,3 +653,95 @@ class RitrattiInCornice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PROVA11 = os.path.expanduser("~/Library/Application Support/AsteControlloFoto/prova_difficili/prova11_giro11")
+
+
+def _carica(p):
+    from PIL import Image
+    import numpy as np
+    return np.asarray(Image.open(p).convert("RGB")).copy()
+
+
+NIENTE = {"volti": [], "targhe": [], "targhe_rilevatore": [], "vietata": []}
+
+
+@unittest.skipUnless(os.path.exists(f"{PROVA11}/prima/4681926_42710.jpg"), "foto del giro 11 non presenti")
+class CartelliETarghe(unittest.TestCase):
+    """Daniele, 1/1/2027, punti 1 e 2: i cartelli di agenzia si sfocano interi (logo, nome, telefono), anche quello
+    piccolo accanto alla porta; una targa che si vede si copre anche se non si legge, in tutti i ritagli della scena.
+    Risposte vere di Haiku del giro 11 (controllo e ricontrollo)."""
+
+    # 4681926/42710, controllo del PRIMA: i due cartelli MetriCA dati come marchi «altro», e il ritaglio ingrandito li
+    # aveva dati «insegna vera del posto» (zoom false): la foto era passata con i cartelli interi
+    MARCHI_42710 = [{"portale": "altro", "descrizione": "Cartello agenzia MetriCA sul muro, sinistra", "dove": [245, 334, 290, 452], "zoom": False},
+                    {"portale": "altro", "descrizione": "Cartello agenzia MetriCA con logo e testo VENDE", "dove": [559, 266, 643, 436], "zoom": False}]
+    # ricontrollo del DOPO nel giro 11: solo il logo dei due cartelli
+    RIC_42710 = [{"portale": "altro", "descrizione": "Logo agenzia MetriCA sul cartello VENDE a destra", "dove": [561, 268, 628, 298], "zoom": False},
+                 {"portale": "altro", "descrizione": "Logo agenzia MetriCA sul cartello VENDE a sinistra", "dove": [248, 338, 267, 356], "zoom": False}]
+    # 4681811/42753 ritaglio 1: il primo controllo non vede targhe, il ricontrollo sì (due, non leggibili)
+    TARGHE_42753_1 = [{"targa_leggibile": False, "dove_veicolo": [277, 723, 341, 797], "dove_targa": [299, 765, 354, 797]},
+                      {"targa_leggibile": False, "dove_veicolo": [308, 804, 393, 914], "dove_targa": [325, 870, 380, 905]}]
+
+    def _e(self, **k):
+        e = esito([])
+        e.update(k)
+        return e
+
+    def test_42710_cartelli_dati_come_marchi_fermano_la_foto(self):
+        self.assertIn("cartello di agenzia non coperto (2)", V.problemi(self._e(marchi=self.MARCHI_42710)))
+        # non è un «marchio ancora visibile»: il cartello ha la sua regola
+        self.assertFalse(any(x.startswith("marchio ancora") for x in V.problemi(self._e(marchi=self.MARCHI_42710))))
+
+    def test_42710_si_sfoca_tutto_il_cartello_e_il_ricontrollo_passa(self):
+        import numpy as np
+        a = _carica(f"{PROVA11}/prima/4681926_42710.jpg")
+        H, W = a.shape[:2]
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        b, fatto, _, _ = V.correggi(a, self._e(marchi=self.MARCHI_42710), locali=NIENTE, sfocati=sf)
+        self.assertEqual(fatto.count("cartello di agenzia sfocato intero"), 2)
+        for m in self.MARCHI_42710:                 # tutto il cartello cambiato, non solo il logo
+            x0, y0, x1, y1 = V.box_px(m["dove"], H, W)
+            diff = np.abs(a[y0:y1, x0:x1].astype(int) - b[y0:y1, x0:x1].astype(int)).sum(2) > 0
+            self.assertGreater(diff.mean(), 0.95)
+            self.assertLess(b[y0:y1, x0:x1].std(), a[y0:y1, x0:x1].std())   # sfocato: meno contrasto (testo illeggibile)
+        zone = V.millesimi(sf["cartelli"], H, W)
+        self.assertEqual(V.problemi(self._e(marchi=self.RIC_42710), zone_cartelli=zone), [])
+
+    def test_cartello_piccolo_accanto_alla_porta(self):
+        # voce «cartelli» del nuovo schema, cartello piccolo (2% della foto)
+        a = _carica(f"{PROVA11}/prima/4681926_42710.jpg")
+        H, W = a.shape[:2]
+        e = self._e(cartelli=[{"descrizione": "cartellino AFFITTASI con telefono accanto alla porta", "dove": [700, 500, 730, 530]}])
+        self.assertTrue(V.da_correggere(e))
+        self.assertIn("cartello di agenzia non coperto (1)", V.problemi(e))
+        sf = {"visi": [], "targhe": [], "cartelli": []}
+        b, _, _, _ = V.correggi(a, e, locali=NIENTE, sfocati=sf)
+        self.assertTrue(_cambiata_in(a, b, [700, 500, 730, 530]))
+        self.assertEqual(V.problemi(e, zone_cartelli=V.millesimi(sf["cartelli"], H, W)), [])
+
+    def test_insegna_vera_non_e_un_cartello(self):
+        self.assertFalse(V.marchio_cartello({"portale": "altro", "descrizione": "insegna del bar sulla facciata", "dove": [1, 1, 2, 2]}))
+        self.assertFalse(V.marchio_cartello({"portale": "ivg", "descrizione": "logo IVG", "dove": [1, 1, 2, 2]}))
+
+    def test_42753_targhe_non_leggibili_fermano_il_ritaglio(self):
+        e = self._e(targhe=self.TARGHE_42753_1)
+        self.assertIn("targa visibile non coperta, anche se non si legge (2)", V.problemi(e, zone_targhe=[]))
+
+    def test_42753_targhe_non_leggibili_si_coprono(self):
+        from unittest import mock
+        a = _carica(f"{PROVA11}/ritagli/4681811_42753_r1.jpg")
+        H, W = a.shape[:2]
+        e = self._e(targhe=self.TARGHE_42753_1)
+        zone = []
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):   # l'OCR non le trova: fascia del paraurti
+            b = V.togli_targhe(a, e, True, [], sfocate=zone)
+        for t in self.TARGHE_42753_1:
+            self.assertTrue(_cambiata_in(a, b, t["dove_targa"]))
+        self.assertEqual(V.problemi(e, zone_targhe=V.millesimi(zone, H, W)), [])
+
+    def test_42753_stessa_scena_nota_con_veicoli(self):
+        self.assertTrue(V.VEICOLI.search("Foto da balcone di strada con auto parcheggiate"))
+        self.assertTrue(V.VEICOLI.search("Vista dal balcone su strada con auto e scooter"))
+        self.assertFalse(V.VEICOLI.search("Foto dal balcone su strada e alberi"))

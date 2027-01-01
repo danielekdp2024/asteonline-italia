@@ -1,5 +1,5 @@
 /**
- * Regole del controllo v4 (Daniele, 28/12/2026 sera): schema dell'esito e istruzioni per Haiku. Le usano il controllo
+ * Regole del controllo v4 (Daniele, 28/12/2026 sera); cartelli di agenzia e targhe non leggibili dall'1/1/2027: schema dell'esito e istruzioni per Haiku. Le usano il controllo
  * una foto alla volta (controllo_v4.mts) e quello in lotti con la Message Batches API (controllo_v4_batch.mts):
  * stesso testo, stesso schema, così gli esiti si possono confrontare.
  */
@@ -22,6 +22,7 @@ export const Esito = z.object({
     viso: Box,
   })),
   targhe: z.array(z.object({ targa_leggibile: z.boolean(), dove_veicolo: Box, dove_targa: Box })),
+  cartelli: z.array(z.object({ descrizione: z.string(), dove: Box })),
   nomi: z.array(z.object({ testo: z.string(), dove: Box })),
   dubbio: z.boolean(),
   nota: z.string(),
@@ -43,7 +44,8 @@ l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia
   tetto sono "foto". "vuota_o_illeggibile": nera, bianca, rotta.
 - marchi: ogni logo o scritta sovrimpressa di un portale, di un'agenzia o di un istituto (IVG Istituto Vendite Giudiziarie,
   PBG, Aste Giudiziarie, Fallco, Astalegale, Google, altri), anche chiara, semitrasparente o ripetuta. Una voce per ogni
-  copia ben visibile (al massimo 8). NON contano la data o l'ora della fotocamera, né le insegne vere presenti sul posto.
+  copia ben visibile (al massimo 8). NON contano la data o l'ora della fotocamera, né le insegne vere presenti sul posto. I cartelli di
+  agenzie appesi sul posto NON vanno in marchi ma in cartelli.
   Il nome del modello del telefono stampato sulla foto (es. "Galaxy ...", "Shot on ...") va indicato come "altro".
 - persone: solo persone VERE (o fotografie vere di persone). Elenca OGNI persona vera con il viso visibile, anche
   piccola, lontana, sul bordo o in fondo alla foto: il viso si sfoca anche se non è riconoscibile. NON sono persone: giacche o vestiti appesi, cuscini,
@@ -60,8 +62,12 @@ l'immagine: bordi, angoli, sfondo, specchi, vetri, schermi. Un errore che lascia
   se non sei certo. Per le persone vere e quelle in TV metti "si". sicuro: false se non
   sei certo che sia una persona vera o che il viso sia riconoscibile. viso: riquadro stretto attorno al VISO (se non
   si vede, attorno alla testa).
-- targhe: ogni veicolo con la targa visibile. targa_leggibile: true se i caratteri si leggono o quasi. dove_veicolo: il
+- targhe: ogni veicolo con la targa visibile, anche piccola, lontana, di sbieco o non leggibile (si copre lo stesso).
+  targa_leggibile: true se i caratteri si leggono o quasi. dove_veicolo: il
   veicolo; dove_targa: la targa (se non la vedi bene, la zona dove dovrebbe essere).
+- cartelli: ogni cartello di agenzia immobiliare o di vendita o affitto appeso sul posto (VENDESI, AFFITTASI, VENDE,
+  logo, nome o telefono dell'agenzia) su muri, cancelli, balconi, finestre o pali, anche piccolo accanto alla porta o
+  lontano. dove: riquadro attorno a TUTTO il cartello, bordi compresi (si sfoca intero).
 - nomi: nomi o cognomi di persone leggibili (campanelli, cassette postali, targhette sulle porte, firme digitali, timbri),
   numeri di telefono o email. Non contano i nomi di negozi, marche o vie.
 - dove: riquadro stretto attorno alla cosa, in millesimi: [sinistra, alto, destra, basso], 0-1000.

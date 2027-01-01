@@ -630,6 +630,60 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None):
     return b
 
 
+# ---------------------------------------------------------------- cartelli di agenzia
+# Daniele, 1/1/2027 (4681926/42710, giro 11): i cartelli di agenzie (vendesi, affittasi) si sfocano interi, logo, nome
+# e telefono compresi, anche quello piccolo accanto alla porta. Haiku li mette in «cartelli»; se li mette ancora in
+# «marchi» come «altro» con una descrizione da cartello, valgono lo stesso come cartelli (e il ritaglio ingrandito che
+# li dà «insegna vera del posto» non li salva più).
+CARTELLO = re.compile(r"cartell|agenzi|vendes|\bvende\b|affitt|immobiliar", re.I)
+
+
+def marchio_cartello(m):
+    return m.get("portale") == "altro" and bool(CARTELLO.search(m.get("descrizione") or ""))
+
+
+def cartelli(e):
+    """Cartelli di agenzia visti da un controllo: la voce «cartelli» più i marchi «altro» che descrivono un cartello."""
+    if not e:
+        return []
+    return list(e.get("cartelli") or []) + [{"descrizione": m.get("descrizione", ""), "dove": m["dove"]}
+                                            for m in e.get("marchi", []) if marchio_cartello(m)]
+
+
+def togli_cartelli(a, e, larga, fatto, sfocati=None):
+    """Sfoca tutto il cartello (riquadro di Haiku con un margine: il riquadro è solo indicativo), forte."""
+    H, W = a.shape[:2]
+    b = a
+    for c in cartelli(e):
+        x0, y0, x1, y1 = box_px(c["dove"], H, W, 1.0)
+        mx = max(int((0.35 if larga else 0.2) * (x1 - x0)), int(0.012 * W))
+        my = max(int((0.35 if larga else 0.2) * (y1 - y0)), int(0.012 * H))
+        bx = (max(0, x0 - mx), max(0, y0 - my), min(W, x1 + mx), min(H, y1 + my))
+        m = rett((H, W), bx)
+        if not m.any():
+            continue
+        if sfocati is not None:
+            sfocati.append((bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]))
+        b = C.sfoca(b, m, 0.02 if not larga else 0.03)
+        fatto.append("cartello di agenzia sfocato intero")
+    return b
+
+
+def coperta(box, zone):
+    """Il riquadro (millesimi) è coperto da una zona sfocata (millesimi)? Basta il centro dentro la zona o metà del
+    riquadro sovrapposta (sul DOPO il riquadro di Haiku si sposta di qualche millesimo)."""
+    if not box or not zone:
+        return False
+    if gia_sfocato(box, zone):
+        return True
+    ar = max(1, (box[2] - box[0]) * (box[3] - box[1]))
+    for z in zone:
+        w, h = min(box[2], z[2]) - max(box[0], z[0]), min(box[3], z[3]) - max(box[1], z[1])
+        if w > 0 and h > 0 and w * h >= 0.5 * ar:
+            return True
+    return False
+
+
 def togli_vietata(a, riquadri, larga, fatto, zone):
     """Scritta Fallco «È vietata la riproduzione in qualsiasi forma» trovata dall'OCR: LaMa sulla riga (4647431/7892)."""
     if not riquadri:
@@ -935,6 +989,8 @@ def togli_marchi(a, e, larga, fatto, zone=None, locali=None, info=None):
     for k in e.get("marchi", []):
         if k.get("zoom") is False:     # il ritaglio ingrandito dice: scritta vera del posto (insegna), non si tocca
             continue
+        if marchio_cartello(k):        # cartello di agenzia: si sfoca intero (togli_cartelli)
+            continue
         bx = box_px(k["dove"], H, W, 1.35 if larga else 1.25)
         if filigrana_fallco(k, fallco):
             # scritta Fallco già tolta col modello su questa riga (secondo tentativo: Haiku la ripete)
@@ -982,13 +1038,14 @@ def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None, info=None
     linee: lista in cui si aggiungono le linee della casa interrotte dalla pulizia dei marchi (solo nota nel resoconto:
     dal 30/12 sera porte e finestre cambiate non fermano la foto, decisione di Daniele).
     info: dizionario in cui si scrive la posizione del logo Fallco trovato col modello."""
-    sfocati = {"visi": [], "targhe": []} if sfocati is None else sfocati
+    sfocati = {"visi": [], "targhe": [], "cartelli": []} if sfocati is None else sfocati
     H, W = a.shape[:2]
     if locali is None:
         locali = R.rileva(a, escludi_volti(e, H, W))
     fatto, zone = [], []
     b, copie = togli_marchi(a, e, larga, fatto, zone, locali, info)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
+    b = togli_cartelli(b, e, larga, fatto, sfocati.setdefault("cartelli", []))
     if linee is not None:
         linee += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"], sfocati.setdefault("senza_vision", []))
@@ -1005,13 +1062,14 @@ ESCLUSI = {"immagine_google": "immagine Google: non si pubblica", "planimetria":
 def problemi_passo(e, p):
     """problemi() con i dati di una riga del passo (tentativo di correzione)."""
     out = problemi(e, p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"),
-                   p.get("visi_zoom"), p.get("visi_non_verificati", 0))
+                   p.get("visi_zoom"), p.get("visi_non_verificati", 0), p.get("zone_targhe"), p.get("zone_cartelli"))
     if p.get("logo_fallco_resta"):
         out.append("il logo Fallco si riconosce ancora: restano la fascia rossa o il martelletto blu")
     return out
 
 
-def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_zoom=None, visi_non_verificati=0):
+def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_zoom=None, visi_non_verificati=0,
+             zone_targhe=None, zone_cartelli=None):
     """Che cosa impedisce di approvare la foto (lista vuota = pulita).
     locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva.
     zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi.
@@ -1019,7 +1077,11 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
     Haiku la foto non si approva (Daniele, 30/12 sera).
     visi_zoom: teste sfocate senza Apple Vision (presa dalla sagoma), da ricontrollare ingrandite PRIMA/DOPO; la foto si
     approva solo se Haiku dice, sicuro, che il viso non si vede più (Daniele, 31/12). visi_non_verificati: visi senza
-    Vision e senza sagoma che coincide col riquadro di Haiku: la foto non si approva in quel tentativo."""
+    Vision e senza sagoma che coincide col riquadro di Haiku: la foto non si approva in quel tentativo.
+    zone_targhe, zone_cartelli: zone sfocate in quel tentativo (millesimi). Daniele, 1/1/2027: una targa che si vede si
+    copre anche se non si legge (4681811/42753 ritaglio 1), un cartello di agenzia si copre intero (4681926/42710): se un
+    controllo ne vede uno dove in questo tentativo non si è sfocato niente, la foto non si approva e il tentativo dopo
+    lo copre."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     out = []
@@ -1027,7 +1089,7 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
         out.append(ESCLUSI[e["tipo"]])
     elif e["tipo"] in ("pagina_con_piu_foto", "pagina_o_testo"):
         out.append("è ancora una pagina con testo o più foto")
-    mm = [m for m in e.get("marchi", []) if m.get("zoom") is not False]
+    mm = [m for m in e.get("marchi", []) if m.get("zoom") is not False and not marchio_cartello(m)]
     if mm:
         out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
@@ -1057,6 +1119,12 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
             out.append(f"visi non ricontrollati ingranditi ({len(visi_zoom) - len(zv)} su {len(visi_zoom)})")
     if any(t["targa_leggibile"] for t in e.get("targhe", [])):
         out.append("targa ancora leggibile")
+    tv = [t for t in e.get("targhe", []) if not t["targa_leggibile"] and not coperta(t.get("dove_targa"), zone_targhe)]
+    if tv:
+        out.append(f"targa visibile non coperta, anche se non si legge ({len(tv)})")
+    cc = [c for c in cartelli(e) if not coperta(c.get("dove"), zone_cartelli)]
+    if cc:
+        out.append(f"cartello di agenzia non coperto ({len(cc)})")
     if e.get("nomi"):
         out.append("nome ancora leggibile")
     zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
@@ -1111,7 +1179,7 @@ def millesimi(zone, H, W):
 
 
 def da_correggere(e):
-    return bool(problemi(e)) and e["tipo"] == "foto" or bool(e.get("marchi") or e.get("persone") or e.get("targhe") or e.get("nomi"))
+    return bool(problemi(e)) and e["tipo"] == "foto" or bool(e.get("marchi") or e.get("persone") or e.get("targhe") or e.get("nomi") or e.get("cartelli"))
 
 
 # ---------------------------------------------------------------- fasi
@@ -1225,7 +1293,7 @@ def correggi_fase(cart, n, solo=None):
                 for rr in ric_tutti:
                     x = rr.get(i)
                     if x:
-                        for k in ("marchi", "persone", "targhe", "nomi"):
+                        for k in ("marchi", "persone", "targhe", "nomi", "cartelli"):
                             nuovi = x.get(k) or []
                             if k == "persone":       # viste sul DOPO: «non riconoscibile» è di solito già sfocato
                                 nuovi = [dict(q, dal_dopo=True) for q in nuovi]
@@ -1241,7 +1309,7 @@ def correggi_fase(cart, n, solo=None):
                         if list(tr) not in gia:   # non «t»: è il cronometro della foto (giro 8, 31/12 sera)
                             gia.append(list(tr))
                     loc = dict(loc, targhe_rilevatore=gia)
-                sf = {"visi": [], "targhe": []}
+                sf = {"visi": [], "targhe": [], "cartelli": []}
                 linee = []
                 info = {}
                 b, fatto, copie, zone = correggi(a, base_e, larga=(n > 1), locali=loc, sfocati=sf, linee=linee, info=info)
@@ -1262,6 +1330,7 @@ def correggi_fase(cart, n, solo=None):
                  "residui": [{k: c[k] for k in ("modello", "punteggio", "x", "y", "w", "h", "scala")} for c in res],
                  "locali_prima": R.conta(loc), "locali_dopo": loc_dopo,
                  "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
+                 "zone_cartelli": millesimi(sf["cartelli"], *a.shape[:2]),
                  "zone_zoom": gruppi_zone(zone, *a.shape[:2]) if corr and zone else [],
                  "visi_zoom": [[int(x), int(y), int(x + w), int(y + h)] for x, y, w, h in (t for t in sf["senza_vision"] if t)],
                  "visi_non_verificati": sum(1 for t in sf["senza_vision"] if t is None),
@@ -1386,6 +1455,9 @@ def perizia(cart):
     json.dump(lp, open(f"{cart}/lista_perizia.json", "w"), indent=0)
 
 
+VEICOLI = re.compile(r"\bauto\b|automobil|veicol|macchin|\bmoto\b|scooter|furgon|parcheggi", re.I)
+
+
 def esiti(cart):
     lista = json.load(open(f"{cart}/lista.json"))
     P0 = {d["id"]: d for d in leggi_jsonl(f"{cart}/passo0.jsonl")}
@@ -1398,6 +1470,10 @@ def esiti(cart):
     RP = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/ricontrollo_perizia.jsonl")}
     PZ = json.load(open(f"{cart}/perizia.json")) if os.path.exists(f"{cart}/perizia.json") else {}
     E0 = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/controllo_prima.jsonl")}
+    ER = {d["id"]: d.get("esito") for d in leggi_jsonl(f"{cart}/controllo_ritagli.jsonl")}
+
+    def controlli(i):
+        return [x for x in (ER.get(i), R1.get(i), R2.get(i), R3.get(i)) if x]
     DUBBI = set(json.load(open(f"{cart}/verso_dubbi.json"))) if os.path.exists(f"{cart}/verso_dubbi.json") else set()
     # foto in cui una chiamata a Haiku non è riuscita (errore dell'API, credito finito): non sono «da guardare» ma
     # «da controllare» di nuovo al prossimo giro (Daniele, 29/12, punto C5). Il giro le lascia com'erano.
@@ -1477,6 +1553,14 @@ def esiti(cart):
                         q = cv.imread(f"{cart}/ritagli/{nome_f(f_['id'])}.jpg")
                         if f_["stato"] == "approvata" and q is not None and (min(q.shape[:2]) < 200 or q.shape[0] * q.shape[1] < 60000):
                             f_.update(stato="da_guardare", problemi=["ritaglio troppo piccolo per la galleria"])
+                    # Daniele, 1/1/2027: stessa scena, stesso trattamento in tutti i ritagli (4681811/42753: targhe coperte
+                    # nel ritaglio 2, scoperte nel 1). Se un ritaglio ha targhe viste da un controllo e un altro ritaglio
+                    # della stessa pagina, con veicoli nelle note, non ne ha nessuna, quel ritaglio non si approva
+                    con_targhe = [f_["id"] for f_ in figli if any(x.get("targhe") for x in controlli(f_["id"]))]
+                    for f_ in figli:
+                        if con_targhe and f_["id"] not in con_targhe and f_["stato"] == "approvata" and \
+                                any(VEICOLI.search(x.get("nota") or "") for x in controlli(f_["id"])):
+                            f_.update(stato="da_guardare", problemi=[f"stessa scena di {con_targhe[0]} (targhe coperte): qui veicoli senza targa trovata"])
                     st = "approvata" if all(f["stato"] == "approvata" for f in figli) else "da_guardare"
                     if i in DUBBI:      # pagina girata con il verso dubbio
                         st = "da_guardare"
@@ -1636,7 +1720,7 @@ def zoom(cart, fase):
             # visi: dal 30/12 il ritaglio ingrandito non può più annullare il «riconoscibile» degli altri controlli e si
             # fa solo per un viso già dato riconoscibile, quindi non cambierebbe nulla: non si chiede più (spesa zero)
             for k, m in enumerate(e.get("marchi", [])):
-                if m.get("portale") == "altro":
+                if m.get("portale") == "altro" and not marchio_cartello(m):   # i cartelli si sfocano comunque
                     a = C.carica(img) if a is None else a
                     H, W = a.shape[:2]
                     q = f"{d}/{nome_f(i)}_s{k}.jpg"

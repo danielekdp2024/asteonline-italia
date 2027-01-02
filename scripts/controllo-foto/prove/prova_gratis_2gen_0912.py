@@ -70,14 +70,14 @@ def carica_giro(g):
 def unisci(e, rr, i, n):
     """Risposte unite come in correggi_fase per il tentativo n (n=1: solo il controllo)."""
     base = json.loads(json.dumps(e))
-    for r in rr[:n - 1]:
+    for kr, r in enumerate(rr[:n - 1], 1):
         x = r.get(i)
         if x:
             x = V.annota_persone(json.loads(json.dumps(x)))
             for k in ("marchi", "persone", "targhe", "nomi", "cartelli"):
                 nuovi = x.get(k) or []
                 if k == "persone":
-                    nuovi = [dict(q, dal_dopo=True) for q in nuovi]
+                    nuovi = [dict(q, dal_dopo=True, _controllo=f"r{kr}") for q in nuovi]
                 base[k] = (base.get(k) or []) + nuovi
     return base
 

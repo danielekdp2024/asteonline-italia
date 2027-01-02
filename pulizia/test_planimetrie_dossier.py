@@ -275,7 +275,7 @@ class Didascalia(unittest.TestCase):
                   r("Sub. 6", (1286, 1748, 1392, 1786)), r("Sub. 6", (2013, 2096, 2111, 2126)),
                   r("Particella 582 - Subalterno 5 >", (2338, 1415, 2406, 1703), 270)] * 2
         self.assertEqual(D.catasto_letto(pagina, disegno), {("1", "582", "5")}, "vale l'intestazione, non il «Sub. 6» del disegno")
-        self.assertEqual(D.righe_dell_intestazione(pagina, disegno)[1], {"5", "6"}, "il 6 del disegno, e il 5 del pezzo di riga sul margine letto senza foglio")
+        self.assertEqual(D.righe_dell_intestazione(pagina, disegno)[1], {"6"}, "il 6 del disegno; la riga sul margine, con particella e subalterno, è della casa")
         self.assertEqual(D.catasto_letto(pagina), {("1", "582", "5")}, "anche senza riquadro: «Sub. 6» non sta accanto alla particella")
         avviso = {"catasto": {("1", "582", "6")}}
         e = {"catasto": D.catasto_letto(pagina, disegno), "sub_disegno": ["6"]}
@@ -308,6 +308,17 @@ class Didascalia(unittest.TestCase):
         due_righe = [r("FOGLIO 22 PART. 76 SUB 9", (794, 506, 1701, 597)), r("PART.LLA 183 - SUB. 1", (877, 710, 1610, 802))] * 2
         self.assertEqual(D.catasto_letto(due_righe, (465, 917, 1973, 2656)), {("22", "76", "9"), ("22", "183", "1")})
         self.assertEqual(D.identificativi("foglio 22 part. lla 183 sub. 1"), {("22", "183", "1")})
+        # il ritaglio venuto largo prende dentro la riga sul margine: dice tutto, conta lo stesso (4658301)
+        largo = [r("Catasto dei Fabbricati - Comune di X - < Foglio 102 - Particella 1148 - Subalterno 4 >", (2316, 1245, 2391, 2954), 270)] * 2
+        self.assertEqual(D.catasto_letto(largo, (764, 74, 2439, 2961)), {("102", "1148", "4")})
+        self.assertEqual(D.righe_dell_intestazione(largo, (764, 74, 2439, 2961))[1], set())
+        # la riga sul margine con «Foglio» letto male, fuori dal disegno: particella e subalterno insieme non sono
+        # di un vicino (4666007)
+        male = [r("11/11/2022 - comune di x - < lioglio 27 - particella 69 - subalterno 500 >", (2336, 1542, 2366, 2722), 270)] * 2
+        self.assertEqual(D.righe_dell_intestazione(male, (168, 994, 2267, 2588))[1], set())
+        # la stessa cosa scritta dentro il disegno, senza foglio, resta di un vicino
+        dentro = [r("particella 69 - subalterno 500", (600, 1500, 1200, 1540))] * 2
+        self.assertEqual(D.righe_dell_intestazione(dentro, (168, 994, 2267, 2588)), ([], {"500"}))
         # un pezzo della riga sul margine letto senza il foglio non conta: resta l'intestazione
         pezzo = [r("582 - Subalterno 7 >", (2338, 1415, 2406, 1703), 270)] * 2
         self.assertEqual(D.catasto_letto(pagina[:3] * 2 + pezzo, disegno), {("1", "582", "5")})

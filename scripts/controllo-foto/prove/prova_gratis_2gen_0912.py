@@ -146,8 +146,15 @@ def una(g, dati, i, atteso=None):
              "forma": [H, W], "scartati_scoperti": sf.get("avvisi", [])}
     pr = V.problemi_passo(giud, passo)
     pr += [x for x in es.get("problemi", []) if MARCHI.search(x)]          # marchi: come nel 12-bis (stessa pulizia)
-    if (e or {}).get("tipo") in V.ESCLUSI or es.get("stato") == "esclusa":
-        r.update(stato=es.get("stato") or "esclusa")   # Google e mappe: come nel 12-bis (da guardare o escluse)
+    # 2/1/2027 sera (punto 5): come esiti() del programma. Esclusa se la pagina intera lo è; se un controllo qualsiasi
+    # la dà Google, mappa o planimetria e il ricontrollo dice foto, si guarda con il motivo; i motivi del 12-bis che
+    # la prova non ricalcola (ritaglio troppo piccolo) restano
+    if es.get("stato") == "esclusa":
+        r.update(stato="esclusa")
+    tipi = sorted({x.get("tipo") for x in [e] + [rr.get(i) for rr in RR] if x and x.get("tipo") in V.ESCLUSI})
+    if not pr and tipi:
+        pr = [f"un controllo la dà {V.ESCLUSI[t].split(':')[0]}, un altro no" for t in tipi]
+    pr += [x for x in es.get("problemi", []) if "ritaglio troppo piccolo" in x]
     r.update(stato=r.get("stato") or ("approvata" if not pr else "da_guardare"), problemi=pr, fatto=fatto,
              coperture=[("viso", [int(v) for v in z]) for z in sf["visi"]] + [("targa", [int(v) for v in z]) for z in sf["targhe"]],
              lasciati=[f for f in fatto if f.startswith("persone non toccate") or "non toccata" in f], tentativo=n)

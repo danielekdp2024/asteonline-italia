@@ -22,7 +22,7 @@ FOTO = [  # (giro, id, risultato atteso, punto 9 del messaggio)
     (G12, "4619893/42819#1", "nessun intervento (foto pulita dagli allegati PVP)"),
     (G12, "4681811/42755#2", "nessun intervento"),
     (G12, "4681811/42749#1", "solo le targhe dei primi tre scooter"),
-    (G12, "4681811/42753#2", "solo le targhe delle due auto più vicine"),
+    (G12, "4681811/42753#2", "coperta solo la targa dell'auto scura; quella del SUV bianco resta (non si legge; Daniele 2/1)"),
     (G12, "4681618/42768#2", "nessun intervento (testa già coperta dal perito)"),
     (G12, "4681666/42853", "nessun intervento (targa già coperta)"),
     (G12, "4619893/42814#1", "nessun intervento (statuetta)"),

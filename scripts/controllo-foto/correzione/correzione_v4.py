@@ -36,8 +36,16 @@ Correzioni:
     fascia rossa, modelli/fallco_logo.png), LaMa su tutta la forma; se nella forma restano pixel rossi o blu del logo la
     foto non si approva. Con un segno Fallco (logo, «È vietata la riproduzione», marchio Fallco) la scritta
     «www.fallcoaste.it» si cerca col suo modello sulla riga indicata qualunque portale dica Haiku (4658261/32206, giro 4);
-  - targhe: ingrandimento del veicolo indicato da Haiku, ricerca della targa (rilevatore YuNet e OCR); se non si
-    localizza, si sfoca la fascia del paraurti. Le targhe che Haiku dà non leggibili si sfocano lo stesso (4656992/186);
+  - targhe (Daniele, 1/1/2027 ore 22:23, «SOLO LA TARGA LEGGIBILE», supera la regola del 30/12 su 4656992/186): si copre
+    solo la targa, e solo se si legge per intero nella foto che andrebbe online: larga almeno 30 px (auto) o alta
+    almeno 10 px (moto e scooter, targa quasi quadrata), soglia misurata su 25 targhe vere. Il veicolo non si copre
+    mai (niente parte bassa, veicolo intero o fascia del paraurti). Ogni veicolo abbastanza vicino si ingrandisce e
+    si cerca la targa (YOLO e OCR); se Haiku la dà leggibile ma il punto esatto non si trova, la foto va «da
+    guardare». Targa non leggibile, lontana o non visibile: nessun intervento (42753 ritaglio 2: la targa del SUV
+    bianco resta scoperta). Targa già coperta dal perito (striscia nera): la foto resta com'è (4681666 foto 1);
+  - visi già coperti dal perito (4681618 foto 4), riflessi senza viso riconoscibile (4681812 foto 9) e statuette
+    (4619893 foto 6): non si toccano. Foto appese solo se c'è o può esserci una persona (oggetti.py). Porte,
+    finestre, tende, ante, basculanti, grondaie, ringhiere e cancelli mai; cassette e citofoni solo con etichetta;
   - nomi: OCR del Mac per trovare la scritta indicata da Haiku, sfocatura; se non la trova, sfocatura del riquadro.
 
 Uso (le fasi Haiku girano in mezzo, vedi prova_v3.sh):

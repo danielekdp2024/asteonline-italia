@@ -789,6 +789,12 @@ class RegoleDelle2223FotoVere(unittest.TestCase):
         self.assertEqual(sf.get("veicoli", []), [])
         self.assertEqual(len(sf["targhe"]), 3)
 
+    def test_42753_r2_solo_la_targa_dell_auto_scura(self):
+        # Daniele, 2/1/2027: la targa del SUV bianco non si legge, resta scoperta e non va «da guardare»
+        a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681811_42753_r2.jpg", _haiku(PROVA12, "4681811/42753#2"))
+        self.assertEqual(len(sf["targhe"]), 1, sf["targhe"])
+        self.assertEqual(sf.get("avvisi", []), [])
+
     def test_42750_solo_il_ritrattino(self):
         a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681811_42750_r1.jpg", _haiku(PROVA12, "4681811/42750#1"))
         self.assertTrue(_coperto((593, 313), sf.get("appese", [])))

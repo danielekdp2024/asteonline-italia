@@ -9,12 +9,15 @@ ingranditi:
     Python-2027-01-01-*.ips del giro delle planimetrie). Se non risponde, va in errore o si chiude: la foto va «da
     guardare», mai approvata (VisionErrore);
   - OWLv2 (owl.py, Google, Apache 2.0), a vocabolario libero: veicoli, cornici, foto alle pareti, foto sul frigorifero.
-Veicoli: basta che uno dei due lo veda. Per ogni veicolo: targa trovata dai rilevatori locali (YOLO o OCR) dentro il
-veicolo = si copre la targa (togli_targhe); targa non trovata = si copre tutta la parte bassa del veicolo; veicolo
-piccolo o lontano = si copre intero. Non si chiede a nessuno se il veicolo è rivolto verso la fotocamera.
-Foto appese: se dentro c'è, o potrebbe esserci, una persona fotografata si copre tutta l'immagine nella cornice; i
-dipinti, disegni, poster, santini e statue certi (OWLv2 li dà arte con punteggio alto e nessun segno di foto) non si
-toccano.
+Veicoli (Daniele, 1/1/2027 ore 22:23, «SOLO LA TARGA LEGGIBILE»): servono solo a cercare la targa. Il veicolo non
+si copre mai; correzione_v4.togli_targhe ingrandisce ogni veicolo vicino e copre solo la targa leggibile (larga almeno
+30 px, o alta almeno 10 px per moto e scooter). Nessun avviso per i veicoli senza targa leggibile.
+Foto appese: si copre tutta l'immagine nella cornice solo se dentro c'è, o potrebbe esserci, una persona fotografata.
+Restano: dipinti, disegni, poster, santini e statue certi (arte con punteggio alto e nessun segno di foto), manifesti
+grandi, strisce lunghe e strette (stipiti, specchi), la foto intera, le strutture (porte, finestre, tende, ante,
+basculanti, cancelli, ringhiere, grondaie) e le persone vere che OWLv2 scambia per foto. Un ritratto oltre un quinto
+della foto, se non coperto, va «da guardare». Cassette delle lettere e citofoni: coperti solo con un'etichetta chiara
+che può portare un nome (targhette).
 """
 from __future__ import annotations
 

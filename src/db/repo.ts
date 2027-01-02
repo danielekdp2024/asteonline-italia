@@ -285,6 +285,8 @@ export class Repo {
    *  - quelle non ricontrollate da più di `giorni` giorni (rete di sicurezza: documenti
    *    aggiunti, sospensioni… che l'elenco non mostra).
    * Le aste cambiate secondo l'elenco si aggiungono a parte. Ordine: prima le più vicine alla vendita.
+   * Dal 30/12/2026 è la regola «a ondate», usata solo con RICONTROLLI_UGUALI=false (ritorno indietro):
+   * di norma sceglie src/fasi/ricontrolli.ts a partire da asteFuture().
    */
   async daRicontrollare(opz: { visti?: Set<number>; giorni: number; limite: number; forza?: boolean; tipi?: string[] }): Promise<number[]> {
     // tipi: solo i tipi di lotto raccolti (gli altri non sono nell'elenco e sembrerebbero "spariti")
@@ -300,6 +302,26 @@ export class Repo {
       [!!opz.forza, opz.visti ? [...opz.visti] : null, opz.giorni, opz.limite, opz.tipi?.length ? opz.tipi : null],
     );
     return r.map((x) => Number(x.id_annuncio));
+  }
+
+  /**
+   * Tutte le aste FUTURE con la scheda completa, per scegliere i ricontrolli della notte in parti uguali
+   * (src/fasi/ricontrolli.ts). Per ognuna: da quante notti non si controlla (date di Roma, 0 = oggi, null = mai),
+   * la vendita in forma ordinabile e se è arrivata oggi. Stesse aste di daRicontrollare, senza la soglia dei giorni.
+   */
+  async asteFuture(tipi?: string[]): Promise<{ id: number; notti: number | null; vendita: string; nuova: boolean }[]> {
+    const r = await this.q<{ id_annuncio: string; notti: number | null; vendita: string; nuova: boolean }>(
+      `select id_annuncio,
+              ((now() at time zone 'Europe/Rome')::date - (ultimo_controllo at time zone 'Europe/Rome')::date) notti,
+              to_char(data_ora_vendita, 'YYYY-MM-DD HH24:MI') vendita,
+              (creato_il at time zone 'Europe/Rome')::date = (now() at time zone 'Europe/Rome')::date nuova
+       from aste
+       where dettaglio_completo and stato <> 'rimossa'
+         and data_ora_vendita >= (now() at time zone 'Europe/Rome')
+         and ($1::text[] is null or tipo_lotto = any($1::text[]))`,
+      [tipi?.length ? tipi : null],
+    );
+    return r.map((x) => ({ id: Number(x.id_annuncio), notti: x.notti == null ? null : Number(x.notti), vendita: x.vendita, nuova: !!x.nuova }));
   }
 
   // ───── fonti esterne (siti di pubblicità indicati dal PVP)

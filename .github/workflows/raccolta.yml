@@ -67,6 +67,10 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DRIVE_CARTELLA: AsteOnline Italia
           MINUTI_MAX: "330"
+          # Tempi della raccolta (30/12/2026). Senza variabili valgono le regole nuove: ricontrolli in parti uguali e
+          # 20 minuti in fondo per le perizie. Per tornare indietro: RICONTROLLI_UGUALI=false e MINUTI_PERIZIE=0.
+          RICONTROLLI_UGUALI: ${{ vars.RICONTROLLI_UGUALI }}
+          MINUTI_PERIZIE: ${{ vars.MINUTI_PERIZIE }}
           FONTI_MAX: ${{ vars.FONTI_MAX }}   # 0 = niente Fallco Aste né altri portali
           OPZIONI: ${{ github.event.inputs.opzioni }}
         run: npm run raccolta -- ${{ (github.event_name == 'schedule' || github.event.inputs.notturna == 'true') && '--notturna' || '' }} $OPZIONI 2>&1 | tee raccolta.log

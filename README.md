@@ -134,6 +134,13 @@ nuovo che entra come un'asta nuova.
 4. **Rete di sicurezza**: la scheda di ogni asta futura si riapre comunque almeno una volta a
    settimana (`GIORNI_TRA_CONTROLLI` in `config/zone.ts`), per cogliere documenti aggiunti o sospensioni.
    Le variazioni finiscono nella tabella `variazioni`.
+   **In parti uguali** (30/12/2026, `src/fasi/ricontrolli.ts`): ogni notte tocca a un settimo delle aste future.
+   Chi non si controlla da 7 notti passa sempre, per primo; se sono meno di un settimo si anticipano le prossime a
+   scadere, prima quelle con la vendita più vicina. Tetto di 5.000 per giro, come prima. Gli ultimi 20 minuti del
+   giro sono della lettura delle perizie anche se i ricontrolli non sono finiti: quelli rimasti passano alla notte
+   dopo. Per tornare alla regola di prima, senza toccare il codice, due variabili del repository:
+   `RICONTROLLI_UGUALI` = `false` (ricontrolli a ondate) e `MINUTI_PERIZIE` = `0` (nessun tempo riservato).
+   Simulazione su 14 notti con le date vere, in sola lettura: `npx tsx scripts/simula-ricontrolli.ts`.
 5. **Caratteristiche dalle perizie (AI)**: per ogni asta futura non ancora letta **di abitazioni,
    negozi o uffici** (regole in `config/perizie.ts`), il motore riprende
    le perizie da Google Drive (nessuna richiesta al PVP) e le fa leggere a Claude (modello Haiku),

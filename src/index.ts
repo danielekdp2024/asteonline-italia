@@ -12,6 +12,10 @@
  *   npm run raccolta -- --senza-fonti   → non cerca perizie e foto sui siti di pubblicità
  *   npm run raccolta -- --senza-abbinamenti → non confronta le aste con le ricerche dei clienti
  *
+ * Tempi (30/12/2026, src/fasi/ricontrolli.ts): i ricontrolli si fanno in parti uguali, un settimo delle aste per
+ * notte, e gli ultimi MINUTI_PERIZIE minuti (20) sono della lettura delle perizie anche se i ricontrolli non sono
+ * finiti. Per tornare indietro senza toccare il codice: RICONTROLLI_UGUALI=false e MINUTI_PERIZIE=0.
+ *
  * Esce con codice ≠ 0 se la raccolta fallisce: GitHub Actions lo segnala via email.
  */
 import "dotenv/config";
@@ -28,6 +32,7 @@ import { LimiteSpesa, leggiPerizie } from "./fasi/caratteristiche.js";
 import { perizieDaFonti } from "./fasi/fonti.js";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { firmaZone, TempoScaduto, zoneAttive, type Contesto } from "./fasi/contesto.js";
+import { manutenzione, MINUTI_PERIZIE as MINUTI_PERIZIE_PREDEFINITI, pianoTempi, scegliRicontrolli, TETTO_RICONTROLLI } from "./fasi/ricontrolli.js";
 
 const arg = (n: string) => process.argv.includes(n);
 const valore = (n: string) => {
@@ -49,6 +54,10 @@ const PERIZIE_PARALLELE = Number(process.env.PERIZIE_PARALLELE ?? 4);
 const MINUTI_MAX = Number(process.env.MINUTI_MAX ?? valore("--minuti") ?? 330); // GitHub: max 6 ore per job
 /** Minuti dedicati al download delle aste nuove: il resto resta alla manutenzione delle aste già note. */
 const MINUTI_NUOVE = Number(process.env.MINUTI_NUOVE ?? valore("--minuti-nuove") ?? Math.max(MINUTI_MAX - 120, MINUTI_MAX / 2));
+/** Minuti in fondo al giro riservati alla lettura delle perizie nuove, anche se i ricontrolli non sono finiti (0 = come prima). */
+const MINUTI_PERIZIE = Number(valore("--minuti-perizie") ?? (process.env.MINUTI_PERIZIE || MINUTI_PERIZIE_PREDEFINITI));
+/** Ricontrolli in parti uguali, un settimo per notte. «false» (variabile del repository) = regola di prima, a ondate. */
+const RICONTROLLI_UGUALI = (process.env.RICONTROLLI_UGUALI || "true").trim().toLowerCase() !== "false";
 
 /** Avviso di limite di spesa: a schermo, nel riepilogo di GitHub e nel file letto dal workflow. */
 function avvisoLimiteSpesa(testo: string) {
@@ -99,12 +108,16 @@ async function main() {
   const idEsec = await repo.iniziaEsecuzione(zone);
   console.log(`▶️  Esecuzione #${idEsec} — zone: ${zone.join(" | ")}${LOCALE ? " — MODALITÀ LOCALE" : ""}`);
 
+  // la lettura delle perizie si farà in questo giro? Solo allora le si riserva il tempo in fondo
+  const conPerizie = !arg("--senza-perizie") && (!LIMITE || SOLO_PERIZIE);
+  const tempi = pianoTempi(inizio, MINUTI_MAX, conPerizie && !SOLO_PERIZIE && process.env.ANTHROPIC_API_KEY ? MINUTI_PERIZIE : 0);
+
   const ctx: Contesto = {
     ep: new Endpoint(repo.cacheEndpoint()),
     repo,
     geo: null as unknown as Geografia,
     archivio,
-    scadenza: inizio + MINUTI_MAX * 60_000,
+    scadenza: tempi.fineRaccolta,
     limiteNuove: LIMITE,
     conta: { nuove: 0, aggiornate: 0, variazioni: 0, file: 0, rimosse: 0 },
   };
@@ -196,51 +209,94 @@ async function main() {
       await repo.ricordaFuoriZona(nuoviFuoriZona, firmaZone()).catch((e) => console.error("Impossibile salvare gli annunci fuori zona:", e));
     }
     if (lista.length) console.log(`   esiti: ${JSON.stringify(esiti)}`);
-    // 2. ricontrollo delle aste FUTURE già note: cambiate nell'elenco, sparite dall'elenco,
-    //    oppure non ricontrollate da più di GIORNI_TRA_CONTROLLI giorni. Le aste passate non si toccano più.
-    const daControllare =
-      SOLO_PERIZIE || (LIMITE && !arg("--solo-ricontrollo"))
-        ? []
-        : [
-            ...new Set([
-              ...elenco.cambiate,
-              ...(await repo.daRicontrollare({
-                visti: elenco.completo ? elenco.visti : undefined,
-                giorni: GIORNI_TRA_CONTROLLI,
-                limite: 5000,
-                forza: arg("--forza-ricontrollo"),
-                tipi: TIPI_LOTTO,
-              })),
-            ]),
-          ];
+    // 2. ricontrollo delle aste FUTURE già note: cambiate nell'elenco, sparite dall'elenco, non ricontrollate da
+    //    GIORNI_TRA_CONTROLLI notti; e, per fare parti uguali, le prossime a scadere fino a un settimo del totale
+    //    (src/fasi/ricontrolli.ts). Le aste passate non si toccano più.
+    let daControllare: number[] = [];
+    if (!(SOLO_PERIZIE || (LIMITE && !arg("--solo-ricontrollo")))) {
+      const visti = elenco.completo ? elenco.visti : undefined;
+      let scelte: number[];
+      if (RICONTROLLI_UGUALI) {
+        const turno = scegliRicontrolli(await repo.asteFuture(TIPI_LOTTO), {
+          giorni: GIORNI_TRA_CONTROLLI,
+          tetto: TETTO_RICONTROLLI,
+          visti,
+          cambiate: elenco.cambiate,
+          forza: arg("--forza-ricontrollo"),
+        });
+        scelte = turno.ids;
+        console.log(
+          `\n⚖️  Ricontrolli in parti uguali: quota ${turno.quota} per notte, già nel gruppo di oggi ${turno.giaOggi} — ` +
+            `scadute ${turno.scadute}, sparite dall'elenco ${turno.sparite}, anticipate ${turno.anticipate}` +
+            (turno.oltreTetto ? `, oltre il tetto ${turno.oltreTetto} (alla notte dopo)` : ""),
+        );
+      } else {
+        scelte = await repo.daRicontrollare({
+          visti,
+          giorni: GIORNI_TRA_CONTROLLI,
+          limite: TETTO_RICONTROLLI,
+          forza: arg("--forza-ricontrollo"),
+          tipi: TIPI_LOTTO,
+        });
+      }
+      daControllare = [...new Set([...elenco.cambiate, ...scelte])];
+    }
     if (elenco.cambiate.length) console.log(`\n✏️  Aste cambiate secondo l'elenco del PVP: ${elenco.cambiate.length}`);
     console.log(`\n🔁 Aste da ricontrollare: ${daControllare.length}`);
+    const totaleRicontrolli = daControllare.length;
     i = 0;
-    for (const id of daControllare) {
-      i++;
-      await sicura(id, { conStorico: false });
-      if (i % 50 === 0) console.log(`   ${i}/${daControllare.length} — variazioni: ${ctx.conta.variazioni}`);
-    }
 
     // 3. perizie e foto che mancano sul PVP, dai siti di pubblicità (Fallco Aste)
-    if (!LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"))) {
-      // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
-      // FONTI_MAX=0 (variabile del repository) spegne la fase: dal 17/12 non si usano Fallco né altri portali
-      const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 150));
-      if (limiteFonti > 0) await perizieDaFonti(ctx, { limite: limiteFonti });
-      else console.log("\n🔎 Siti di pubblicità (Fallco Aste): fase spenta (FONTI_MAX=0)");
-    }
+    // tetto per esecuzione: ogni asta sono ~10 richieste lente (scheda, perizia, foto)
+    // FONTI_MAX=0 (variabile del repository) spegne la fase: dal 17/12 non si usano Fallco né altri portali
+    const conFonti = !LIMITE && !LEGGI_ASTE && !arg("--senza-fonti") && !LOCALE && (!SOLO_PERIZIE || arg("--fonti-esterne"));
+    const limiteFonti = Number(valore("--fonti") ?? (process.env.FONTI_MAX || 150));
 
-    // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.
-    if (!arg("--senza-perizie") && (!LIMITE || SOLO_PERIZIE)) {
-      try {
-        await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE, ids: LEGGI_ASTE });
-      } catch (err) {
-        if (!(err instanceof LimiteSpesa)) throw err;
-        // non è un errore della raccolta: avviso (su GitHub diventa una segnalazione via email)
-        avvisoLimiteSpesa(err.message);
-        messaggio = err.message;
-      }
+    // 2, 3 e 4 insieme: i ricontrolli si fermano a MINUTI_PERIZIE dalla fine, poi le perizie; se le perizie
+    // finiscono prima, i ricontrolli rimasti riprendono. Quello che resta passa alla notte dopo.
+    const esito = await manutenzione({
+      coda: daControllare,
+      tempi,
+      scadenza: (t) => {
+        ctx.scadenza = t;
+      },
+      ricontrolla: async (id) => {
+        await sicura(id, { conStorico: false });
+        if (++i % 50 === 0) console.log(`   ${i}/${totaleRicontrolli} — variazioni: ${ctx.conta.variazioni}`);
+      },
+      fonti: !conFonti
+        ? undefined
+        : async () => {
+            if (limiteFonti > 0) await perizieDaFonti(ctx, { limite: limiteFonti });
+            else console.log("\n🔎 Siti di pubblicità (Fallco Aste): fase spenta (FONTI_MAX=0)");
+          },
+      // 4. caratteristiche degli immobili dalle perizie (AI). Non tocca il PVP: i PDF sono già su Drive.
+      perizie: !conPerizie
+        ? undefined
+        : async () => {
+            if (daControllare.length)
+              console.log(`\n⏳ Tempo dei ricontrolli finito: ne restano ${daControllare.length}. Ora le perizie (${tempi.riserva} minuti riservati).`);
+            try {
+              await leggiPerizie(ctx, { massimo: MAX_PERIZIE, parallele: PERIZIE_PARALLELE, ids: LEGGI_ASTE });
+            } catch (err) {
+              if (!(err instanceof LimiteSpesa)) throw err;
+              // non è un errore della raccolta: avviso (su GitHub diventa una segnalazione via email)
+              avvisoLimiteSpesa(err.message);
+              messaggio = err.message;
+            }
+          },
+    });
+    if (esito.riprese) console.log(`\n🔁 Perizie finite in anticipo: ripresi ${esito.riprese} ricontrolli nel tempo avanzato.`);
+    if (esito.rimaste || esito.perizieInterrotte) {
+      tempoScaduto = true;
+      const m = [
+        esito.rimaste ? `Tempo finito: ${esito.rimaste} ricontrolli su ${totaleRicontrolli} passano alla notte dopo.` : "",
+        esito.perizieInterrotte ? "Tempo massimo dell'esecuzione raggiunto: le perizie rimaste si leggono alla prossima." : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      console.warn(`\n⏱️  ${m}`);
+      messaggio = messaggio ? `${messaggio}\n${m}` : m;
     }
   } catch (err) {
     if (err instanceof TempoScaduto) {

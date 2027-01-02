@@ -529,6 +529,17 @@ class VisoETargaAMeta(unittest.TestCase):
                 self.assertTrue(pr, (d, sul_ritaglio))                          # la prima: da guardare
                 self.assertTrue(any("viso" in q for q in pr), pr)
 
+    def test_42142_stessa_persona_da_due_controlli_un_solo_viso(self):
+        # primo controllo e ricontrollo descrivono la stessa signora: il viso di Vision vale per tutte e due
+        H, W = 800, 1000
+        a = np.full((H, W, 3), 150, np.uint8)
+        pp = [{"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [475, 410, 497, 438]},
+              {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [468, 405, 500, 445]}]
+        fatto, sf, sv, pe, la, av = [], [], [], [], [], []
+        V.togli_persone(a, esito(pp), False, fatto, [{"box": (475, 330, 20, 22)}], sf, sv, pe, la, av)
+        self.assertEqual(len(sf), 1)
+        self.assertEqual((sv, av), ([], []))
+
     def test_27702_immagine_sacra_sul_giornale_non_si_copre(self):
         H, W = 800, 1000
         a = np.full((H, W, 3), 150, np.uint8)
@@ -551,10 +562,30 @@ class VisoETargaAMeta(unittest.TestCase):
         loc = {"oggetti": {"veicoli": [{"box": (50, 60, 300, 200)}]}}
         self.assertEqual(len(V.targhe_yolo_valide([(100, 100, 120, 30)], loc, esito([]), (800, 1000))), 1)
 
-    def test_42142_la_quasi_quadrata_cede_alla_targa_larga(self):
-        loc = {"oggetti": {"veicoli": [{"box": (700, 1800, 600, 400)}]}}
-        tt = [(884, 2060, 158, 113), (858, 2054, 189, 25)]
-        self.assertEqual(V.targhe_yolo_valide(tt, loc, esito([]), (2400, 3200)), [(858, 2054, 189, 25)])
+    def test_9453_etichetta_della_cassetta_accanto_all_auto(self):
+        loc = {"oggetti": {"veicoli": [{"box": (300, 2450, 700, 500)}]}}
+        self.assertEqual(V.targhe_yolo_valide([(92, 2479, 37, 16)], loc, esito([]), (4000, 3000)), [])
+        self.assertEqual(len(V.targhe_yolo_valide([(500, 2800, 90, 22)], loc, esito([]), (4000, 3000))), 1)
+
+    def test_42142_decide_l_ocr_fra_due_riquadri(self):
+        # YOLO: targa vera quasi quadrata (884, 2060, 158, 113) e striscia della griglia sopra (858, 2054, 189, 25)
+        a = np.full((2400, 3200, 3), 150, np.uint8)
+        tt = [(884, 2060, 158, 113, "y"), (858, 2054, 189, 25, "y")]
+        orig = V.trova_targa
+        V.trova_targa = lambda a_, b: [[(900, 2095), (1040, 2095), (1040, 2160), (900, 2160)]]   # scritta della targa
+        try:
+            out = V.scegli_targhe(a, tt)
+        finally:
+            V.trova_targa = orig
+        self.assertEqual(len(out), 1)
+        x, y, w, h = out[0][:4]
+        self.assertTrue(x < 900 and x + w > 1040 and y < 2095 and y + h > 2160, out)   # tutta la scritta
+        self.assertLessEqual(w * h, 1.6 * 140 * 65, out)                                # grande quanto la targa
+        V.trova_targa = lambda a_, b: None
+        try:
+            self.assertEqual(len(V.scegli_targhe(a, tt)), 2)        # senza scritta letta restano tutti e due
+        finally:
+            V.trova_targa = orig
 
     def test_copertura_grande_quanto_la_targa(self):
         a = np.full((800, 1000, 3), 150, np.uint8)

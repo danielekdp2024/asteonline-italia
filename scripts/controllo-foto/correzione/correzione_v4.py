@@ -617,10 +617,23 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
     # la più vicina
     proprietari = [piu_vicina(v["box"], [k for k, q in enumerate(candidati)
                                          if R.dentro(v["box"], box_px(q["viso"], H, W, 1.6))]) for v in volti_locali]
-    prese = []            # zone già date a una persona: non valgono per un'altra
+    def gemelle(i, j):
+        """Stessa persona descritta da due controlli (primo controllo e ricontrollo uniti): i riquadri si sovrappongono
+        molto o il centro dell'uno cade nell'altro (4681051/42142)."""
+        a_, b_ = rq[i], rq[j]
+        ta, tb = (a_[0], a_[1], a_[2] - a_[0], a_[3] - a_[1]), (b_[0], b_[1], b_[2] - b_[0], b_[3] - b_[1])
+        return i == j or R._iou(ta, tb) > 0.3 or R.dentro(ta, b_) or R.dentro(tb, a_)
+
+    prese = []            # (zona, persona): una zona data a una persona non vale per un'altra
 
     def sue(k, zz):
-        return [z for z in zz if piu_vicina(z) == k and not any(R._iou(z, q) > 0.3 for q in prese)]
+        out = []
+        for z in zz:
+            kz = piu_vicina(z)
+            if kz is not None and gemelle(kz, k) and not any(R._iou(z, q) > 0.3 and not gemelle(kq, k)
+                                                             for q, kq in prese):
+                out.append(z)
+        return out
 
     zone, usati, lasciate = [], set(), []
     for p in pp:
@@ -640,7 +653,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         if viso_da_coprire(p) and del_perito(p):
             continue
         kp = next(k for k, q in enumerate(candidati) if q is p)
-        miei = [j for j, v in enumerate(volti_locali) if j not in usati and proprietari[j] == kp]
+        miei = [j for j in range(len(volti_locali)) if proprietari[j] is not None and gemelle(proprietari[j], kp)]
         if not miei and riquadro(p)[2] < R.LARGHEZZA_VISO:
             # anche il riquadro di Haiku (sempre più largo del viso) è sotto la soglia: il viso non si riconosce, e non
             # serve cercarlo (4681811/42758 ritaglio 2: passanti lontani, 13 ricerche con Apple Vision da 4 s l'una)
@@ -654,8 +667,8 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         usati |= set(miei)
         grandi = [v for v in visti if R.viso_visibile(v)]
         if grandi:
-            zone += grandi
-            prese.extend(grandi)
+            zone += [g for g in grandi if not any(R._iou(g, z) > 0.5 for z in zone)]
+            prese.extend((g, kp) for g in grandi)
             fatto.append(_coperto(p))
             continue
         if visti:
@@ -686,7 +699,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 lascia(p, "viso troppo piccolo per riconoscere la persona")
                 continue
             zone.append(t)
-            prese.append(t)
+            prese.append((t, kp))
             fatto.append("viso coperto (testa presa dalla sagoma della persona)")
             if senza_vision is not None:
                 senza_vision.append(t)
@@ -794,6 +807,44 @@ TARGA_SICURA = 2 * R.LARGHEZZA_TARGA
 VISO_SICURO = 2 * R.LARGHEZZA_VISO
 
 
+def scegli_targhe(a, cand):
+    """Daniele, 2/1/2027 sera (punto 2b, 4681051/42142): la copertura è grande quanto la targa. Quando più riquadri dei
+    rilevatori si toccano (YOLO dà la targa vera quasi quadrata e una striscia della griglia lì sopra), decide l'OCR
+    sulla zona: restano i riquadri che contengono la scritta della targa, stretti attorno alla scritta con un margine
+    da targa. Senza scritta letta restano tutti (meglio una copertura in più che una targa scoperta)."""
+    H, W = a.shape[:2]
+    gruppi = []
+    for c in cand:
+        g = [q for q in gruppi if any(R._iou(c[:4], x[:4]) > 0 for x in q)]
+        nuovo = [c] + [x for q in g for x in q]
+        gruppi = [q for q in gruppi if q not in g] + [nuovo]
+    out = []
+    for g in gruppi:
+        if len(g) == 1:
+            out += g
+            continue
+        x0 = min(c[0] for c in g); y0 = min(c[1] for c in g)
+        x1 = max(c[0] + c[2] for c in g); y1 = max(c[1] + c[3] for c in g)
+        mw, mh = 0.15 * (x1 - x0), 0.3 * (y1 - y0)
+        polys = trova_targa(a, (int(max(0, x0 - mw)), int(max(0, y0 - mh)), int(min(W, x1 + mw)), int(min(H, y1 + mh))))
+        if not polys:
+            out += g
+            continue
+        xs = [x for q in polys for x, _ in q]; ys = [y for q in polys for _, y in q]
+        px0, py0, px1, py1 = min(xs), min(ys), max(xs), max(ys)
+        cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
+        dentro = [c for c in g if c[0] <= cx <= c[0] + c[2] and c[1] <= cy <= c[1] + c[3]]
+        if not dentro:
+            out += g
+            continue
+        # la scritta occupa quasi tutta la targa: un margine da bordo di targa (banda blu compresa)
+        tw, th = px1 - px0, py1 - py0
+        bx = (px0 - 0.10 * tw, py0 - 0.15 * th, px1 + 0.06 * tw, py1 + 0.15 * th)
+        da = (dentro[0][4] if len(dentro[0]) > 4 else "rilevatori locali (OCR o YOLO)") + ", stretta sulla scritta"
+        out.append((int(max(0, bx[0])), int(max(0, bx[1])), int(bx[2] - max(0, bx[0])), int(bx[3] - max(0, bx[1])), da))
+    return out
+
+
 def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(), avvisi=None):
     """Daniele, 1/1/2027 ore 22:23 («VEICOLI: SOLO LA TARGA LEGGIBILE»): si copre solo la targa, e solo se si legge per
     intero nella foto; il veicolo non si copre mai (niente parte bassa, veicolo intero, fascia del paraurti). Supera la
@@ -812,6 +863,7 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(),
             for t in R.targhe_nel_veicolo(a, v["box"]):
                 if not any(R._iou(t[:4], c[:4]) > 0.2 for c in cand):
                     cand.append(t)
+    cand = scegli_targhe(a, cand)
     for t in e.get("targhe", []):
         if not t.get("targa_leggibile"):
             continue
@@ -852,6 +904,8 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(),
             continue
         # Daniele, 2/1/2027 sera (punto 2b): grande quanto la targa, con un margine piccolo (42142: 237×226, 4 volte)
         p, q = (0.15, 0.35) if larga else (0.08, 0.25)
+        if da.endswith("stretta sulla scritta"):      # il margine c'è già (scegli_targhe)
+            p, q = (0.05, 0.1) if larga else (0.03, 0.05)
         z = (int(max(0, x - p * w)), int(max(0, y - q * h)), int(min(W, x + w + p * w)), int(min(H, y + h + q * h)))
         m = rett((H, W), z)
         if not m.any():
@@ -1677,16 +1731,18 @@ def targhe_yolo_valide(tt, locali, e, forma):
     """Targhe dei rilevatori (YOLO e OCR): valgono solo su un veicolo, cioè vicino a un veicolo trovato (Apple Vision
     o OWLv2) o a una targa o un veicolo visti da un controllo. Prima (2/1/2027, 4679012/42702) la regola valeva solo
     per le quasi quadrate; Daniele, 2/1/2027 sera (punto 2a): vale per tutte (4664747/27702, pila di riviste).
-    Poi, fra due targhe che si toccano, la quasi quadrata cede a quella larga (42142: 158×113 sopra la targa 189×25)."""
+    Fra due riquadri che si toccano decide l'OCR in togli_targhe (scegli_targhe)."""
     vv = [v["box"] for v in (locali.get("oggetti") or {}).get("veicoli", [])] + [
         (x0, y0, x1 - x0, y1 - y0) for q in (e or {}).get("targhe", []) if q.get("dove_veicolo") or q.get("dove_targa")
         for x0, y0, x1, y1 in [box_px(q.get("dove_veicolo") or q["dove_targa"], forma[0], forma[1], 1.3)]]
 
     def vicina(t):
-        return any(R._iou(t[:4], (v[0] - v[2] * 0.2, v[1] - v[3] * 0.2, v[2] * 1.4, v[3] * 1.4)) > 0 for v in vv)
-    ok = [t for t in tt if vicina(t)]
-    return [t for t in ok if t[2] >= 2 * t[3] or not any(
-        q is not t and q[2] >= 2 * q[3] and R._iou(t[:4], q[:4]) > 0 for q in ok)]
+        # il centro della targa cade sul veicolo (appena allargato): toccarne il bordo non basta (4647914/9453:
+        # etichetta della cassetta delle lettere accanto all'auto coperta come targa)
+        cx, cy = t[0] + t[2] / 2, t[1] + t[3] / 2
+        return any(v[0] - 0.1 * v[2] <= cx <= v[0] + 1.1 * v[2] and v[1] - 0.1 * v[3] <= cy <= v[1] + 1.1 * v[3]
+                   for v in vv)
+    return [t for t in tt if vicina(t)]
 
 
 def filtra_dopo(loc, loc_dopo, zone_targhe, e=None, forma=None):

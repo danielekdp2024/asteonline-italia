@@ -12,8 +12,11 @@ ingranditi:
 Veicoli (Daniele, 1/1/2027 ore 22:23, «SOLO LA TARGA LEGGIBILE»): servono solo a cercare la targa. Il veicolo non
 si copre mai; correzione_v4.togli_targhe ingrandisce ogni veicolo vicino e copre solo la targa leggibile (larga almeno
 30 px, o alta almeno 10 px per moto e scooter). Nessun avviso per i veicoli senza targa leggibile.
-Foto appese: si copre tutta l'immagine nella cornice solo se dentro c'è, o potrebbe esserci, una persona fotografata.
-Restano: dipinti, disegni, poster, santini e statue certi (arte con punteggio alto e nessun segno di foto), manifesti
+Foto appese (Daniele, 2/1/2027 ore 09:12, «SI COPRONO SOLO VISI E TARGHE»): non si coprono più; servono solo a sapere
+dove cercare un viso (correzione_v4.togli_oggetti ingrandisce ogni foto appesa e copre il solo viso trovato da Apple
+Vision, se largo almeno 15 px). Le cassette e i citofoni (targhette) non si coprono più. Le regole qui sotto dicono
+ancora quali cornici si guardano. Prima del 2/1 si copriva tutta l'immagine nella cornice se dentro c'era, o poteva
+esserci, una persona fotografata. Restano: dipinti, disegni, poster, santini e statue certi (arte con punteggio alto e nessun segno di foto), manifesti
 grandi, strisce lunghe e strette (stipiti, specchi), la foto intera, le strutture (porte, finestre, tende, ante,
 basculanti, cancelli, ringhiere, grondaie) e le persone vere che OWLv2 scambia per foto. Un ritratto oltre un quinto
 della foto, se non coperto, va «da guardare». Cassette delle lettere e citofoni: coperti solo con un'etichetta chiara

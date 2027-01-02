@@ -6,7 +6,27 @@ Percorso di ogni foto:
   (perizia) → «da guardare». Le immagini Google, le mappe, le planimetrie e le foto vuote non vanno in galleria.
 Le foto uguali (stessa impronta) si correggono una volta e il risultato si riusa.
 
-Correzioni:
+REGOLA IN VIGORE (Daniele, 2/1/2027 ore 09:12, «SI COPRONO SOLO VISI E TARGHE»; supera le voci più vecchie qui sotto
+dove sono in contrasto): si coprono solo i visi delle persone e le targhe leggibili; tutto il resto resta com'è, e una
+copertura inutile è un errore.
+  - non si coprono più foto appese intere, quadri, specchi, mobili, elettrodomestici, TV, porte, finestre, oggetti,
+    cassette, citofoni, nomi e cartelli di agenzia, né i rettangoli e cerchi neri del perito (togli_cartelli e togli_nomi
+    non si chiamano più; togli_oggetti cerca solo i visi nelle foto appese). La pulizia dei marchi dei portali resta;
+  - visi: si copre solo il viso con un margine piccolo (ovale sul riquadro di Apple Vision o sulla testa presa dalla
+    sagoma), mai la foto o la cornice. Visi più stretti di 15 px (rilevatori.LARGHEZZA_VISO, misurata il 2/1) non si
+    toccano; il riquadro di Haiku, più largo del viso, conta da solo solo da 30 px (VISO_SICURO). Foto appese trovate
+    da OWLv2: dentro si ingrandisce e si cerca il viso con Vision. Persona o oggetto in dubbio (sicuro: false): si copre
+    solo se una sagoma di persona lo conferma (4681646/42665 ritaglio 2: bottiglie);
+  - targhe: come prima, solo la targa leggibile. Sul DOPO contano solo le targhe nuove vicine a una targa coperta o già
+    trovate sull'originale, e si riportano al tentativo dopo solo quelle a forma di targa d'auto (4681811/42759: foglio
+    giallo sullo scooter). Targa data leggibile da un controllo ma non trovata dai rilevatori: «da guardare» solo se il
+    riquadro di Haiku è largo almeno 60 px (TARGA_SICURA; 4681646/42664 e 42665 ritaglio 1: targhe bianche piccole);
+  - «da guardare»: viso sopra la soglia o targa leggibile non coperti, coperture oltre un quarto della foto, errore dei
+    rilevatori, immagini Google e mappe, pagine non ritagliate, cognome leggibile su citofono, porta o cassetta (non si
+    copre; i soli nomi di battesimo non contano). Tolte le regole «stessa pagina» e «stessa scena», gli avvisi sui
+    ritratti scartati e sui cartelli non coperti.
+
+Correzioni (storia delle regole):
   - pagina con più foto o testo: si ritagliano le foto; ogni ritaglio rifà il percorso da capo;
   - marchi: modelli dell'archivio trovati per somiglianza a scale diverse, maschera dei soli tratti (marchi.py);
     marchi senza modello (scritte sovrimpresse «altro»): tratti trovati nel riquadro indicato da Haiku;
@@ -492,23 +512,44 @@ def _coperto(p):
         p["tipo"], "viso del ritratto fotografico in cornice coperto")
 
 
-def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None, perito=None):
-    """Si sfoca SOLO il viso: quello trovato da Apple Vision (foto intera o riquadro ingrandito); se Vision non lo trova
-    e il controllo lo dà riconoscibile o dubbio, un riquadro ragionevole attorno alla testa."""
+def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None, perito=None, lasciati=None):
+    """Si sfoca SOLO il viso, con un margine piccolo (Daniele, 2/1/2027 ore 09:12): quello trovato da Apple Vision (foto
+    intera o riquadro ingrandito) o la testa presa dalla sagoma della persona. Mai il riquadro di Haiku da solo, mai la
+    foto o la cornice intera.
+      - visi più stretti di R.LARGHEZZA_VISO: troppo piccoli per riconoscere la persona, non si toccano (punto 2c);
+      - persona vera: il viso si copre se un controllo lo dà riconoscibile o dubbio o lo vede (regole del 30 e 31/12);
+        se Vision non trova il viso si prende la testa dalla sagoma della persona. Se il dubbio è se sia una persona o
+        un oggetto (sicuro: false) e nessuna sagoma di persona lo conferma, non si copre (punto 2e: in 4681646/42665
+        ritaglio 2 erano bottiglie);
+      - foto di famiglia e ritratti in cornice: si cerca il viso con Vision sul riquadro ingrandito; se non lo trova la
+        foto non si copre (se un controllo lo dà riconoscibile la foto va «da guardare»);
+      - teste già coperte dal perito, riflessi senza viso, statuette, quadri, TV: non si toccano.
+    perito e lasciati: riquadri (x, y, w, h) delle persone lasciate apposta (testa del perito; viso piccolo o persona
+    non confermata), che il giudizio sul DOPO non conta."""
     H, W = a.shape[:2]
     annota_persone(e)
     pp = e.get("persone", [])
-    k = 1.4 if larga else 1.25
+    k = 1.25 if larga else 1.15
+    lasciati = [] if lasciati is None else lasciati
+
+    def riquadro(p):
+        x0, y0, x1, y1 = box_px(p["viso"], H, W, 1.0)
+        return (x0, y0, x1 - x0, y1 - y0)
 
     def del_perito(p, zona=None, forza=False):
         """Testa già coperta dal perito (cerchio nero, 4681618 foto 4): non si tocca (Daniele, 1/1/2027 ore 22:23)."""
-        x0, y0, x1, y1 = box_px(p["viso"], H, W, 1.0)
-        if forza or R.gia_coperta(a, (x0, y0, x1 - x0, y1 - y0), 0.35) or (zona is not None and R.gia_coperta(a, zona, 0.35)):
+        r = riquadro(p)
+        if forza or R.gia_coperta(a, r, 0.35) or (zona is not None and R.gia_coperta(a, zona, 0.35)):
             if perito is not None:
-                perito.append((x0, y0, x1 - x0, y1 - y0))
+                perito.append(r)
             lasciate.append("testa già coperta dal perito")
             return True
         return False
+
+    def lascia(p, perche):
+        lasciati.append(riquadro(p))
+        lasciate.append(perche)
+
     zone, usati, lasciate = [], set(), []
     for p in pp:
         if not da_coprire_come_foto(p) or not p.get("viso") or p.get("riflesso"):
@@ -523,59 +564,76 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
             continue
         bx = box_px(p["viso"], H, W, 1.6)
         miei = [j for j, v in enumerate(volti_locali) if j not in usati and R.dentro(v["box"], bx)]
-        if miei:
-            usati |= set(miei)
-            zone += [volti_locali[j]["box"] for j in miei]
+        if not miei and riquadro(p)[2] < R.LARGHEZZA_VISO:
+            # anche il riquadro di Haiku (sempre più largo del viso) è sotto la soglia: il viso non si riconosce, e non
+            # serve cercarlo (4681811/42758 ritaglio 2: passanti lontani, 13 ricerche con Apple Vision da 4 s l'una)
+            lascia(p, "viso troppo piccolo per riconoscere la persona")
+            continue
+        trovati = [] if miei else volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2))
+        if not miei and not trovati and p["tipo"] != "persona_vera" and riquadro(p)[2] >= VISO_SICURO:
+            # foto appesa: con più cornice intorno Vision trova il viso che nel ritaglio stretto non vede (4678296/38900)
+            trovati = volti_nel_riquadro(a, box_px(p["viso"], H, W, 3.5))
+        visti = [volti_locali[j]["box"] for j in miei] + trovati
+        usati |= set(miei)
+        grandi = [v for v in visti if R.viso_visibile(v)]
+        if grandi:
+            zone += grandi
             fatto.append(_coperto(p))
             continue
-        trovati = volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2))
-        if trovati:
-            zone += trovati
-            fatto.append(_coperto(p))
-        elif viso_da_coprire(p):
-            # Daniele, 31/12: «viso coperto» solo se la zona sfocata copre davvero la testa. Senza Vision la testa si
-            # prende dalla sagoma della persona; se la sagoma non c'è o non coincide col riquadro di Haiku si sfoca
-            # comunque il riquadro (non costa nulla), ma la foto non si approva in questo tentativo.
-            # Daniele, 31/12 sera, punto 4: nelle foto appese (foto di famiglia, ritratti) Vision non trova la sagoma e
-            # lì non serve: si copre il riquadro di Haiku e decide il ricontrollo ingrandito PRIMA/DOPO. Lo stesso per
-            # una «persona» in dubbio (sicuro: false) vista solo nel ricontrollo del DOPO (4659004/1773, 4637499/16468:
-            # di solito la macchia sfocata da noi, o un oggetto) o senza nessuna sagoma di persona vicina. Se una sagoma
-            # vicina c'è ma non coincide resta «non verificata» (4664139/8714, giro 5: riquadro sul muro sopra la testa).
-            appesa = p["tipo"] != "persona_vera"       # foto di famiglia o ritratto fotografico in cornice
-            t = None if appesa else testa_da_sagoma(a, p["viso"], larga)
-            if t is not None and del_perito(p, t):
-                continue
-            if t is None and (del_perito(p, testa(p["viso"], H, W)) or
-                              (not appesa and sagome_vicine_col_perito(a, p["viso"]) and del_perito(p, forza=True))):
-                continue
-            if t is None and (appesa or (p.get("sicuro") is False and (p.get("dal_dopo") or nessuna_sagoma_vicina(a, p["viso"])))):
-                t = testa(p["viso"], H, W)
-                zone.append(t)
-                fatto.append("viso del ritratto fotografico in cornice coperto sul riquadro di Haiku (decide il ricontrollo ingrandito)"
-                             if p["tipo"] == "quadro_poster_o_statua" else
-                             "viso coperto sul riquadro di Haiku (foto appesa o persona in dubbio: decide il ricontrollo ingrandito)")
-                if senza_vision is not None:
-                    senza_vision.append(t)
-            elif t is not None:
-                zone.append(t)
-                fatto.append("viso coperto (testa presa dalla sagoma della persona)")
-                if senza_vision is not None:
-                    senza_vision.append(t)
-            else:
-                zone.append(testa(p["viso"], H, W))
-                fatto.append("viso NON verificato: sagoma della persona non trovata vicino al riquadro di Haiku")
+        if visti:
+            lascia(p, "viso troppo piccolo per riconoscere la persona")
+            continue
+        if not viso_da_coprire(p):
+            lasciate.append("di spalle o viso già coperto" if p.get("di_spalle") else "di spalle o viso non visibile")
+            continue
+        if p["tipo"] != "persona_vera":
+            # foto appesa (foto di famiglia, ritratto in cornice): solo il viso trovato da Vision; senza, non si copre
+            if (p.get("viso_riconoscibile") or p.get("zoom") is True) and riquadro(p)[2] >= VISO_SICURO:
+                fatto.append("viso NON verificato: viso della foto appesa non trovato da Apple Vision")
                 if senza_vision is not None:
                     senza_vision.append(None)
+            else:
+                lascia(p, "viso della foto appesa non trovato: troppo piccolo o non riconoscibile")
+            continue
+        t = testa_da_sagoma(a, p["viso"], larga)
+        if t is not None and del_perito(p, t):
+            continue
+        if t is None and (del_perito(p, testa(p["viso"], H, W)) or
+                          (sagome_vicine_col_perito(a, p["viso"]) and del_perito(p, forza=True))):
+            continue
+        if t is not None:
+            if not R.viso_visibile(t):
+                lascia(p, "viso troppo piccolo per riconoscere la persona")
+                continue
+            zone.append(t)
+            fatto.append("viso coperto (testa presa dalla sagoma della persona)")
+            if senza_vision is not None:
+                senza_vision.append(t)
+        elif (p.get("sicuro") is False and p.get("dal_dopo")) or nessuna_sagoma_vicina(a, p["viso"]):
+            # 2/1/2027: nessuna sagoma di persona vicino al riquadro (4681618/42774 ritaglio 1: tegole e scarpe)
+            lascia(p, "persona non confermata da un secondo controllo (nessuna sagoma di persona)")
+        elif riquadro(p)[2] < VISO_SICURO:
+            lascia(p, "viso troppo piccolo per riconoscere la persona")
         else:
-            lasciate.append("di spalle o viso già coperto" if p.get("di_spalle") else "di spalle o viso non visibile")
+            fatto.append("viso NON verificato: sagoma della persona non trovata vicino al riquadro di Haiku")
+            if senza_vision is not None:
+                senza_vision.append(None)
     # visi trovati da Apple Vision che il controllo non ha segnalato (fuori da quadri, statue e TV sicuri)
     esc = escludi_volti(e, H, W)
-    altri = [v["box"] for j, v in enumerate(volti_locali) if j not in usati and not any(R.dentro(v["box"], r) for r in esc)]
+    altri = [v["box"] for j, v in enumerate(volti_locali) if j not in usati and R.viso_visibile(v["box"])
+             and not any(R.dentro(v["box"], r) for r in esc)]
     if altri:
         zone += altri
         fatto.append(f"viso trovato da Apple Vision e sfocato ({len(altri)})")
     if lasciate:
         fatto.append("persone non toccate: " + ", ".join(sorted(set(lasciate))))
+    return sfoca_visi(a, zone, larga, sfocati)
+
+
+def sfoca_visi(a, zone, larga, sfocati=None):
+    """Sfocatura ovale sui visi (x, y, w, h), con un margine piccolo; le zone vanno in sfocati per il giudizio."""
+    H, W = a.shape[:2]
+    k = 1.25 if larga else 1.15
     b = a
     for z in zone:
         b = C.sfoca(b, C.ellisse((H, W), z, k), 0.03 if larga else 0.025, 0.35)
@@ -647,6 +705,12 @@ def unione_targa(polys, haiku, locali, H, W):
 
 
 VEICOLO_VICINO = 2 * R.LARGHEZZA_TARGA       # veicolo largo almeno così: la sua targa può superare la soglia
+# riquadro di Haiku largo almeno così: una targa data leggibile e non trovata dai rilevatori va «da guardare»; sotto, i
+# riquadri di Haiku (sempre più larghi della targa) indicano una targa che non si legge (2/1/2027, 42664 e 42665)
+TARGA_SICURA = 2 * R.LARGHEZZA_TARGA
+# lo stesso per i visi: il riquadro di Haiku prende testa e spalle (in 4681811/42752 un riquadro di 20-27 px per un viso
+# di 8-10 px); da solo conta solo da qui in su
+VISO_SICURO = 2 * R.LARGHEZZA_VISO
 
 
 def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(), avvisi=None):
@@ -687,6 +751,11 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(),
                 fatto.append("targa già coperta: non toccata")
                 continue
             cand.append((*box, "targa letta da Haiku e trovata nel suo riquadro"))
+        elif box_px(t["dove_targa"], H, W, 1.0)[2] - box_px(t["dove_targa"], H, W, 1.0)[0] < TARGA_SICURA:
+            # Daniele, 2/1/2027 (4681646/42664, 42665 ritaglio 1): targa che un controllo dà leggibile ma che nessun
+            # rilevatore trova, nemmeno ingrandendo il veicolo, e il cui riquadro è piccolo: non si legge davvero,
+            # resta scoperta e la foto non va «da guardare»
+            fatto.append("targa data leggibile da un controllo ma piccola e non trovata dai rilevatori: non toccata")
         elif avvisi is not None and not R.gia_coperta(a, (bt[0], bt[1], bt[2] - bt[0], bt[3] - bt[1]), 0.3):
             avvisi.append("targa leggibile per un controllo, ma il punto esatto non si trova")
             fatto.append("targa leggibile per Haiku ma non trovata: non coperta, foto da guardare")
@@ -764,37 +833,37 @@ def _persona_dentro(box, e, perito, H, W):
 
 
 def togli_oggetti(a, ogg, larga, fatto, sfocati, e=None):
-    """ogg: oggetti.rileva sull'originale. Foto appesa in cui c'è o potrebbe esserci una persona: tutta l'immagine.
-    Cassetta o citofono con un'etichetta che può contenere un nome: interi. I veicoli non si coprono (1/1/2027 22:23)."""
+    """Daniele, 2/1/2027 ore 09:12: le foto appese, le cornici, le cassette e i citofoni non si coprono più. OWLv2 serve
+    solo a trovare le foto appese: dentro ciascuna si ingrandisce e si cerca il viso con Apple Vision, come la targa nel
+    veicolo; si copre solo il viso trovato, se abbastanza grande da riconoscere la persona (R.LARGHEZZA_VISO)."""
     H, W = a.shape[:2]
-    b = a
     if not ogg:
-        return b
+        return a
+    gia = [tuple(z[:4]) for z in sfocati.get("visi", [])]
+    nuovi = []
     for p in ogg.get("appese", []):
         if _persona_dentro(p["box"], e, sfocati.get("perito"), H, W):
             continue
-        z = _allarga(p["box"], 0.12 if larga else 0.08, H, W)
-        m = rett((H, W), z)
-        if m.any():
-            sfocati.setdefault("appese", []).append((z[0], z[1], z[2] - z[0], z[3] - z[1]))
-            b = C.sfoca(b, m, 0.03 if not larga else 0.04)
-            fatto.append("foto appesa coperta intera (OWLv2)")
-    for p in ogg.get("targhette", []):
-        z = _allarga(p["box"], 0.15 if larga else 0.1, H, W)
-        m = rett((H, W), z)
-        if m.any():
-            sfocati.setdefault("targhette", []).append((z[0], z[1], z[2] - z[0], z[3] - z[1]))
-            b = C.sfoca(b, m, 0.03)
-            fatto.append("cassetta delle lettere o citofono con etichetta coperti interi (OWLv2)")
-    return b
+        x, y, w, h = p["box"]
+        for v in volti_nel_riquadro(a, (int(x), int(y), int(x + w), int(y + h))):
+            if not R.viso_visibile(v) or any(R._iou(v, g) > 0.1 or R.dentro(v, (g[0], g[1], g[0] + g[2], g[1] + g[3]))
+                                             for g in gia + nuovi):
+                continue
+            nuovi.append(v)
+    if not nuovi:
+        return a
+    fatto.append(f"viso nella foto appesa trovato ingrandendo e sfocato ({len(nuovi)})")
+    return sfoca_visi(a, nuovi, larga, sfocati["visi"])
 
 
-NON_ZONE = ("senza_vision", "avvisi", "perito")
+NON_ZONE = ("senza_vision", "avvisi", "perito", "lasciati", "targhe_lasciate")
 
 
 def scartati_scoperti(ogg, sfocati, zone_marchi=()):
     """Veicoli e foto appese che i rilevatori hanno scartato per dimensione o forma (punteggio sopra la soglia) e dove
-    in questo tentativo non si è coperto niente: la foto va «da guardare» (Daniele, 1/1/2027 notte)."""
+    in questo tentativo non si è coperto niente: la foto va «da guardare» (Daniele, 1/1/2027 notte). Tolto il 2/1/2027
+    ore 09:12: le foto appese non si coprono più, conta solo il viso."""
+    return []
     zz = [tuple(z[:4]) for k, v in sfocati.items() if k not in NON_ZONE for z in v]
     zz += [(z[0], z[1], z[2] - z[0], z[3] - z[1]) for z in zone_marchi]
     out = []
@@ -851,6 +920,60 @@ def togli_vietata(a, riquadri, larga, fatto, zone):
 
 
 # ---------------------------------------------------------------- nomi
+# Daniele, 2/1/2027 ore 09:12, punto 5: i nomi su pareti, porte, citofoni e cassette non si coprono; un cognome leggibile
+# su citofono, porta o cassetta manda la foto «da guardare». I soli nomi di battesimo (anche accorciati, «BECCA» per
+# Rebecca, «COLO» per Nicolò, 4681646/42668) non contano. Il controllo scrive i nomi in «nomi» con un testo libero: si
+# prendono le parole con l'iniziale maiuscola, tolte quelle comuni e i nomi di battesimo.
+NOMI_BATTESIMO = set("""
+adele adriana adriano agata agnese agostino alba alberto alda aldo alessandra alessandro alessia alessio alfredo alice
+alma amalia ambra amedeo anastasia andrea angela angelo anita anna annalisa annamaria antonella antonietta antonio
+arianna armando arturo assunta aurora barbara beatrice benedetta benedetto bianca bruna bruno camilla carla carlo
+carmela carmelo carmen carolina caterina cecilia cesare chiara claudia claudio clara concetta corrado cristian
+cristiana cristina cristiano daniela daniele dario davide debora denis diana diego domenico donatella donato edoardo
+elena eleonora elia elio elisa elisabetta emanuela emanuele emilia emiliano emilio emma enrico enzo erica ernesto
+ettore eugenio eva fabiana fabio fabrizio federica federico fernando filippo fiorella flavia flavio francesca
+francesco franco gabriele gabriella gaetano gaia giacomo gianluca gianni gino giorgia giorgio giovanna giovanni
+gisella giulia giuliana giuliano giulio giuseppe giuseppina graziella guido ida ilaria irene iris isabella italo
+ivan ivana jacopo laura lea lello lelio leonardo letizia lia liliana lina linda lino lisa livia lorena lorenzo
+loredana luana luca lucia luciana luciano lucio luigi luisa maddalena manuela manuel marcella marcello marco
+margherita maria marianna mariano marina mario marisa marta martina massimo matilde matteo mattia maurizio mauro
+michela michele milena mirella mirko monica nadia nicola nicole nicolo nicoletta nina noemi norma oliviero orlando
+ornella pamela paola paolo pasquale patrizia patrizio pietro piero pino raffaele raffaella rebecca renata renato
+riccardo rita roberta roberto rocco romano rosa rosalba rosanna rosaria rosario rossana sabrina salvatore samuele
+sandra sandro sara serena sergio silvana silvia silvio simona simone sofia stefania stefano susanna tatiana teresa
+tiziana tiziano tommaso ugo umberto valentina valentino valeria valerio vanessa vera veronica vincenzo viola
+virginia vittoria vittorio walter zoe
+""".split())
+PAROLE_COMUNI = set("""
+nome nomi cognome possibile possibili scritta scritte targa targhetta targhette cartello citofono cassetta campanello
+porta portone adesivo adesivi cornice numero telefono cell firma firmato emesso arch geom ing dott avv sig studio mail
+pec via piazza viale corso testo parete muro sulla sulle sul della delle degli lettere nominativo interno piano scala
+non leggibile illeggibile vende vendesi affittasi agenzia immobiliare
+""".split())
+CONTESTO_NOMI = re.compile(r"citofon|campanell|pulsantier|interfon|port[ae]\b|portone|cassett|buca|targhett|adesiv", re.I)
+
+
+def _battesimo(w):
+    w = w.lower()
+    return w in NOMI_BATTESIMO or (len(w) >= 4 and any(n.endswith(w) or n.startswith(w) for n in NOMI_BATTESIMO))
+
+
+def cognomi(e):
+    """Parole che sembrano cognomi nei nomi visti dal controllo su citofono, porta o cassetta (lista vuota = nessuno).
+    Senza contesto nel testo (il controllo scrive solo la parola) vale la parola stessa, se non è un nome di battesimo."""
+    out = []
+    for v in (e or {}).get("nomi", []) or []:
+        testo = v.get("testo") or ""
+        if re.search(r"non\s+leggibil|illeggibil", testo, re.I):
+            continue
+        parole = [w for w in re.findall(r"[A-Za-zÀ-ÿ']{3,}", testo)]
+        propri = [w for w in parole if w[0].isupper() and w.lower() not in PAROLE_COMUNI and not _battesimo(w)]
+        contesto = CONTESTO_NOMI.search(testo) or len(parole) <= 3
+        if propri and contesto:
+            out += propri
+    return out
+
+
 def togli_nomi(a, e, larga, fatto):
     H, W = a.shape[:2]
     voci = e.get("nomi", [])
@@ -1198,16 +1321,16 @@ def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None, info=None
     fatto, zone = [], []
     b, copie = togli_marchi(a, e, larga, fatto, zone, locali, info)
     b = togli_vietata(b, locali["vietata"], larga, fatto, zone)
-    b = togli_cartelli(b, e, larga, fatto, sfocati.setdefault("cartelli", []))
+    sfocati.setdefault("cartelli", [])     # Daniele, 2/1/2027 ore 09:12: cartelli di agenzia e nomi non si coprono più
     if linee is not None:
         linee += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"], sfocati.setdefault("senza_vision", []),
-                      sfocati.setdefault("perito", []))
-    tl = locali["targhe"] + [t for t in locali.get("targhe_rilevatore", []) if R.leggibile(t)]
+                      sfocati.setdefault("perito", []), sfocati.setdefault("lasciati", []))
+    tl = locali["targhe"] + [t for t in targhe_yolo_valide(locali.get("targhe_rilevatore", []), locali, e, a.shape)
+                             if R.leggibile(t)]
     b = togli_targhe(b, e, larga, fatto, tl, sfocati["targhe"], locali["oggetti"].get("veicoli", []),
                      sfocati.setdefault("avvisi", []))
     b = togli_oggetti(b, locali["oggetti"], larga, fatto, sfocati, e)
-    b = togli_nomi(b, e, larga, fatto)
     return b, fatto, copie, zone
 
 
@@ -1220,7 +1343,8 @@ def problemi_passo(e, p):
     """problemi() con i dati di una riga del passo (tentativo di correzione)."""
     out = problemi(e, p.get("residui"), p.get("locali_dopo"), p.get("zone_visi"), p.get("zone_zoom"),
                    p.get("visi_zoom"), p.get("visi_non_verificati", 0), p.get("zone_targhe"), p.get("zone_cartelli"),
-                   p.get("zone_veicoli"), p.get("zone_appese"), p.get("copertura"), p.get("visi_perito"))
+                   p.get("zone_veicoli"), p.get("zone_appese"), p.get("copertura"),
+                   (p.get("visi_perito") or []) + (p.get("visi_lasciati") or []), p.get("forma"))
     if p.get("logo_fallco_resta"):
         out.append("il logo Fallco si riconosce ancora: restano la fascia rossa o il martelletto blu")
     out += p.get("scartati_scoperti") or []
@@ -1228,7 +1352,8 @@ def problemi_passo(e, p):
 
 
 def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_zoom=None, visi_non_verificati=0,
-             zone_targhe=None, zone_cartelli=None, zone_veicoli=None, zone_appese=None, copertura=None, visi_perito=None):
+             zone_targhe=None, zone_cartelli=None, zone_veicoli=None, zone_appese=None, copertura=None, visi_perito=None,
+             forma=None):
     """Che cosa impedisce di approvare la foto (lista vuota = pulita).
     locali: rilevatori locali sul DOPO (rilevatori.rileva); se trovano ancora qualcosa la foto non si approva.
     zone_visi: zone dei visi sfocati in quel tentativo, [x0,y0,x1,y1] in millesimi.
@@ -1240,7 +1365,12 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
     zone_targhe, zone_cartelli: zone sfocate in quel tentativo (millesimi). Daniele, 1/1/2027: una targa che si vede si
     copre anche se non si legge (4681811/42753 ritaglio 1), un cartello di agenzia si copre intero (4681926/42710): se un
     controllo ne vede uno dove in questo tentativo non si è sfocato niente, la foto non si approva e il tentativo dopo
-    lo copre."""
+    lo copre.
+    Daniele, 2/1/2027 ore 09:12 («SI COPRONO SOLO VISI E TARGHE»): restano a fermare la foto i visi sopra la soglia e le
+    targhe leggibili non coperti, le coperture oltre un quarto, gli errori dei rilevatori, le immagini Google, le mappe e
+    le pagine non ritagliate; in più un cognome leggibile su citofono, porta o cassetta (non si copre, si guarda). Tolti
+    cartelli e nomi non coperti. visi_perito: teste coperte dal perito e persone lasciate apposta (viso troppo piccolo,
+    persona non confermata), in millesimi. forma: (H, W) della foto, per le soglie in pixel."""
     if e is None:
         return ["ricontrollo Haiku non riuscito"]
     annota_persone(e)
@@ -1257,7 +1387,12 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
         out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
     # regola della correzione; il ritaglio ingrandito non lo annulla
-    pp = [p for p in e.get("persone", []) if viso_ancora(p) and not gia_sfocato(p.get("viso"), vp)]
+    def piccolo(p):        # anche il riquadro di Haiku (sempre più largo del viso) è sotto la soglia del viso
+        if not forma or not p.get("viso"):
+            return False
+        x0, _, x1, _ = box_px(p["viso"], forma[0], forma[1], 1.0)
+        return x1 - x0 < VISO_SICURO
+    pp = [p for p in e.get("persone", []) if viso_ancora(p) and not gia_sfocato(p.get("viso"), vp) and not piccolo(p)]
     # Daniele, 30/12 (4640301/16421): viso già sfocato IN QUESTO TENTATIVO (il suo riquadro cade su una zona sfocata),
     # il ricontrollo è solo in dubbio e Apple Vision non trova più un viso sul DOPO → non è un problema. Un viso in
     # dubbio dove non si è sfocato niente resta un problema: il secondo tentativo lo sfoca (Daniele, 30/12 sera).
@@ -1268,8 +1403,9 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
     # Daniele, 31/12/2026: un ritratto fotografico in cornice (o in dubbio) visto dal ricontrollo dove in questo
     # tentativo non si è coperto niente ferma la foto: il tentativo dopo lo copre (4678296/38900, giro 9)
     zva = (zone_visi or []) + (zone_appese or [])
-    rf = [p for p in e.get("persone", []) if foto_in_cornice(p) and not viso_ancora(p)
-          and (p.get("viso_riconoscibile") or not gia_sfocato(p.get("viso"), zva))]
+    rf = [p for p in e.get("persone", []) if foto_in_cornice(p) and not viso_ancora(p) and not piccolo(p)
+          and (p.get("viso_riconoscibile") or p.get("zoom") is True or p.get("sicuro") is False)
+          and not gia_sfocato(p.get("viso"), zva) and not gia_sfocato(p.get("viso"), vp)]
     if rf:
         out.append(f"ritratto fotografico in cornice non coperto ({len(rf)})")
     if visi_non_verificati:
@@ -1285,15 +1421,20 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
     # non si legge» (regola del 30/12, 4656992/186) e «veicolo senza niente di coperto». Una targa che il ricontrollo
     # legge ancora dove in questo tentativo si è coperto (sfocatura) è quasi sempre la targa già coperta: resta un
     # problema lo stesso, decide il tentativo dopo o Daniele
-    if any(t["targa_leggibile"] for t in e.get("targhe", [])):
+    def conta_targa(t):
+        if not t.get("targa_leggibile"):
+            return False
+        if not forma or not t.get("dove_targa"):
+            return True
+        x0, _, x1, _ = box_px(t["dove_targa"], forma[0], forma[1], 1.0)
+        return x1 - x0 >= TARGA_SICURA and not coperta(t["dove_targa"], zone_targhe)
+    if any(conta_targa(t) for t in e.get("targhe", [])):
         out.append("targa ancora leggibile")
     if copertura is not None and copertura > 0.25:
         out.append(f"coperture oltre un quarto della foto ({copertura:.0%})")
-    cc = [c for c in cartelli(e) if not coperta(c.get("dove"), zone_cartelli)]
-    if cc:
-        out.append(f"cartello di agenzia non coperto ({len(cc)})")
-    if e.get("nomi"):
-        out.append("nome ancora leggibile")
+    cg = cognomi(e)
+    if cg:
+        out.append("cognome leggibile su citofono, porta o cassetta (non si copre): " + ", ".join(cg)[:80])
     zm = [z for z in e.get("zoom_marchi", []) if z.get("resta") is not False]
     if zm:
         out.append("traccia del marchio nella zona ingrandita: " + "; ".join((z.get("cosa_resta") or "verifica non riuscita") for z in zm)[:160])
@@ -1441,6 +1582,37 @@ def rileva_una_volta(a, esc, cache, chiave):
     return json.loads(json.dumps(loc, default=float))
 
 
+def targhe_yolo_valide(tt, locali, e, forma):
+    """Targhe di YOLO: quelle quasi quadrate (moto e scooter) valgono solo vicino a un veicolo trovato o a una targa o
+    un veicolo visti da un controllo (2/1/2027, 4679012/42702: fogliame scuro preso per la targa di una moto)."""
+    vv = [v["box"] for v in (locali.get("oggetti") or {}).get("veicoli", [])] + [
+        (x0, y0, x1 - x0, y1 - y0) for q in (e or {}).get("targhe", []) if q.get("dove_veicolo") or q.get("dove_targa")
+        for x0, y0, x1, y1 in [box_px(q.get("dove_veicolo") or q["dove_targa"], forma[0], forma[1], 1.3)]]
+
+    def vicina(t):
+        return t[2] >= 2 * t[3] or any(R._iou(t[:4], (v[0] - v[2] * 0.2, v[1] - v[3] * 0.2, v[2] * 1.4, v[3] * 1.4)) > 0
+                                       for v in vv)
+    return [t for t in tt if vicina(t)]
+
+
+def filtra_dopo(loc, loc_dopo, zone_targhe, e=None, forma=None):
+    """Targhe di YOLO sul DOPO: il DOPO è l'originale più le nostre correzioni, quindi una targa nuova conta solo se
+    tocca una zona che abbiamo coperto (targa coperta a metà) o se c'era già nell'originale. Le altre sono rumore del
+    rilevatore (2/1/2027, 4681811/42759 ritaglio 1: un foglio giallo sullo scooter visto solo sul DOPO, a 0,6)."""
+    if not loc_dopo:
+        return loc_dopo
+    if forma is not None:
+        valide = targhe_yolo_valide(loc_dopo.get("targhe_rilevatore", []), loc, e, forma)
+        loc_dopo = dict(loc_dopo, targhe_rilevatore=valide)
+    if loc_dopo.get("targhe_rilevatore") == loc.get("targhe_rilevatore") and loc_dopo.get("volti") == loc.get("volti"):
+        return loc_dopo
+    prima = [t[:4] for t in loc.get("targhe_rilevatore", [])]
+    vicine = [(x - w, y - h, 3 * w, 3 * h) for x, y, w, h in zone_targhe]
+    tenere = [t for t in loc_dopo.get("targhe_rilevatore", [])
+              if any(R._iou(t[:4], q) > 0.3 for q in prima) or any(R._iou(t[:4], z) > 0 for z in vicine)]
+    return dict(loc_dopo, targhe_rilevatore=tenere)
+
+
 def correggi_fase(cart, n, solo=None):
     """solo: id separati da virgola da rifare; le altre righe del passo restano come sono."""
     n = int(n)
@@ -1499,7 +1671,9 @@ def correggi_fase(cart, n, solo=None):
                 if n > 1:
                     gia = [list(t) for t in loc.get("targhe_rilevatore", [])]
                     for tr in ((prec.get(i) or {}).get("locali_dopo") or {}).get("targhe_rilevatore", []):
-                        if list(tr) not in gia:   # non «t»: è il cronometro della foto (giro 8, 31/12 sera)
+                        # solo targhe d'auto (larghe almeno il doppio dell'altezza): una forma quasi quadrata vista
+                        # sul DOPO era un foglio giallo sullo scooter (4681811/42759 ritaglio 1, giro 12-bis)
+                        if list(tr) not in gia and tr[2] >= 2 * tr[3]:   # non «t»: è il cronometro (giro 8)
                             gia.append(list(tr))
                     loc = dict(loc, targhe_rilevatore=gia)
                 sf = {"visi": [], "targhe": [], "cartelli": []}
@@ -1509,6 +1683,7 @@ def correggi_fase(cart, n, solo=None):
                 # rilevatori locali anche sul DOPO (se non è cambiato nulla, vale quello dell'originale); una targa
                 # trovata dove si è già sfocato non conta (il rilevatore vede ancora la forma della targa)
                 loc_dopo = R.rileva(b, esc, gia_sfocate=sf["targhe"]) if not np.array_equal(a, b) else loc
+                loc_dopo = filtra_dopo(loc, loc_dopo, sf["targhe"], base_e, a.shape[:2])
             except C.VisionErrore as err:
                 fo.write(json.dumps({"id": i, "stato": "da_guardare", "fatto": [], "problemi": [f"Apple Vision: {err}"]}) + "\n")
                 continue
@@ -1532,6 +1707,7 @@ def correggi_fase(cart, n, solo=None):
                  "copertura": copertura(a.shape, sf, zone),
                  "scartati_scoperti": scartati_scoperti(loc["oggetti"], sf, zone) + sf.get("avvisi", []),
                  "visi_perito": millesimi(sf.get("perito", []), *a.shape[:2]),
+                 "visi_lasciati": millesimi(sf.get("lasciati", []), *a.shape[:2]), "forma": list(a.shape[:2]),
                  "zone_visi": millesimi(sf["visi"], *a.shape[:2]), "zone_targhe": millesimi(sf["targhe"], *a.shape[:2]),
                  "zone_cartelli": millesimi(sf["cartelli"], *a.shape[:2]),
                  "zone_zoom": gruppi_zone(zone, *a.shape[:2]) if corr and zone else [],
@@ -1770,20 +1946,8 @@ def esiti(cart):
                         q = cv.imread(f"{cart}/ritagli/{nome_f(f_['id'])}.jpg")
                         if f_["stato"] == "approvata" and q is not None and (min(q.shape[:2]) < 200 or q.shape[0] * q.shape[1] < 60000):
                             f_.update(stato="da_guardare", problemi=["ritaglio troppo piccolo per la galleria"])
-                    # Daniele, 1/1/2027: stessa scena, stesso trattamento in tutti i ritagli (4681811/42753: targhe coperte
-                    # nel ritaglio 2, scoperte nel 1). Se un ritaglio ha targhe viste da un controllo e un altro ritaglio
-                    # della stessa pagina, con veicoli nelle note, non ne ha nessuna, quel ritaglio non si approva
-                    con_targhe = [f_["id"] for f_ in figli if any(x.get("targhe") for x in controlli(f_["id"]))]
-                    for f_ in figli:
-                        if con_targhe and f_["id"] not in con_targhe and f_["stato"] == "approvata" and \
-                                any(VEICOLI.search(x.get("nota") or "") for x in controlli(f_["id"])):
-                            f_.update(stato="da_guardare", problemi=[f"stessa scena di {con_targhe[0]} (targhe coperte): qui veicoli senza targa trovata"])
-                    # Daniele, 1/1/2027 sera (4681646/42668: nomi coperti nel ritaglio 2, foto e nome scoperti nel 1): se un
-                    # ritaglio ha nomi o foto coperti e un altro della stessa pagina no, quello va «da guardare»
-                    con_nf = [f_["id"] for f_ in figli if any(NOMI_FOTO.search(x) for x in f_.get("fatto", []))]
-                    for f_ in figli:
-                        if con_nf and f_["id"] not in con_nf and f_["stato"] == "approvata":
-                            f_.update(stato="da_guardare", problemi=[f"stessa pagina di {con_nf[0]} (nomi o foto coperti): qui niente coperto"])
+                    # Daniele, 2/1/2027 ore 09:12: tolte le regole «stessa scena» (targhe) e «stessa pagina» (nomi o
+                    # foto coperti): si coprono solo visi e targhe leggibili, ogni ritaglio si giudica da solo
                     st = "approvata" if all(f["stato"] == "approvata" for f in figli) else "da_guardare"
                     if i in DUBBI:      # pagina girata con il verso dubbio
                         st = "da_guardare"

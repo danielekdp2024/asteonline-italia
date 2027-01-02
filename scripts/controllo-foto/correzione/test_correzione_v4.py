@@ -384,7 +384,8 @@ class VisoFuoriPosto(unittest.TestCase):
                 x0, y0, x1, y1 = TESTA_8714
                 self.assertGreaterEqual(m[y0:y1, x0:x1].mean(), 0.8, (larga, sv))
                 return
-            self.assertIn(None, sv)                     # non coperta: segnata come non verificata
+            # 2/1/2027 ore 09:12: foto di 250 px, viso sotto la soglia al primo tentativo: non si tocca
+            self.assertIn("persone non toccate: viso troppo piccolo per riconoscere la persona", fatto)
         self.fail("testa non coperta nemmeno al tentativo largo")
 
 
@@ -414,25 +415,27 @@ class VisoETargaAMeta(unittest.TestCase):
         self.assertEqual(sv, [])
         self.assertIn("persone non toccate: di spalle o viso già coperto", fatto)
 
-    def test_foto_appesa_si_copre_e_decide_lo_zoom(self):
+    def test_foto_appesa_senza_viso_non_si_copre(self):
+        # Daniele, 2/1/2027 ore 09:12: nella foto appesa si copre solo il viso trovato; mai il riquadro di Haiku
         import numpy as np
         a = np.full((300, 400, 3), 150, np.uint8)
         p = {"tipo": "foto_di_famiglia", "viso_riconoscibile": False, "sicuro": False, "viso": [500, 200, 560, 300]}
-        fatto, sf, sv = [], [], []
-        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
-        self.assertEqual(len(sv), 1)
-        self.assertIsNotNone(sv[0])                             # niente «viso non verificato»: va allo zoom
-        self.assertTrue(any("riquadro di Haiku" in f for f in fatto))
+        fatto, sf, sv, la = [], [], [], []
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv, [], la)
+        self.assertTrue(np.array_equal(a, b))
+        self.assertEqual((sf, sv, len(la)), ([], [], 1))
+        self.assertEqual(V.problemi(esito([p]), visi_perito=V.millesimi(la, 300, 400), forma=(300, 400)), [])
 
-    def test_persona_in_dubbio_senza_sagoma_va_allo_zoom(self):
-        # 4659004/1773: «persona» in dubbio sulla ringhiera, nessuna sagoma vicina: si copre e decide lo zoom
+    def test_persona_in_dubbio_senza_sagoma_non_si_copre(self):
+        # 4659004/1773 (ringhiera) e 4681646/42665 ritaglio 2 (bottiglie): persona o oggetto? Senza una sagoma di
+        # persona che lo confermi non si copre (punto 2e)
         import numpy as np
         a = np.full((300, 400, 3), 150, np.uint8)
         p = {"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": False, "viso": [510, 755, 555, 845]}
         fatto, sf, sv = [], [], []
-        V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
-        self.assertEqual(len(sv), 1)
-        self.assertIsNotNone(sv[0])
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
+        self.assertTrue(np.array_equal(a, b))
+        self.assertIn("persona non confermata", " ".join(fatto))
 
     @unittest.skipUnless(os.path.exists(FOTO_8714), "foto della prova da 45 non presente su questo Mac")
     def test_8714_risposta_del_giro_6(self):
@@ -567,7 +570,7 @@ class RitrattiInCornice(unittest.TestCase):
         b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv)
         self.assertTrue(_cambiata_in(a, b, p["viso"]))
         self.assertIn("viso del ritratto fotografico in cornice coperto", " ".join(fatto))
-        self.assertEqual(len(sv), 1)                             # lo verifica il ritaglio ingrandito PRIMA/DOPO
+        self.assertEqual(len(sf), 1)                             # il viso trovato da Vision ingrandendo, non la cornice
         self.assertEqual(V.escludi_volti(esito([p]), *a.shape[:2]), [])
 
     def test_38900_basta_uno_dei_controlli(self):
@@ -576,8 +579,10 @@ class RitrattiInCornice(unittest.TestCase):
         p = dict(self.P38900, aspetto_fotografico="no", zoom_foto="dubbio")
         b = V.togli_persone(a, esito([p]), False, [], [], [], [])
         self.assertTrue(_cambiata_in(a, b, p["viso"]))
-        r = dict(self.P38900, viso_riconoscibile=False, aspetto_fotografico="si", viso=[365, 255, 410, 340])
+        r = dict(self.P38900, viso_riconoscibile=True, aspetto_fotografico="si", viso=[365, 255, 410, 340])
         self.assertIn("ritratto fotografico in cornice non coperto (1)", V.problemi(esito([r])))
+        # 2/1/2027 ore 09:12: se nessun controllo lo dà riconoscibile o dubbio, il ritratto non coperto non ferma la foto
+        self.assertEqual(V.problemi(esito([dict(r, viso_riconoscibile=False)])), [])
         # ... ma non se in quel tentativo il ritratto è già stato coperto
         self.assertEqual(V.problemi(esito([r]), zone_visi=[[350, 240, 420, 360]]), [])
         # al secondo tentativo primo «no» sicuro e ricontrollo «si» nello stesso punto: Vision non si esclude
@@ -687,37 +692,44 @@ class CartelliETarghe(unittest.TestCase):
         e.update(k)
         return e
 
-    def test_42710_cartelli_dati_come_marchi_fermano_la_foto(self):
-        self.assertIn("cartello di agenzia non coperto (2)", V.problemi(self._e(marchi=self.MARCHI_42710)))
-        # non è un «marchio ancora visibile»: il cartello ha la sua regola
-        self.assertFalse(any(x.startswith("marchio ancora") for x in V.problemi(self._e(marchi=self.MARCHI_42710))))
+    def test_42710_cartelli_non_fermano_la_foto(self):
+        # Daniele, 2/1/2027 ore 09:12: cartelli di agenzia, nomi e cassette non si coprono e non fermano la foto
+        self.assertEqual(V.problemi(self._e(marchi=self.MARCHI_42710)), [])
 
-    def test_42710_si_sfoca_tutto_il_cartello_e_il_ricontrollo_passa(self):
-        import numpy as np
+    def test_42710_i_cartelli_restano(self):
         a = _carica(f"{PROVA11}/prima/4681926_42710.jpg")
-        H, W = a.shape[:2]
         sf = {"visi": [], "targhe": [], "cartelli": []}
         b, fatto, _, _ = V.correggi(a, self._e(marchi=self.MARCHI_42710), locali=NIENTE, sfocati=sf)
-        self.assertEqual(fatto.count("cartello di agenzia sfocato intero"), 2)
-        for m in self.MARCHI_42710:                 # tutto il cartello cambiato, non solo il logo
-            x0, y0, x1, y1 = V.box_px(m["dove"], H, W)
-            diff = np.abs(a[y0:y1, x0:x1].astype(int) - b[y0:y1, x0:x1].astype(int)).sum(2) > 0
-            self.assertGreater(diff.mean(), 0.95)
-            self.assertLess(b[y0:y1, x0:x1].std(), a[y0:y1, x0:x1].std())   # sfocato: meno contrasto (testo illeggibile)
-        zone = V.millesimi(sf["cartelli"], H, W)
-        self.assertEqual(V.problemi(self._e(marchi=self.RIC_42710), zone_cartelli=zone), [])
+        self.assertFalse(any("cartello" in f for f in fatto), fatto)
+        for m in self.MARCHI_42710:
+            self.assertFalse(_cambiata_in(a, b, m["dove"]))
+        self.assertEqual(sf["cartelli"], [])
 
     def test_cartello_piccolo_accanto_alla_porta(self):
-        # voce «cartelli» del nuovo schema, cartello piccolo (2% della foto)
         a = _carica(f"{PROVA11}/prima/4681926_42710.jpg")
-        H, W = a.shape[:2]
         e = self._e(cartelli=[{"descrizione": "cartellino AFFITTASI con telefono accanto alla porta", "dove": [700, 500, 730, 530]}])
-        self.assertTrue(V.da_correggere(e))
-        self.assertIn("cartello di agenzia non coperto (1)", V.problemi(e))
-        sf = {"visi": [], "targhe": [], "cartelli": []}
-        b, _, _, _ = V.correggi(a, e, locali=NIENTE, sfocati=sf)
-        self.assertTrue(_cambiata_in(a, b, [700, 500, 730, 530]))
-        self.assertEqual(V.problemi(e, zone_cartelli=V.millesimi(sf["cartelli"], H, W)), [])
+        self.assertEqual(V.problemi(e), [])
+        b, _, _, _ = V.correggi(a, e, locali=NIENTE, sfocati={"visi": [], "targhe": [], "cartelli": []})
+        self.assertFalse(_cambiata_in(a, b, [700, 500, 730, 530]))
+
+    def test_42702_targa_quadrata_senza_veicolo_non_conta(self):
+        # 2/1/2027: YOLO prende il fogliame scuro per una targa di moto (22x17 px): senza veicolo vicino non vale
+        loc = {"oggetti": {"veicoli": []}}
+        self.assertEqual(V.targhe_yolo_valide([[174, 1439, 22, 17]], loc, self._e(), (1879, 2642)), [])
+        self.assertEqual(len(V.targhe_yolo_valide([[174, 1439, 40, 12]], loc, self._e(), (1879, 2642))), 1)   # d'auto
+        loc = {"oggetti": {"veicoli": [{"box": (150, 1380, 80, 120)}]}}
+        self.assertEqual(len(V.targhe_yolo_valide([[174, 1439, 22, 17]], loc, self._e(), (1879, 2642))), 1)
+        # sul DOPO (foto non cambiata) la stessa falsa targa non manda la foto «da guardare»
+        d = V.filtra_dopo({"oggetti": {"veicoli": []}, "targhe_rilevatore": [[174, 1439, 22, 17]]},
+                          {"targhe_rilevatore": [[174, 1439, 22, 17]], "volti": []}, [], self._e(), (1879, 2642))
+        self.assertEqual(d["targhe_rilevatore"], [])
+
+    def test_cognome_sul_citofono_da_guardare(self):
+        # punto 5: cognome leggibile su citofono, porta o cassetta: non si copre, la foto va «da guardare»; i soli nomi
+        # di battesimo (4681646/42668: «BECCA», «COLO» sugli adesivi della porta) non contano
+        self.assertTrue(any(p.startswith("cognome leggibile") for p in V.problemi(self._e(nomi=[{"testo": "ROSSI sul citofono"}]))))
+        for n in ("BECCA", "COLO", "MANUELA", "Possibile targhetta accanto alla porta, testo non leggibile"):
+            self.assertEqual(V.problemi(self._e(nomi=[{"testo": n}])), [], n)
 
     def test_insegna_vera_non_e_un_cartello(self):
         self.assertFalse(V.marchio_cartello({"portale": "altro", "descrizione": "insegna del bar sulla facciata", "dove": [1, 1, 2, 2]}))
@@ -737,7 +749,12 @@ class CartelliETarghe(unittest.TestCase):
         with mock.patch.object(V, "trova_targa", lambda a, b: None):
             b = V.togli_targhe(a, e, False, [], sfocate=zone, avvisi=avvisi)
         self.assertEqual(zone, [])
-        self.assertEqual(len(avvisi), 1)
+        # 2/1/2027: riquadro di Haiku di 50 px (sotto i 60): non si legge davvero, nessun avviso (4681646/42664)
+        self.assertEqual(avvisi, [])
+        e = self._e(targhe=[dict(self.TARGHE_42753_1[0], targa_leggibile=True, dove_targa=[250, 740, 380, 800])])
+        with mock.patch.object(V, "trova_targa", lambda a, b: None):
+            V.togli_targhe(a, e, False, [], sfocate=zone, avvisi=avvisi)
+        self.assertEqual((zone, len(avvisi)), ([], 1))
 
     def test_42753_stessa_scena_nota_con_veicoli(self):
         self.assertTrue(V.VEICOLI.search("Foto da balcone di strada con auto parcheggiate"))
@@ -795,10 +812,12 @@ class RegoleDelle2223FotoVere(unittest.TestCase):
         self.assertEqual(len(sf["targhe"]), 1, sf["targhe"])
         self.assertEqual(sf.get("avvisi", []), [])
 
-    def test_42750_solo_il_ritrattino(self):
+    def test_42750_solo_visi_sopra_la_soglia(self):
+        # 2/1/2027 ore 09:12: niente più foto appese coperte intere; il ritrattino vicino alla finestra ha un viso
+        # troppo piccolo (Vision non lo trova nemmeno ingrandendo): non si copre niente
         a, b, fatto, sf, zone = _correggi(f"{PROVA12}/ritagli/4681811_42750_r1.jpg", _haiku(PROVA12, "4681811/42750#1"))
-        self.assertTrue(_coperto((593, 313), sf.get("appese", [])))
-        self.assertFalse(_coperto((700, 300), sf.get("appese", [])), "il quadro a destra non si tocca")
+        self.assertEqual(sf.get("appese", []) + sf["visi"], [])
+        self.assertTrue(np.array_equal(a, b))
 
     def test_38900_ritratto_coperto_manifesto_resta(self):
         a, b, fatto, sf, zone = _correggi(f"{G9}/prima/4678296_38900.jpg", _haiku(G9, "4678296/38900"))
@@ -871,8 +890,9 @@ class RegoleDelle2223(unittest.TestCase):
         self.assertEqual(A([self._o(**{"a framed photograph": 0.2, "a curtain": 0.4})], 1000, 1000), [])     # tenda
         sc = []
         self.assertEqual(A([self._o((0, 0, 490, 490), **{"a portrait": 0.9})], 1000, 1000, sc), [])
-        self.assertEqual(len(sc), 1)                      # ritratto oltre un quinto: da guardare se non coperto
-        self.assertEqual(len(V.scartati_scoperti({"scartati": sc}, {"visi": []})), 1)
+        self.assertEqual(len(sc), 1)
+        # 2/1/2027 ore 09:12: i ritratti scartati non mandano più la foto «da guardare»
+        self.assertEqual(V.scartati_scoperti({"scartati": sc}, {"visi": []}), [])
 
     def test_cassetta_solo_con_etichetta(self):
         a = np.full((400, 400, 3), 30, np.uint8)

@@ -48,6 +48,12 @@ PEZZO_YOLO = 640            # lato dei riquadri per il rilevatore (alla risoluzi
 # controlli non sono d'accordo sul fatto che si legga, si copre la sola targa).
 LARGHEZZA_TARGA = 30
 ALTEZZA_TARGA_MOTO = 10
+# Daniele, 2/1/2027 ore 09:12, punto 2c: i visi troppo piccoli per riconoscere la persona non si toccano. Larghezza del
+# viso (riquadro di Apple Vision o testa presa dalla sagoma) sotto la quale nessuno riconosce la persona. Misurata il
+# 2/1 sui visi veri delle 247 foto dei giri di prova (misura_soglia_visi.py, ramo lavoro-controllo-foto): a 13-14 px
+# (bambino nella foto appesa di 4637499/16468) si vedono capelli e forma, non i tratti; da 17-18 px (stesso bambino in
+# un'altra foto, signore di 4680433/41627) i tratti si distinguono. I riquadri di Vision sono stretti sul viso.
+LARGHEZZA_VISO = 15
 _yolo = None
 
 _A_LETTERA = str.maketrans("01", "OI")
@@ -246,6 +252,11 @@ def gia_coperta(a, box, quota=0.5):
     return bool((nero & piatto).mean() >= quota)
 
 
+def viso_visibile(box):
+    """Viso abbastanza grande da riconoscere la persona: largo almeno LARGHEZZA_VISO (box = x, y, w, h)."""
+    return box[2] >= LARGHEZZA_VISO
+
+
 def leggibile(box):
     """Targa abbastanza grande da potersi leggere. Auto (larga almeno il doppio dell'altezza): larga almeno
     LARGHEZZA_TARGA. Moto e scooter (targa quasi quadrata, su due righe, lettere alte circa 0,43 dell'altezza contro
@@ -278,7 +289,7 @@ def rileva(a, escludi_volti=(), gia_sfocate=()):
     gia_sfocate: zone (x, y, w, h) già sfocate in questo tentativo: una targa del rilevatore coperta lì almeno al 95%
     non conta (coperta)."""
     righe = ocr_a_pezzi(a)
-    vv = [v for v in volti(a) if not any(dentro(v["box"], r) for r in escludi_volti)]
+    vv = [v for v in volti(a) if viso_visibile(v["box"]) and not any(dentro(v["box"], r) for r in escludi_volti)]
     zs = [(x, y, x + w, y + h) for x, y, w, h in gia_sfocate]
     # solo targhe abbastanza larghe da leggersi, non già coperte dal perito (1/1/2027 ore 22:23)
     ty = [list(t[:4]) for t in targhe_yolo(a) if not coperta(t[:4], zs) and leggibile(t) and not gia_coperta(a, t[:4])]

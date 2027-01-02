@@ -512,7 +512,13 @@ def _coperto(p):
         p["tipo"], "viso del ritratto fotografico in cornice coperto")
 
 
-def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None, perito=None, lasciati=None):
+def riconoscibile(p):
+    """Un controllo dà il viso riconoscibile: il controllo (viso_riconoscibile) o il ritaglio ingrandito (zoom True)."""
+    return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True
+
+
+def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_vision=None, perito=None, lasciati=None,
+                  avvisi=None):
     """Si sfoca SOLO il viso, con un margine piccolo (Daniele, 2/1/2027 ore 09:12): quello trovato da Apple Vision (foto
     intera o riquadro ingrandito) o la testa presa dalla sagoma della persona. Mai il riquadro di Haiku da solo, mai la
     foto o la cornice intera.
@@ -525,7 +531,11 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         foto non si copre (se un controllo lo dà riconoscibile la foto va «da guardare»);
       - teste già coperte dal perito, riflessi senza viso, statuette, quadri, TV: non si toccano.
     perito e lasciati: riquadri (x, y, w, h) delle persone lasciate apposta (testa del perito; viso piccolo o persona
-    non confermata), che il giudizio sul DOPO non conta."""
+    non confermata), che il giudizio sul DOPO non conta.
+    avvisi: Daniele, 2/1/2027 («VISI, UN BUCO DA CHIUDERE»): un viso che un controllo dà riconoscibile, largo almeno
+    R.LARGHEZZA_VISO anche solo nel riquadro di Haiku (15-29 px compresi), che non si copre perché né Apple Vision né la
+    sagoma della persona lo trovano, manda la foto «da guardare». Non va in lasciati: anche il giudizio sul DOPO lo conta.
+    Restano fuori dipinti, disegni, santini, statue, riflessi, persone di spalle e visi già coperti (perito)."""
     H, W = a.shape[:2]
     annota_persone(e)
     pp = e.get("persone", [])
@@ -549,6 +559,15 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
     def lascia(p, perche):
         lasciati.append(riquadro(p))
         lasciate.append(perche)
+
+    def lascia_o_avvisa(p, perche):
+        # riconoscibile per un controllo e non più stretto della soglia: non si copre alla cieca, si guarda
+        if riconoscibile(p) and riquadro(p)[2] >= R.LARGHEZZA_VISO:
+            if avvisi is not None:
+                avvisi.append(f"viso riconoscibile non coperto: {perche} (riquadro di {riquadro(p)[2]} px)")
+            lasciate.append("viso riconoscibile non trovato (da guardare)")
+        else:
+            lascia(p, perche)
 
     zone, usati, lasciate = [], set(), []
     for p in pp:
@@ -593,7 +612,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 if senza_vision is not None:
                     senza_vision.append(None)
             else:
-                lascia(p, "viso della foto appesa non trovato: troppo piccolo o non riconoscibile")
+                lascia_o_avvisa(p, "viso della foto appesa non trovato da Apple Vision")
             continue
         t = testa_da_sagoma(a, p["viso"], larga)
         if t is not None and del_perito(p, t):
@@ -611,9 +630,9 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 senza_vision.append(t)
         elif (p.get("sicuro") is False and p.get("dal_dopo")) or nessuna_sagoma_vicina(a, p["viso"]):
             # 2/1/2027: nessuna sagoma di persona vicino al riquadro (4681618/42774 ritaglio 1: tegole e scarpe)
-            lascia(p, "persona non confermata da un secondo controllo (nessuna sagoma di persona)")
+            lascia_o_avvisa(p, "persona non confermata da un secondo controllo (nessuna sagoma di persona)")
         elif riquadro(p)[2] < VISO_SICURO:
-            lascia(p, "viso troppo piccolo per riconoscere la persona")
+            lascia_o_avvisa(p, "viso troppo piccolo per riconoscere la persona")
         else:
             fatto.append("viso NON verificato: sagoma della persona non trovata vicino al riquadro di Haiku")
             if senza_vision is not None:
@@ -1325,7 +1344,7 @@ def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None, info=None
     if linee is not None:
         linee += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"], sfocati.setdefault("senza_vision", []),
-                      sfocati.setdefault("perito", []), sfocati.setdefault("lasciati", []))
+                      sfocati.setdefault("perito", []), sfocati.setdefault("lasciati", []), sfocati.setdefault("avvisi", []))
     tl = locali["targhe"] + [t for t in targhe_yolo_valide(locali.get("targhe_rilevatore", []), locali, e, a.shape)
                              if R.leggibile(t)]
     b = togli_targhe(b, e, larga, fatto, tl, sfocati["targhe"], locali["oggetti"].get("veicoli", []),
@@ -1387,11 +1406,13 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
         out.append("marchio ancora visibile: " + ", ".join(sorted({m["portale"] for m in mm})))
     # persone (Daniele, 30/12): conta ogni viso che un controllo dà riconoscibile o su cui è in dubbio, con la stessa
     # regola della correzione; il ritaglio ingrandito non lo annulla
-    def piccolo(p):        # anche il riquadro di Haiku (sempre più largo del viso) è sotto la soglia del viso
+    def piccolo(p):
+        # sotto R.LARGHEZZA_VISO anche il riquadro di Haiku (sempre più largo del viso): non conta mai. Tra la soglia e
+        # VISO_SICURO conta solo se un controllo lo dà riconoscibile (Daniele, 2/1/2027, «VISI, UN BUCO DA CHIUDERE»)
         if not forma or not p.get("viso"):
             return False
         x0, _, x1, _ = box_px(p["viso"], forma[0], forma[1], 1.0)
-        return x1 - x0 < VISO_SICURO
+        return x1 - x0 < R.LARGHEZZA_VISO or (x1 - x0 < VISO_SICURO and not riconoscibile(p))
     pp = [p for p in e.get("persone", []) if viso_ancora(p) and not gia_sfocato(p.get("viso"), vp) and not piccolo(p)]
     # Daniele, 30/12 (4640301/16421): viso già sfocato IN QUESTO TENTATIVO (il suo riquadro cade su una zona sfocata),
     # il ricontrollo è solo in dubbio e Apple Vision non trova più un viso sul DOPO → non è un problema. Un viso in

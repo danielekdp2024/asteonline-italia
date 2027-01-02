@@ -426,6 +426,78 @@ class VisoETargaAMeta(unittest.TestCase):
         self.assertEqual((sf, sv, len(la)), ([], [], 1))
         self.assertEqual(V.problemi(esito([p]), visi_perito=V.millesimi(la, 300, 400), forma=(300, 400)), [])
 
+    # Daniele, 2/1/2027, «VISI, UN BUCO DA CHIUDERE»: un viso riconoscibile per un solo controllo, da 15 px in su
+    # (anche solo il riquadro di Haiku), che non si copre perché né Apple Vision né la sagoma lo trovano → da guardare
+    def _giudica(self, p, H=800, W=1000):
+        a = np.full((H, W, 3), 150, np.uint8)
+        fatto, sf, sv, pe, la, av = [], [], [], [], [], []
+        b = V.togli_persone(a, esito([p]), False, fatto, [], sf, sv, pe, la, av)
+        passo = {"visi_perito": V.millesimi(pe, H, W), "visi_lasciati": V.millesimi(la, H, W), "forma": [H, W],
+                 "visi_non_verificati": sum(1 for t in sv if t is None), "scartati_scoperti": av}
+        return np.array_equal(a, b), V.problemi_passo(esito([p]), passo)
+
+    def test_buco_viso_100px_sicuro_riconoscibile_senza_vision_ne_sagoma(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True,
+                                     "viso": [400, 300, 500, 420]})
+        self.assertTrue(intatta)                       # niente copertura alla cieca
+        self.assertTrue(any(x.startswith("viso riconoscibile non coperto") for x in pr), pr)
+
+    def test_buco_viso_20px_solo_haiku_riconoscibile(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True,
+                                     "viso": [400, 300, 420, 330]})
+        self.assertTrue(intatta)
+        self.assertTrue(any(x.startswith("viso riconoscibile non coperto") for x in pr), pr)
+
+    def test_buco_viso_20px_zoom_riconoscibile(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": False, "zoom": True, "sicuro": True,
+                                     "viso": [400, 300, 420, 330]})
+        self.assertTrue(any(x.startswith("viso riconoscibile non coperto") for x in pr), pr)
+
+    def test_buco_viso_20px_non_riconoscibile_resta_approvata(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True,
+                                     "viso": [400, 300, 420, 330]})
+        self.assertTrue(intatta)
+        self.assertEqual(pr, [])
+
+    def test_buco_viso_12px_riconoscibile_sotto_la_soglia(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True,
+                                     "viso": [400, 300, 412, 320]})
+        self.assertTrue(intatta)
+        self.assertEqual(pr, [])
+
+    def test_buco_foto_appesa_20px_riconoscibile(self):
+        intatta, pr = self._giudica({"tipo": "foto_di_famiglia", "viso_riconoscibile": True, "sicuro": True,
+                                     "viso": [400, 300, 420, 330]})
+        self.assertTrue(intatta)
+        self.assertTrue(any(x.startswith("viso riconoscibile non coperto") for x in pr), pr)
+
+    def test_buco_foto_appesa_40px_riconoscibile(self):
+        intatta, pr = self._giudica({"tipo": "foto_di_famiglia", "viso_riconoscibile": True, "sicuro": True,
+                                     "viso": [400, 300, 440, 350]})
+        self.assertTrue(intatta)
+        self.assertTrue(any(x.startswith("viso non trovato con certezza") for x in pr), pr)
+
+    def test_buco_dipinto_riconoscibile_non_conta(self):
+        for extra in ({"aspetto_fotografico": "no"}, {"statuetta": True}):
+            p = dict({"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "sicuro": True,
+                      "viso": [400, 300, 500, 420]}, **extra)
+            intatta, pr = self._giudica(p)
+            self.assertTrue(intatta)
+            self.assertEqual(pr, [], extra)
+
+    def test_buco_viso_gia_coperto_di_spalle_non_conta(self):
+        intatta, pr = self._giudica({"tipo": "persona_vera", "viso_riconoscibile": False, "sicuro": True,
+                                     "di_spalle": True, "viso": [400, 300, 500, 420]})
+        self.assertTrue(intatta)
+        self.assertEqual(pr, [])
+
+    def test_buco_giudizio_sul_dopo_conta_da_15px_se_riconoscibile(self):
+        # ricontrollo sul DOPO: riquadro di Haiku di 20 px, riconoscibile, dove non si è coperto niente
+        p = {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [400, 300, 420, 330]}
+        self.assertIn("viso ancora riconoscibile o dubbio (1)", V.problemi(esito([p]), forma=(800, 1000)))
+        q = dict(p, viso_riconoscibile=False, sicuro=False)   # solo in dubbio, sotto i 30 px: non conta
+        self.assertEqual(V.problemi(esito([q]), forma=(800, 1000)), [])
+
     def test_persona_in_dubbio_senza_sagoma_non_si_copre(self):
         # 4659004/1773 (ringhiera) e 4681646/42665 ritaglio 2 (bottiglie): persona o oggetto? Senza una sagoma di
         # persona che lo confermi non si copre (punto 2e)

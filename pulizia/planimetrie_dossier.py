@@ -232,7 +232,18 @@ ingombro proiezione sporto aggetto pensilina cornicione fabbricati adiacente adi
 esclusiva pertinenze accessorio accessori principale secondario secondaria
 monolocale rilevato ricovero passo
 """
-VOCI = frozenset(_VOCI.split())
+# FALSI ALLARMI (prova del 02/01/2027): parole comuni dei disegni e delle legende che fermavano piante pulite, prese
+# da quelle lette più volte sulle scartate. Solo parole che non sono nomi né cognomi, e che non somigliano a un cognome
+# diffuso per una lettera (per questo mancano «mappa», «corsia», «traversa», «calle», «libera», «buono», «fattore», «pratica», «leggera», «murata»).
+_VOCI_IN_PIU = """
+part mapp prop propr rapp conf lett tipo foto case vico salita discesa rione piazzetta stradone stradetta
+originale dimensione dimensioni cornice ballatoio transitabile sottostante riservato riportato realizzata
+realizzato porzione popolari padronale manovra macchina macchine luoghi living istituto indicazione estratto
+dipartimento censito autorizzazione aperta aperto annotazioni andito affaccio isolamento resede
+plexiglas limite distinzione graffata graffato graffate commerciale coefficiente calcolo ambiente ambienti regione
+residenziale duplex soggetto utilizzabile confronto disegnato
+"""
+VOCI = frozenset(_VOCI.split()) | frozenset(_VOCI_IN_PIU.split())
 _RADICI = frozenset(v[:-1] for v in VOCI if len(v) >= 5)
 # parole che dicono «questa è la pianta di una casa»: ne serve almeno una, altrimenti può essere una mappa o altro
 _AMBIENTI = frozenset("""cucina cucinino cucinotto cottura bagno bagni doccia antibagno camera camere cameretta letto
@@ -244,7 +255,7 @@ autorimessa cortile corte giardino vano scala piano pianta negozio ufficio labor
 _STANZE = frozenset("""cucina cucinino cottura bagno bagni doccia camera camere cameretta letto soggiorno pranzo salone
 sala salotto tinello ingresso corridoio disimpegno ripostiglio lavanderia studio""".split())
 _LUOGO = re.compile(r"\b(via|viale|vicolo|piazza|piazzale|piazzetta|largo|corso|strada|stradone|contrada|localita|loc|"
-                    r"lungomare|lungotevere|lungarno|salita|discesa|traversa|borgo|frazione|rione|calle|"
+                    r"lungomare|lungotevere|lungarno|salita|discesa|traversa|borgo|frazione|rione|calle|vico|"
                     r"comune\s+di|provincia\s+di|provinciale\s+di|prov|ufficio\s+di)\b\.?")
 _DOPO_LUOGO = 4            # quante parole dopo la parola di luogo passano senza controllo
 
@@ -421,6 +432,22 @@ def stanze_nominate(righe) -> int:
         for p in re.findall(r"[a-z]{3,}", piano(testo)):
             n += p in _STANZE or p[:-1] + "a" in _STANZE or p[:-1] + "o" in _STANZE or p in ("cuc", "sogg", "dis", "disimp", "rip", "ripost", "ingr")
     return n
+
+
+_TESTATA = re.compile(r"agenzia del(?:le)? (?:territorio|entrate)|ufficio tecnico erariale|ufficio provinciale|"
+                      r"catasto (?:edilizio|fabbricati|dei fabbricati)|ministero delle finanze|modulario|direzione generale|"
+                      r"dichiarazione protocollo|identificativi catastali|ultima planimetria in atti|accertamento")
+
+
+def pianta_dalle_scritte(righe) -> bool:
+    """FALSI ALLARMI (prova del 02/01/2027). Il ritaglio non ha stanze chiuse (le porte sono aperte nel tratto) o la
+    pianta è piccola nel ritaglio, ma le scritte dicono che è la pianta di una casa: nominano almeno due stanze di
+    dentro (cucina, bagno, letto… anche «cuc.», «rip.»). Non vale se nel ritaglio c'è la testata del modulo del
+    catasto: lì il ritaglio non ha trovato il disegno."""
+    buone = [r for r in righe if r[2] == "vision" and r[1] >= 0.5]
+    if any(_TESTATA.search(piano(r[0])) for r in buone):
+        return False
+    return stanze_nominate(buone) >= 2
 
 
 def locali_di_casa(righe) -> bool:
@@ -1389,8 +1416,47 @@ def scritte(im: Image.Image, px_mm: float, coperto: np.ndarray | None = None):
     return out
 
 
-def timbro(im: Image.Image, px_mm: float) -> bool:
-    """Un cerchio da 1,5 a 4,5 cm con tante letterine nella corona: può essere un timbro (la rosa dei venti no)."""
+def _anello(ink: np.ndarray, cx: float, cy: float, r: float, mm: float) -> float:
+    """Quanta parte della circonferenza è disegnata davvero (0-1), cercando il raggio migliore lì attorno. Un cerchio
+    tracciato dà quasi 1; uno che il cercatore «vede» tra scritte e muri resta a metà."""
+    H, W = ink.shape
+    t = max(1, int(round(0.5 * mm)))
+    meglio = 0.0
+    for q in (0.9, 0.95, 1.0, 1.05, 1.1):
+        su = 0
+        for g in range(0, 360, 3):
+            x, y = int(round(cx + q * r * np.cos(np.radians(g)))), int(round(cy + q * r * np.sin(np.radians(g))))
+            if 0 <= x < W and 0 <= y < H and ink[max(0, y - t):y + t + 1, max(0, x - t):x + t + 1].any():
+                su += 1
+        meglio = max(meglio, su / 120.0)
+    return meglio
+
+
+_MISURA = re.compile(r"^\W*(?:h\s*[=:.]?\s*)?\d{1,3}(?:[.,]\d{1,2})?\s*(?:m|ml|mq|cm)?\W*$")
+ANELLO_VERO = 0.85         # sopra, la circonferenza è tracciata: è un cerchio vero, non uno visto tra le scritte
+BUSSOLA_MM = 12.0          # raggio massimo di una rosa dei venti (i timbri tondi partono da 15 mm)
+RIGA_DRITTA_MM = 8.0       # una scritta più alta di così può essere un testo in curva (un timbro): non spiega niente
+
+
+def spiega(testo: str, fiducia: float, riquadro, px_mm: float, luoghi=()) -> bool:
+    """La lettura dice che cosa sono le letterine che le stanno sotto: una scritta dritta, letta bene, innocua, con
+    una parola da planimetria intera («soggiorno», «camera») oppure una misura sola («3,40», «H = 2,70»)."""
+    if fiducia < 0.5 or min(riquadro[2] - riquadro[0], riquadro[3] - riquadro[1]) > RIGA_DRITTA_MM * px_mm:
+        return False
+    if not innocua(testo, luoghi):
+        return False
+    t = piano(testo)
+    return any(len(w.strip("'")) >= 4 for w in _PAROLA.findall(t)) or bool(_MISURA.match(t))
+
+
+def timbro(im: Image.Image, px_mm: float, spiegate=(), nord=()) -> bool:
+    """Un cerchio da 1,5 a 4,5 cm con tante letterine nella corona: può essere un timbro.
+    FALSI ALLARMI (prova del 02/01/2027). Il cercatore «vede» cerchi anche dove non ce ne sono, tra i nomi delle
+    stanze e le misure di una pianta fitta, e prendeva la rosa dei venti per un timbro. Ora:
+    - se la circonferenza è tracciata davvero (ANELLO_VERO) è un cerchio vero: resta un timbro, tranne la rosa dei
+      venti (piccola, con «N» o «NORD» letto lì accanto: nord, i centri di quelle scritte);
+    - se non è tracciata, contano solo le letterine che nessuna scritta letta spiega (spiegate: i riquadri delle
+      letture che passano `spiega`). Le lettere di un timbro stanno in curva: non le spiega nessuno, e restano."""
     cv2 = _cv()
     g0 = np.asarray(im.convert("L"))
     k = min(1.0, 6.0 / px_mm) if px_mm > 0 else 1.0
@@ -1407,7 +1473,16 @@ def timbro(im: Image.Image, px_mm: float) -> bool:
         lettere = [(x + w / 2, y + h / 2) for x, y, w, h, a in pezzi if 0.8 * mm <= max(w, h) <= 5 * mm and a >= 4]
         spicchi = {int((np.degrees(np.arctan2(ly - cy, lx - cx)) % 360) // 30) for lx, ly in lettere}
         if len(lettere) >= 14 and len(spicchi) >= 9:        # tante letterine tutto attorno: non un cerchio tagliato dai muri
-            return True
+            if _anello(ink, cx, cy, r, mm) >= ANELLO_VERO:
+                if r <= BUSSOLA_MM * mm and any((nx * k - cx) ** 2 + (ny * k - cy) ** 2 <= (2.2 * r) ** 2 for nx, ny in nord):
+                    continue                                # la rosa dei venti
+                return True
+            m = 0.5 * mm
+            resto = [(lx, ly) for lx, ly in lettere
+                     if not any(b[0] * k - m <= lx <= b[2] * k + m and b[1] * k - m <= ly <= b[3] * k + m for b in spiegate)]
+            spicchi = {int((np.degrees(np.arctan2(ly - cy, lx - cx)) % 360) // 30) for lx, ly in resto}
+            if len(resto) >= 14 and len(spicchi) >= 9:
+                return True
     return False
 
 
@@ -1459,7 +1534,10 @@ def controlla(im: Image.Image, px_mm: float, righe, coperto: np.ndarray | None =
         m = segnale(t, luoghi)
         if m:
             return m
-    if timbro(im, px_mm):
+    di_vision = [r for r in righe if r[2] == "vision"]
+    if timbro(im, px_mm, [b for t, f, lettore, b, verso in di_vision if spiega(t, f, b, px_mm, luoghi)],
+              [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for t, f, lettore, b, verso in di_vision
+               if f >= 0.5 and piano(t).strip(" .:-") in ("n", "nord")]):
         return "cerchio con scritte: può essere un timbro"
     strade = nomi_di_strada(righe)
     for box, tipo in scritte(im, px_mm, coperto):
@@ -1997,10 +2075,10 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     perche = non_disegno(ritaglio)
     if not perche and float(cop.mean()) > COPERTO_MAX:
         perche = "una copertura nera grande cade sul disegno"
+    poche_stanze = False
     if not perche:
         quante, quota = stanze(ritaglio)
-        if quante == 0 or quota < 0.12:
-            perche = "nel ritaglio non si riconosce una pianta (nessuna stanza chiusa, o disegno minuscolo)"
+        poche_stanze = quante == 0 or quota < 0.12
     if perche:
         return {"esito": "scartata", "motivo": perche, "origine": origine, "immagine": per_il_dossier(ritaglio)}
     # Si legge in due tempi. Prima Vision, e il controllo intero: i cerchi e le scritte da spiegare guardano solo le
@@ -2008,6 +2086,9 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
     # solo per le pagine ancora in corsa: a lui resta da cercare un segnale forte in più. Se non arriva in fondo la
     # pagina non è stata letta da due lettori, e non passa.
     righe = leggi(ritaglio, tesseract=False)
+    if poche_stanze and not pianta_dalle_scritte(righe):    # né il tratto né le scritte dicono che è una pianta
+        return {"esito": "scartata", "motivo": "nel ritaglio non si riconosce una pianta (nessuna stanza chiusa, o disegno minuscolo)",
+                "origine": origine, "immagine": per_il_dossier(ritaglio)}
     perche = controlla(ritaglio, px_mm, righe, cop, luoghi)
     if not perche and tesseract:
         fuori_tempo = []
@@ -2018,7 +2099,8 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         else:
             perche = next((m for m in (segnale(t, luoghi) for t, *_ in seconde) if m), None)
     voci = voci_di_casa(righe)
-    if not perche and voci == 0:
+    # FALSI ALLARMI (prova del 02/01/2027): una pianta con le sole sigle («K», «W.C.», «rip.») è la pianta di una casa
+    if not perche and voci == 0 and not locali_di_casa([r for r in righe if r[2] == "vision" and r[1] >= 0.5]):
         perche = "nessuna scritta da pianta di casa: può essere una mappa o un altro disegno"
     if not perche and not indicato:                    # con un'indicazione certa il riquadro è già quello della casa in vendita
         perche = piu_unita(righe)

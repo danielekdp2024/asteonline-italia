@@ -826,6 +826,58 @@ class Scritte(unittest.TestCase):
         d.line((380, 520, 540, 360), fill=0, width=3)                          # rosa dei venti: cerchio e freccia
         self.assertFalse(D.timbro(rosa, self.MM))
 
+    def test_falsi_allarmi_il_cerchio_visto_tra_le_scritte(self):
+        """Prova del 02/01/2027: se la circonferenza non è tracciata, contano solo le letterine che nessuna scritta
+        letta spiega. Un cerchio tracciato con le letterine attorno resta un timbro, qualunque cosa si legga."""
+        def disegno(anello_intero, raggio=120, lettere=24, mezza=(4, 6)):
+            im = Image.new("L", (900, 900), 255)
+            d = ImageDraw.Draw(im)
+            q = (450 - raggio, 450 - raggio, 450 + raggio, 450 + raggio)
+            if anello_intero:
+                d.ellipse(q, outline=0, width=3)
+            else:
+                for g in range(0, 360, 30):                                    # archi staccati: metà circonferenza
+                    d.arc(q, g, g + 16, fill=0, width=3)
+            for k in range(lettere):
+                a = 2 * np.pi * k / lettere
+                x, y = 450 + 0.8 * raggio * np.cos(a), 450 + 0.8 * raggio * np.sin(a)
+                d.rectangle((x - mezza[0], y - mezza[1], x + mezza[0], y + mezza[1]), fill=0)
+            return im
+        tutto = [(300, 300, 600, 600)]
+        a_pezzi = disegno(False)
+        self.assertLess(D._anello((np.asarray(a_pezzi) < 128).astype(np.uint8), 450, 450, 120, self.MM), D.ANELLO_VERO)
+        self.assertTrue(D.timbro(a_pezzi, self.MM), "nessuna scritta letta spiega le letterine: resta un timbro")
+        self.assertFalse(D.timbro(a_pezzi, self.MM, spiegate=tutto), "le letterine sono i nomi delle stanze e le misure")
+        self.assertTrue(D.timbro(a_pezzi, self.MM, spiegate=[(410, 340, 490, 370)]), "ne spiega solo un paio")
+        self.assertTrue(D.timbro(disegno(True), self.MM, spiegate=tutto), "il cerchio è tracciato: è un timbro comunque")
+        # la rosa dei venti: piccola, tracciata, con «N» scritto accanto
+        piccola = disegno(True, raggio=66, lettere=18, mezza=(3, 4))
+        self.assertTrue(D.timbro(piccola, self.MM), "senza il nord accanto non si sa che cosa sia")
+        self.assertFalse(D.timbro(piccola, self.MM, nord=[(450, 370)]))
+        self.assertTrue(D.timbro(disegno(True), self.MM, nord=[(450, 300)]), "un cerchio grande non è una rosa dei venti")
+
+    def test_falsi_allarmi_quale_lettura_spiega_le_letterine(self):
+        riga = (0, 0, 300, 30)
+        self.assertTrue(D.spiega("soggiorno", 1.0, riga, self.MM))
+        self.assertTrue(D.spiega("H = 2,70", 1.0, riga, self.MM))
+        self.assertTrue(D.spiega("3.40", 0.9, riga, self.MM))
+        self.assertFalse(D.spiega("ROSSI", 1.0, riga, self.MM), "una parola ignota non spiega niente")
+        self.assertFalse(D.spiega("0 0 1 0", 1.0, riga, self.MM), "cifre a caso: così un lettore legge un testo in curva")
+        self.assertFalse(D.spiega("soggiorno", 0.4, riga, self.MM), "letta male")
+        self.assertFalse(D.spiega("comune ufficio tecnico", 1.0, (0, 0, 300, 120), self.MM), "alta come un testo in curva")
+        self.assertFalse(D.spiega("il tecnico", 1.0, riga, self.MM), "un segnale forte non è mai innocuo")
+
+    def test_falsi_allarmi_la_pianta_si_riconosce_dalle_scritte(self):
+        v = lambda t, f=1.0, lettore="vision": (t, f, lettore, (0, 0, 10, 10), 0)
+        self.assertTrue(D.pianta_dalle_scritte([v("CUCINA"), v("BAGNO")]))
+        self.assertTrue(D.pianta_dalle_scritte([v("cuc."), v("rip.")]))
+        self.assertFalse(D.pianta_dalle_scritte([v("CUCINA")]), "una stanza sola non basta")
+        self.assertFalse(D.pianta_dalle_scritte([v("CUCINA"), v("BAGNO", 0.3)]), "letta male")
+        self.assertFalse(D.pianta_dalle_scritte([v("CUCINA"), v("BAGNO", 1.0, "tesseract")]))
+        self.assertFalse(D.pianta_dalle_scritte([v("CUCINA"), v("BAGNO"), v("NUOVO CATASTO EDILIZIO URBANO")]), "c'è la testata del modulo")
+        self.assertFalse(D.pianta_dalle_scritte([v("CUCINA"), v("BAGNO"), v("Agenzia delle Entrate")]))
+        self.assertFalse(D.pianta_dalle_scritte([v("Foglio 12"), v("mappale 44")]), "una mappa")
+
 
 class Catena(unittest.TestCase):
     """Dall'asta alla candidata, con letture finte al posto dei lettori."""

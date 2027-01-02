@@ -79,8 +79,9 @@ Regole aggiunte il 01/01/2027 (quale casa è in vendita):
   esito «da guardare» la pianta di quell'asta non esce mai «pronta» (Chiusdino).
 - SUBALTERNO DEL VICINO (Daniele, 02/01/2027; Posta Fibreno 4668132). Di quale casa è la pianta lo dicono solo
   l'intestazione della scheda e la riga sul margine. Un subalterno scritto dentro il riquadro del disegno, o da solo
-  lontano dall'intestazione, è di un vicino: non si attacca alla particella dell'intestazione. Fuori dal disegno
-  contano la riga che nomina il foglio e quelle che le stanno accanto, una dopo l'altra. Se l'intestazione dà un
+  lontano dall'intestazione, è di un vicino: non si attacca alla particella dell'intestazione. Conta il gruppo di
+  righe che dice foglio, particella e subalterno insieme (dovunque stia) e, fuori dal disegno, quello che nomina
+  il foglio o ha particella e subalterno nella stessa riga. Se l'intestazione dà un
   subalterno diverso dall'avviso è un altro immobile; se il subalterno dell'avviso si legge solo nel disegno o
   lontano dall'intestazione non si capisce da dove viene: «da guardare».
 - DECISIONI, «solo la prima» (Ferentino 4650020): esce la prima pianta, senza le altre accanto.
@@ -830,35 +831,47 @@ def _voci_del_catasto(t: str) -> set:
 
 def righe_dell_intestazione(righe, disegno=None) -> tuple[list, set]:
     """(le righe che dicono di quale casa è la pianta, i subalterni scritti altrove).
-    Di quale casa è la pianta lo dicono solo l'intestazione della scheda e la riga sul margine (Daniele, 02/01/2027,
-    Posta Fibreno 4668132: l'intestazione diceva subalterno 5, «Sub. 6» era scritto due volte fuori dai muri, ed era
-    il vicino; l'avviso vendeva il 6 e la pianta usciva «pronta»). Perciò:
-    - una riga dentro il riquadro del disegno non conta: lì foglio, particella e subalterno sono dei confinanti;
-    - fuori dal disegno conta la riga che nomina il foglio (l'intestazione, la riga sul margine, il titolo del
-      perito) e, con lei, le righe che le stanno accanto una dopo l'altra: «Foglio: 1», sotto «Particella: 582»,
-      sotto «Subalterno: 5». Una particella o un subalterno scritti da soli, lontano da lì, sono di un confinante
-      («part. 560» sul lato del disegno, «sub 11» in un angolo).
-    I subalterni che non contano tornano a parte: servono a dire «da guardare» quando quello dell'avviso si legge
+    Di quale casa è la pianta lo dicono solo l'intestazione della scheda, la riga sul margine e il titolo del perito
+    (Daniele, 02/01/2027, Posta Fibreno 4668132: l'intestazione diceva subalterno 5, «Sub. 6» era scritto due volte
+    fuori dai muri, ed era il vicino; l'avviso vendeva il 6 e la pianta usciva «pronta»). Le righe con foglio,
+    particella o subalterno si guardano a gruppi: stanno nello stesso gruppo quelle scritte una sotto l'altra o una
+    di seguito all'altra («Foglio: 1», sotto «Particella: 582», sotto «Subalterno: 5»). Un gruppo conta se:
+    - dice tutto, foglio, particella e subalterno: è un'intestazione, una riga sul margine o un titolo, dovunque
+      stia (un ritaglio venuto largo prende dentro anche il margine della scheda: Messina 4658301);
+    - oppure sta fuori dal riquadro del disegno e nomina il foglio, o ha particella e subalterno nella stessa riga
+      (la riga sul margine con «Foglio» letto male: Pelago 4666007).
+    Tutto il resto è di un confinante: «Sub. 6» dentro il disegno, «part. 560» sul lato, «sub 11» in un angolo. I
+    subalterni che non contano tornano a parte: servono a dire «da guardare» quando quello dell'avviso si legge
     solo lì. Una riga senza riquadro (solo testo) conta sempre: non si sa dove sta. disegno: (x0, y0, x1, y1)."""
-    fuori, altrove = [], set()
-    for r in righe:
-        if _nel_disegno(r, disegno):
-            altrove.update(m.group(1) for m in _SUB.finditer(piano(r[0])))
+    voci = [set() if isinstance(r, str) else _voci_del_catasto(r[0]) for r in righe]
+    capo = list(range(len(righe)))
+
+    def radice(k):
+        while capo[k] != k:
+            k = capo[k]
+        return k
+    con_voci = [k for k, v in enumerate(voci) if v]
+    for n, k in enumerate(con_voci):
+        for j in con_voci[:n]:
+            if righe[k][4] == righe[j][4] and _accanto(righe[k][3], righe[j][3], righe[k][4]):
+                capo[radice(k)] = radice(j)
+    gruppi = {}
+    for k in con_voci:
+        gruppi.setdefault(radice(k), []).append(k)
+    conta = set()
+    for membri in gruppi.values():
+        tutte = set().union(*(voci[k] for k in membri))
+        fuori = not any(_nel_disegno(righe[k], disegno) for k in membri)
+        if tutte >= {"f", "p", "s"} or (fuori and ("f" in tutte or any(voci[k] >= {"p", "s"} for k in membri))):
+            conta.update(membri)
+    buone, altrove = [], set()
+    for k, r in enumerate(righe):
+        if not voci[k] or k in conta:
+            if isinstance(r, str) or voci[k] or not _nel_disegno(r, disegno):
+                buone.append(r)
         else:
-            fuori.append(r)
-    voci = [set() if isinstance(r, str) else _voci_del_catasto(r[0]) for r in fuori]
-    vale = [isinstance(r, str) or not v or "f" in v for r, v in zip(fuori, voci)]
-    nuove = [k for k, v in enumerate(voci) if "f" in v]
-    while nuove:                                           # dalle righe col foglio a quelle accanto, una dopo l'altra
-        k = nuove.pop()
-        for j, r in enumerate(fuori):
-            if not vale[j] and r[4] == fuori[k][4] and _accanto(fuori[k][3], r[3], r[4]):
-                vale[j] = True
-                nuove.append(j)
-    for r, buona in zip(fuori, vale):
-        if not buona:
             altrove.update(m.group(1) for m in _SUB.finditer(piano(r[0])))
-    return [r for r, buona in zip(fuori, vale) if buona], {_n(v) for v in altrove}
+    return buone, {_n(v) for v in altrove}
 
 
 def catasto_letto(righe, disegno=None) -> set:

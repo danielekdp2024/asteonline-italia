@@ -267,6 +267,51 @@ class Didascalia(unittest.TestCase):
         self.assertEqual(D.catasto_letto(intestazione * 2), {("32", "4240", "7")}, "l'intestazione arriva una riga per voce")
         self.assertEqual(D.catasto_letto([r("CUCINA"), r("PIANO TERRA"), r("H = 2,70")] * 4), set())
 
+    def test_il_subalterno_scritto_nel_disegno_e_del_vicino(self):
+        # Posta Fibreno 4668132 (Daniele, 02/01/2027): i riquadri sono quelli letti sulla pagina vera
+        r = lambda t, b, verso=0: (t, 1.0, "vision", b, verso)
+        disegno = (362, 1493, 2169, 2480)
+        pagina = [r("Foglio: 1", (900, 436, 1105, 487)), r("Particella: 582", (817, 491, 1150, 537)), r("Subalterno: 5", (817, 536, 1105, 583)),
+                  r("Sub. 6", (1286, 1748, 1392, 1786)), r("Sub. 6", (2013, 2096, 2111, 2126)),
+                  r("Particella 582 - Subalterno 5 >", (2338, 1415, 2406, 1703), 270)] * 2
+        self.assertEqual(D.catasto_letto(pagina, disegno), {("1", "582", "5")}, "vale l'intestazione, non il «Sub. 6» del disegno")
+        self.assertEqual(D.righe_dell_intestazione(pagina, disegno)[1], {"5", "6"}, "il 6 del disegno, e il 5 del pezzo di riga sul margine letto senza foglio")
+        self.assertEqual(D.catasto_letto(pagina), {("1", "582", "5")}, "anche senza riquadro: «Sub. 6» non sta accanto alla particella")
+        avviso = {"catasto": {("1", "582", "6")}}
+        e = {"catasto": D.catasto_letto(pagina, disegno), "sub_disegno": ["6"]}
+        self.assertEqual(D.certezza(e, avviso)[0], "altra", "l'intestazione dà un altro subalterno: è un altro immobile")
+        # l'intestazione non si legge, e il subalterno dell'avviso c'è solo nel disegno: non si sa da dove viene
+        solo_disegno = [x for x in pagina if x[0].startswith("Sub.")]
+        e = {"catasto": D.catasto_letto(solo_disegno, disegno), "sub_disegno": ["6"]}
+        self.assertEqual(e["catasto"], set())
+        c, perche = D.certezza(e, avviso)
+        self.assertEqual(c, "incerta")
+        self.assertIn("solo nel disegno o lontano dall'intestazione", perche)
+        # l'intestazione dà foglio e particella, il subalterno si legge solo nel disegno: lo stesso
+        e = {"catasto": {("1", "582", "")}, "sub_disegno": ["6"]}
+        self.assertIn("solo nel disegno", D.certezza(e, avviso)[1])
+        # un subalterno da solo, fuori dal disegno ma lontano dall'intestazione, non si attacca alla particella
+        lontano = [r("Foglio: 1", (900, 436, 1105, 487)), r("Particella: 582", (817, 491, 1150, 537)), r("Sub. 6", (300, 3300, 400, 3340))] * 2
+        self.assertEqual(D.catasto_letto(lontano, disegno), {("1", "582", "")})
+        # la stessa intestazione scritta di fianco (pagina girata): le voci stanno una accanto all'altra
+        girata = [r("Foglio: 1", (436, 900, 487, 1105), 90), r("Particella: 582", (380, 817, 430, 1150), 90), r("Subalterno: 5", (330, 817, 378, 1105), 90)] * 2
+        self.assertEqual(D.catasto_letto(girata, (1493, 362, 2480, 2169)), {("1", "582", "5")})
+        # una riga dentro il disegno con foglio e mappale è del confinante (Legnano: «altra u.i.u. foglio 37 mapp. 1»)
+        vicino = [r("Foglio: 36", (900, 436, 1105, 487)), r("Particella: 10", (817, 491, 1150, 537)), r("Subalterno: 710", (817, 536, 1105, 583)),
+                  r("ALTRA U.I.U. FOGLIO 37 MAPP. 1", (500, 1800, 900, 1840))] * 2
+        self.assertEqual(D.catasto_letto(vicino, disegno), {("36", "10", "710")})
+        # una particella scritta da sola a lato del disegno, fuori dal riquadro, è di un confinante (4659779)
+        perito = [r("Foglio 61 - Part. 316 - Sub. 3", (1610, 541, 2467, 646)), r("Part. 560", (1004, 1530, 1113, 1992), 270),
+                  r("Part. 734", (1800, 2388, 2272, 2519))] * 2
+        self.assertEqual(D.catasto_letto(perito, (1078, 971, 3027, 2394)), {("61", "316", "3")})
+        # il titolo del perito su due righe: la seconda, senza foglio, sta sotto la prima (4667726)
+        due_righe = [r("FOGLIO 22 PART. 76 SUB 9", (794, 506, 1701, 597)), r("PART.LLA 183 - SUB. 1", (877, 710, 1610, 802))] * 2
+        self.assertEqual(D.catasto_letto(due_righe, (465, 917, 1973, 2656)), {("22", "76", "9"), ("22", "183", "1")})
+        self.assertEqual(D.identificativi("foglio 22 part. lla 183 sub. 1"), {("22", "183", "1")})
+        # un pezzo della riga sul margine letto senza il foglio non conta: resta l'intestazione
+        pezzo = [r("582 - Subalterno 7 >", (2338, 1415, 2406, 1703), 270)] * 2
+        self.assertEqual(D.catasto_letto(pagina[:3] * 2 + pezzo, disegno), {("1", "582", "5")})
+
     def test_le_quattro_parole_recuperate(self):
         for parola in ("MONOLOCALE", "rilevato", "Ricovero", "passo"):
             self.assertTrue(D.nota(D.piano(parola)), parola)
@@ -902,6 +947,10 @@ class Catena(unittest.TestCase):
         riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO)
         self.assertEqual(riga["esito"], "pronta", riga)
         self.assertEqual(sorted(p.name for p in self.uscita.glob("*.png")), ["111.png", "111_2.png", "111_3.png"])
+        # Ferentino 4650020 (Daniele, 02/01/2027): con la decisione «solo la prima» le altre non escono
+        riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=self.AVVISO, decisione={"esito": "solo la prima"})
+        self.assertEqual((riga["esito"], riga["altre_piante"]), ("pronta", ""), riga)
+        self.assertEqual(sorted(p.name for p in self.uscita.glob("*.png")), ["111.png"])
 
     def test_doues_solo_l_interrato_di_una_casa_che_ha_altri_piani(self):
         """Doues 4659381: passava la pianta del solo interrato; la casa è anche a piano terra e primo."""
@@ -1061,6 +1110,10 @@ class Catena(unittest.TestCase):
         self.assertFalse((self.uscita / "111.png").exists())
         self.assertEqual(D.leggi_decisioni(self.base / "non_c_e.tsv"), {})
         self.assertEqual(D.leggi_decisioni()["4663372"]["esito"], "da guardare", "il file accanto al programma")
+        decise = D.leggi_decisioni()
+        for asta in ("4668132", "4673947", "4664200", "4666013", "4665414", "4676834"):    # Daniele, 02/01/2027
+            self.assertEqual(decise[asta]["esito"], "da guardare", asta)
+        self.assertEqual(decise["4650020"]["esito"], "solo la prima")
 
     def test_una_pagina_indicata_a_mano_resta_pronta_con_la_nota(self):
         """Latina 4649239: la pagina l'ha scelta una persona; il piano decimo (il lastrico) resta una nota."""
@@ -1110,12 +1163,41 @@ class Catena(unittest.TestCase):
             riga = D.in_un_processo("222", [])
             self.assertEqual((riga["asta"], riga["esito"]), ("222", "mancante"))
             self.assertEqual(set(riga), set(D.CAMPI))
-            subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, -6, stdout="", stderr="abort")
+            # il processo si ferma prima della riga: si riprova una volta, poi «da guardare», mai «scartata»
+            chiamate = []
+            subprocess.run = lambda *a, **k: (chiamate.append(1), subprocess.CompletedProcess(a, -4, stdout="", stderr="abort"))[1]
+            (self.uscita / "da_guardare").mkdir(parents=True, exist_ok=True)
+            (self.uscita / "222.png").write_bytes(b"x")                        # un'immagine rimasta a metà
+            riga = D.in_un_processo("222", ["--uscita", str(self.uscita)])
+            self.assertEqual(len(chiamate), 2)
+            self.assertEqual(riga["esito"], "da guardare")
+            self.assertIn("errore: il processo dell'asta si è fermato", riga["motivo"])
+            self.assertFalse((self.uscita / "222.png").exists(), "senza la riga l'immagine non è controllata: via")
+            # cade la prima volta e arriva la seconda: vale la riga
+            esiti = [subprocess.CompletedProcess((), -4, stdout="", stderr=""), subprocess.CompletedProcess((), 0, stdout=linea + "\n", stderr="")]
+            subprocess.run = lambda *a, **k: esiti.pop(0)
+            self.assertEqual(D.in_un_processo("222", [])["esito"], "mancante")
+            # non finisce in un'ora: non si riprova, «da guardare»
+            chiamate.clear()
+
+            def lenta(*a, **k):
+                chiamate.append(1)
+                raise subprocess.TimeoutExpired(a, 1)
+            subprocess.run = lenta
             riga = D.in_un_processo("222", [])
-            self.assertEqual(riga["esito"], "scartata")
-            self.assertIn("si è fermato", riga["motivo"])
+            self.assertEqual((len(chiamate), riga["esito"]), (1, "da guardare"))
+            self.assertIn("non è finita in un'ora", riga["motivo"])
         finally:
             subprocess.run = vero
+
+    def test_il_processo_di_un_asta_consegna_la_riga_e_si_chiude_di_netto(self):
+        import os
+        import subprocess
+        r = subprocess.run([sys.executable, D.__file__, "--una", "222", "--uscita", str(self.uscita)], capture_output=True, text=True,
+                           env=dict(os.environ, ASTE_PULIZIA=str(self.base)), timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr[-300:])
+        self.assertTrue(r.stdout.strip().splitlines()[-1].startswith("RIGA\t"), r.stdout[-200:])
+        self.assertIn("os._exit(codice)", Path(D.__file__).read_text())
 
     def test_scartata_non_scrive_niente_e_dice_il_motivo_senza_il_nome(self):
         self.letture("CAMERA", prima="ROSSI MARIO")
@@ -1463,6 +1545,68 @@ class ConILettori(unittest.TestCase):
         im = self.casa().rotate(-90, expand=True)                              # girata di 90 gradi in senso orario
         self.assertEqual(D.verso_delle_scritte(D.leggi(im, tesseract=False)), 90)
         self.assertEqual(D.verso_delle_scritte(D.leggi(self.casa(), tesseract=False)), 0)
+
+
+# Pagine vere che devono restare fermate (Daniele, 02/01/2027): guardate a occhio nel campione del giro sulle 2.162,
+# dopo la prima pulizia portano ancora il nome di una persona o un timbro. Qualunque regola si allenti, queste non
+# passano. Qui ci sono solo i numeri dell'asta e della pagina: che cosa c'è scritto non si riporta.
+FERMATE = {
+    "4654169": ["planimetria-1_s1.jpg"],                            # un nome in fondo alla pagina
+    "4662578": ["planimetria-1_s1.jpg", "planimetria-1_s2.jpg"],    # il nome del tecnico nell'intestazione
+    "4663428": ["planimetria-1_s1.jpg", "planimetria-1_s2.jpg"],    # il nome del tecnico; una mappa con un nome a margine
+    "4668605": ["planimetria-1_s1.jpg"],                            # timbro del tecnico e nome a mano
+    "4654678": ["planimetria-1_s2.jpg"],                            # timbro in parte leggibile
+    "4673595": ["planimetria-1_s1.jpg"],                            # timbro tondo in parte visibile
+    "4677414": ["planimetria-2_s1.jpg"],                            # timbro e firma del tecnico
+}
+
+
+def _pagine_vere(asta):
+    """[(pagina pulita, originali)] per le pagine di FERMATE che ci sono su questo Mac (l'archivio non sta nel repo)."""
+    try:
+        trovate, ultimo, originali = [], None, []
+        for percorso, allegato in D.pagine_pulite(asta, D.leggi_registro()):
+            if allegato != ultimo:
+                originali, ultimo = D._originali(asta, allegato), allegato
+            if percorso.name in FERMATE[asta]:
+                trovate.append((percorso, originali))
+        return trovate
+    except Exception:
+        return []
+
+
+@unittest.skipUnless(_vision_c_e(), "serve Vision (macOS)")
+class RestanoFermate(unittest.TestCase):
+    """Una prova per ogni asta di FERMATE: le sue pagine con nomi o timbri escono «scartata»."""
+
+    def ferma(self, asta):
+        pagine = _pagine_vere(asta)
+        if len(pagine) < len(FERMATE[asta]):
+            self.skipTest("le pagine pulite dell'asta %s non sono su questo Mac" % asta)
+        for percorso, originali in pagine:
+            e = D.esamina(Image.open(percorso), originali, luoghi=D.luoghi_di(percorso.parent.parent.name))
+            self.assertEqual(e["esito"], "scartata", "%s %s è passata" % (asta, percorso.name))
+
+    def test_4654169_nome_in_fondo_alla_pagina(self):
+        self.ferma("4654169")
+
+    def test_4662578_nome_del_tecnico_nell_intestazione(self):
+        self.ferma("4662578")
+
+    def test_4663428_nome_del_tecnico_e_mappa_con_un_nome(self):
+        self.ferma("4663428")
+
+    def test_4668605_timbro_del_tecnico_e_nome_a_mano(self):
+        self.ferma("4668605")
+
+    def test_4654678_timbro_in_parte_leggibile(self):
+        self.ferma("4654678")
+
+    def test_4673595_timbro_tondo(self):
+        self.ferma("4673595")
+
+    def test_4677414_timbro_e_firma(self):
+        self.ferma("4677414")
 
 
 if __name__ == "__main__":

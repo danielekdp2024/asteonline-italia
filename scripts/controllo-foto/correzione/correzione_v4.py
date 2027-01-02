@@ -289,6 +289,45 @@ RIFLESSO = re.compile(r"rifless", re.I)
 SACRO = re.compile(r"sacr|santin|madonna|ges[uù]\b|cristo|religios|\bsant[oa]\b|padre pio|crocifiss|icona|immaginett|"
                    r"vergine|angel[oi]\b", re.I)
 STATUA = re.compile(r"statu", re.I)
+# Daniele, 2/1/2027 notte («IMMAGINI SACRE E PERSONE VERE», punto 1): la parola sacra conta solo se dice che l'immagine
+# stessa è sacra. Non contano le parole negate («non è un santino») né gli oggetti vicini («accanto a una statua della
+# Madonna», «alle spalle un crocifisso», «bambina con abito religioso»). Con «forse», «potrebbe»… è un dubbio.
+NEGATA = re.compile(r"\b(non|né|ne|nessun[oa]?|senza|neanche|nemmeno|neppure)\b", re.I)
+VICINA = re.compile(r"\b(accanto|vicin[oa]|spalle|dietro|davanti|sopra|sotto|fianco|sfondo|parete|muro|con|tiene|"
+                    r"regge|stringe|in mano|indoss\w*|abit[oi]|vestit\w*|collan\w*|medaglie\w*|appes[oa]|tra|fra|"
+                    r"presso|verso|sul|sulla|sui|sulle|nel|nella|davant\w*)\b", re.I)
+DUBBIA = re.compile(r"\b(forse|potrebb\w*|sembr\w*|par(e|rebbe|iono)|probabil\w*|dubbi\w*|incert\w*|presumibil\w*|"
+                    r"ipotes\w*|non chiar\w*|non si capisce|difficile dire|simile)\b|\?", re.I)
+# tipo di risposta: ogni riquadro ricorda quale controllo l'ha dato (prima = controllo sull'originale, r1, r2… = i
+# ricontrolli sul DOPO); due riquadri dello stesso controllo sono sempre due persone o due immagini
+def controllo_di(p):
+    return p.get("_controllo") or ("dopo" if p.get("dal_dopo") else "prima")
+
+
+def sacro_dalla_nota(testo):
+    """«si» se la nota dice con certezza che l'immagine stessa è sacra, «dubbio» se lo dice con un dubbio, None se non
+    lo dice (parola negata, oggetto vicino o nessuna parola sacra). Si guarda ogni frase per conto suo."""
+    esito = None
+    for fr in re.split(r"[.;:\n]|,\s*(?=[a-zà-ù]+\s)", testo or ""):
+        for m in SACRO.finditer(fr):
+            prima = fr[:m.start()]
+            if NEGATA.search(prima) or VICINA.search(prima[-40:]):
+                continue
+            if DUBBIA.search(fr):
+                esito = esito or "dubbio"
+            else:
+                return "si"
+    return esito
+
+
+def immagine_sacra(p):
+    """Immagine sacra certa: non si copre. Solo un quadro, poster o statua (una persona vera o una foto di famiglia non
+    è mai un'immagine sacra, Daniele 2/1/2027 notte, punto 1a)."""
+    return bool(p.get("sacro")) and p.get("tipo") not in VERI
+
+
+def sacro_in_dubbio(p):
+    return bool(p.get("sacro_dubbio")) and p.get("tipo") != "persona_vera" and not immagine_sacra(p)
 
 
 def annota_persone(e):
@@ -301,16 +340,31 @@ def annota_persone(e):
     nota = e.get("nota") or ""
     pp = e.get("persone", []) or []
     for p in pp:
-        propria = " ".join([p.get("zoom_foto_nota") or "", p.get("zoom_nota") or "", p.get("nota") or "",
-                            p.get("descrizione") or ""])
-        if SACRO.search(propria):
+        p.pop("sacro", None), p.pop("sacro_dubbio", None)
+    for p in pp:
+        if p.get("tipo") == "persona_vera":
+            continue                     # una persona vera non è mai un'immagine sacra (punto 1a)
+        s_ = p.get("immagine_sacra")     # risposta a parte del controllo, nei giri nuovi (punto 1e)
+        if s_ not in ("si", "no", "dubbio"):
+            s_ = sacro_dalla_nota(" . ".join([p.get("zoom_foto_nota") or "", p.get("zoom_nota") or "",
+                                              p.get("nota") or "", p.get("descrizione") or ""]))
+        if s_ == "si" and p.get("tipo") != "foto_di_famiglia":
             p["sacro"] = True
-    # la stessa immagine sacra descritta da un altro controllo senza nota (tipo diverso, stesso punto)
-    sacri = [p["viso"] for p in pp if p.get("sacro") and p.get("viso")]
+        elif s_ in ("si", "dubbio"):     # foto di famiglia data per sacra: i controlli non sono d'accordo, si guarda
+            p["sacro_dubbio"] = True
+    # il segno passa solo allo stesso viso visto da un ALTRO controllo (punto 1d), mai a una persona vicina
+    segnati = [p for p in pp if (p.get("sacro") or p.get("sacro_dubbio")) and p.get("viso")]
     for p in pp:
         v = p.get("viso")
-        if not p.get("sacro") and v and any(_centro_in(v, q, 1.5) for q in sacri):
-            p["sacro"] = True
+        if not v or p.get("tipo") == "persona_vera" or p.get("sacro") or p.get("sacro_dubbio"):
+            continue
+        for q in segnati:
+            if controllo_di(q) == controllo_di(p) or not stesso_viso(v, q["viso"]):
+                continue
+            if q.get("sacro") and p.get("tipo") != "foto_di_famiglia":
+                p["sacro"] = True
+            else:
+                p["sacro_dubbio"] = True
     for p in pp:
         n = " ".join([nota, p.get("zoom_foto_nota") or "", p.get("zoom_nota") or ""])
         if p.get("tipo") == "quadro_poster_o_statua" and p.get("aspetto_fotografico") != "si" and STATUA.search(n):
@@ -319,6 +373,12 @@ def annota_persone(e):
                 and RIFLESSO.search(n)):
             p["riflesso"] = True
     return e
+
+
+def stesso_viso(v, q):
+    """Due riquadri (millesimi) dello stesso viso: si sovrappongono molto o il centro dell'uno cade nell'altro."""
+    ta, tb = (v[0], v[1], v[2] - v[0], v[3] - v[1]), (q[0], q[1], q[2] - q[0], q[3] - q[1])
+    return R._iou(ta, tb) > 0.3 or _centro_in(v, q) or _centro_in(q, v)
 
 
 def _centro_in(v, q, k=1.0):
@@ -334,13 +394,13 @@ def foto_in_cornice(p):
     scoperta): un viso in un quadro, poster o statua che ha l'aspetto di una fotografia si copre come una foto di
     famiglia, anche se è una stampa d'epoca; nel dubbio si copre. Basta che lo dica un controllo (aspetto_fotografico
     del controllo o del ricontrollo, zoom_foto del ritaglio ingrandito). Dipinti, disegni, santini e statue no."""
-    return (p.get("tipo") == "quadro_poster_o_statua" and not p.get("statuetta") and not p.get("sacro")
-            and (p.get("aspetto_fotografico") in FOTOGRAFICO or p.get("zoom_foto") in FOTOGRAFICO))
+    return (p.get("tipo") == "quadro_poster_o_statua" and not p.get("statuetta") and not immagine_sacra(p)
+            and not sacro_in_dubbio(p) and (p.get("aspetto_fotografico") in FOTOGRAFICO or p.get("zoom_foto") in FOTOGRAFICO))
 
 
 def da_coprire_come_foto(p):
     """Persona vera, foto di famiglia o ritratto fotografico in cornice: il viso si tratta come una persona."""
-    return (p.get("tipo") in VERI and not p.get("sacro")) or foto_in_cornice(p)
+    return (p.get("tipo") in VERI and not sacro_in_dubbio(p)) or foto_in_cornice(p)
 
 
 def dipinto_sicuro(p):
@@ -357,7 +417,7 @@ def viso_ancora(p):
     su quel viso (sicuro: false). È la regola del giudizio sul DOPO (problemi): lì «non riconoscibile, sicuro» vuol dire
     di solito che il viso l'abbiamo già sfocato noi; se la testa è stata presa senza Apple Vision decide il ritaglio
     ingrandito PRIMA/DOPO (zoom_visi)."""
-    if p.get("tipo") not in VERI or p.get("riflesso") or p.get("sacro"):
+    if p.get("tipo") not in VERI or p.get("riflesso") or sacro_in_dubbio(p):
         return False
     return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True or p.get("sicuro") is False
 
@@ -368,7 +428,7 @@ def viso_da_coprire(p):
     Eccezione (regola di Daniele): persona di spalle o con il viso già coperto (campo di_spalle del controllo), la foto
     non si tocca. Vale per le persone viste da Haiku sulla foto ORIGINALE: quelle dei ricontrolli sul DOPO (dal_dopo)
     seguono viso_ancora, perché lì il viso «non riconoscibile» è di solito quello già sfocato."""
-    if p.get("riflesso") or p.get("sacro"):
+    if p.get("riflesso") or immagine_sacra(p) or sacro_in_dubbio(p):
         return False
     if viso_ancora(p) or foto_in_cornice(p):
         return True
@@ -389,8 +449,11 @@ def escludi_volti(e, H, W):
     tenere = [box_px(p["viso"], H, W, 1.0) for p in pp if da_coprire_come_foto(p)]
     out = []
     for p in pp:
-        if p.get("sacro"):              # immagine sacra (2/1/2027 sera): i suoi visi non si toccano mai
-            out.append(box_px(p["viso"], H, W, 1.3))
+        if immagine_sacra(p) or sacro_in_dubbio(p):   # immagine sacra, certa o in dubbio: Vision non la copre
+            b = box_px(p["viso"], H, W, 1.3)
+            # ma non dove c'è una persona vera (santino accanto a una persona): lì Vision serve
+            if not any(_si_toccano(b, t) for t in tenere):
+                out.append(b)
             continue
         if not ((p.get("tipo") == "in_tv_o_schermo" and p.get("sicuro") is not False) or dipinto_sicuro(p)):
             continue
@@ -622,6 +685,9 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         molto o il centro dell'uno cade nell'altro (4681051/42142)."""
         a_, b_ = rq[i], rq[j]
         ta, tb = (a_[0], a_[1], a_[2] - a_[0], a_[3] - a_[1]), (b_[0], b_[1], b_[2] - b_[0], b_[3] - b_[1])
+        # Daniele, 2/1/2027 notte, punto 2: due persone viste dallo STESSO controllo sono sempre due persone
+        if i != j and controllo_di(candidati[i]) == controllo_di(candidati[j]):
+            return False
         return i == j or R._iou(ta, tb) > 0.3 or R.dentro(ta, b_) or R.dentro(tb, a_)
 
     prese = []            # (zona, persona): una zona data a una persona non vale per un'altra
@@ -637,8 +703,16 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
 
     zone, usati, lasciate = [], set(), []
     for p in pp:
-        if p.get("sacro"):
+        if immagine_sacra(p):
             lasciate.append("immagine sacra (santino, libro, giornale o rivista)")
+            if p.get("viso"):
+                lasciati.append(riquadro(p))
+            continue
+        if sacro_in_dubbio(p):
+            # Daniele, 2/1/2027 notte, punto 1c: forse un'immagine sacra, non si copre e la foto si guarda
+            if p.get("viso") and riquadro(p)[2] >= R.LARGHEZZA_VISO and avvisi is not None:
+                avvisi.append(f"forse un'immagine sacra, non coperta: da guardare (riquadro di {riquadro(p)[2]} px)")
+            lasciate.append("forse un'immagine sacra (da guardare)")
             if p.get("viso"):
                 lasciati.append(riquadro(p))
             continue
@@ -982,7 +1056,7 @@ def togli_oggetti(a, ogg, larga, fatto, sfocati, e=None):
     if not ogg:
         return a
     gia = [tuple(z[:4]) for z in sfocati.get("visi", [])]
-    sacre = [box_px(q["viso"], H, W, 1.5) for q in (e or {}).get("persone", []) or [] if q.get("sacro") and q.get("viso")]
+    sacre = [box_px(q["viso"], H, W, 1.5) for q in (e or {}).get("persone", []) or [] if (immagine_sacra(q) or sacro_in_dubbio(q)) and q.get("viso")]
     nuovi = []
     for p in ogg.get("appese", []):
         if _persona_dentro(p["box"], e, sfocati.get("perito"), H, W):
@@ -1553,6 +1627,11 @@ def problemi(e, residui=None, locali=None, zone_visi=None, zone_zoom=None, visi_
           and not gia_sfocato(p.get("viso"), zva) and not gia_sfocato(p.get("viso"), vp)]
     if rf:
         out.append(f"ritratto fotografico in cornice non coperto ({len(rf)})")
+    sd = [p for p in e.get("persone", []) if sacro_in_dubbio(p) and p.get("viso") and not (
+        forma and box_px(p["viso"], forma[0], forma[1], 1.0)[2] - box_px(p["viso"], forma[0], forma[1], 1.0)[0]
+        < R.LARGHEZZA_VISO)]
+    if sd:
+        out.append(f"forse un'immagine sacra: non coperta, da guardare ({len(sd)})")
     if visi_non_verificati:
         out.append(f"viso non trovato con certezza: sagoma della persona non trovata vicino al riquadro ({visi_non_verificati})")
     if visi_zoom and e["tipo"] == "foto":
@@ -1803,14 +1882,14 @@ def correggi_fase(cart, n, solo=None):
                 # che aveva visto nel PRIMA, e maschere più larghe
                 a = C.carica(path)
                 base_e = dict(e)
-                for rr in ric_tutti:
+                for kr, rr in enumerate(ric_tutti, 1):
                     x = rr.get(i)
                     if x:
                         annota_persone(x)      # riflessi e statuette secondo la nota di quel ricontrollo
                         for k in ("marchi", "persone", "targhe", "nomi", "cartelli"):
                             nuovi = x.get(k) or []
                             if k == "persone":       # viste sul DOPO: «non riconoscibile» è di solito già sfocato
-                                nuovi = [dict(q, dal_dopo=True) for q in nuovi]
+                                nuovi = [dict(q, dal_dopo=True, _controllo=f"r{kr}") for q in nuovi]
                             base_e[k] = (base_e.get(k) or []) + nuovi
             try:
                 esc = escludi_volti(base_e, *a.shape[:2])

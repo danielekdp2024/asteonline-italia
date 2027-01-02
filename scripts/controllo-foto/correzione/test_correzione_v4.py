@@ -534,27 +534,117 @@ class VisoETargaAMeta(unittest.TestCase):
         H, W = 800, 1000
         a = np.full((H, W, 3), 150, np.uint8)
         pp = [{"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [475, 410, 497, 438]},
-              {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [468, 405, 500, 445]}]
+              {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [468, 405, 500, 445],
+               "dal_dopo": True, "_controllo": "r1"}]
         fatto, sf, sv, pe, la, av = [], [], [], [], [], []
         V.togli_persone(a, esito(pp), False, fatto, [{"box": (475, 330, 20, 22)}], sf, sv, pe, la, av)
         self.assertEqual(len(sf), 1)
         self.assertEqual((sv, av), ([], []))
 
-    def test_27702_immagine_sacra_sul_giornale_non_si_copre(self):
-        H, W = 800, 1000
+    def _uno(self, pp, volti, H=800, W=1000, ritaglio=None):
         a = np.full((H, W, 3), 150, np.uint8)
+        orig = V.volti_nel_riquadro
+        V.volti_nel_riquadro = ritaglio or (lambda a_, b: [])
+        try:
+            e = esito(pp)
+            V.annota_persone(e)
+            fatto, sf, sv, pe, la, av = [], [], [], [], [], []
+            b = V.togli_persone(a, e, False, fatto, [{"box": v} for v in volti], sf, sv, pe, la, av)
+        finally:
+            V.volti_nel_riquadro = orig
+        passo = {"visi_perito": V.millesimi(pe, H, W), "visi_lasciati": V.millesimi(la, H, W), "forma": [H, W],
+                 "visi_non_verificati": sum(1 for t in sv if t is None), "scartati_scoperti": av,
+                 "zone_visi": V.millesimi(sf, H, W)}
+        return a, b, fatto, sf, av, V.problemi_passo(esito([]), passo)
+
+    def test_27702_forse_sacra_da_guardare_senza_copertura(self):
+        # Daniele, 2/1/2027 notte, punto 1c: «forse un'immagine sacra» → da guardare, con il motivo, senza copertura
         pp = [{"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "aspetto_fotografico": "si", "sicuro": False,
                "viso": [550, 715, 615, 745], "zoom_foto": "dubbio",
                "zoom_foto_nota": "Un viso femminile velato su un foglio stampato, forse un'immagine sacra o santino"},
-              {"tipo": "foto_di_famiglia", "viso_riconoscibile": False, "di_spalle": True, "aspetto_fotografico": "dubbio",
-               "sicuro": False, "viso": [557, 708, 608, 753], "dal_dopo": True}]
-        e = esito(pp)
-        fatto, sf, sv, pe, la, av = [], [], [], [], [], []
-        b = V.togli_persone(a, e, False, fatto, [{"box": (560, 540, 60, 60)}], sf, sv, pe, la, av)
+              {"tipo": "foto_di_famiglia", "viso_riconoscibile": False, "aspetto_fotografico": "dubbio",
+               "sicuro": False, "viso": [557, 708, 608, 753], "dal_dopo": True, "_controllo": "r1"}]
+        a, b, fatto, sf, av, pr = self._uno(pp, [(560, 540, 60, 60)])
         self.assertTrue(np.array_equal(a, b))
-        self.assertEqual((sf, av), ([], []))
-        self.assertIn("immagine sacra", " ".join(fatto))
-        self.assertEqual(V.problemi(esito(pp), forma=(H, W)), [])
+        self.assertEqual(sf, [])
+        self.assertTrue(av and all("sacra" in x for x in av), av)
+        self.assertTrue(pr)
+        self.assertTrue(any("sacra" in x for x in V.problemi(esito(pp), forma=(800, 1000))))
+
+    def test_santino_certo_non_si_copre(self):
+        pp = [{"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "aspetto_fotografico": "no", "sicuro": True,
+               "viso": [300, 300, 400, 425], "zoom_foto_nota": "santino con la Madonna"}]
+        a, b, fatto, sf, av, pr = self._uno(pp, [(320, 260, 60, 60)])
+        self.assertEqual((sf, av, pr), ([], [], []))
+        self.assertEqual(V.problemi(esito(pp), forma=(800, 1000)), [])
+
+    def test_persone_vere_con_parole_sacre_si_coprono(self):
+        # Daniele, 2/1/2027 notte, punto 1a e 1b: viso di 100 px riconoscibile, Vision lo trova
+        casi = [("persona_vera", "alle spalle un crocifisso"),
+                ("foto_di_famiglia", "non è un santino né un'immagine sacra"),
+                ("foto_di_famiglia", "prima comunione, bambina con abito religioso"),
+                ("foto_di_famiglia", "un signore accanto a una statua della Madonna")]
+        for tipo, nota in casi:
+            pp = [{"tipo": tipo, "viso_riconoscibile": True, "sicuro": True, "aspetto_fotografico": "si",
+                   "viso": [300, 300, 400, 425], "zoom_foto_nota": nota, "nota": nota}]
+            a, b, fatto, sf, av, pr = self._uno(pp, [(310, 250, 80, 80)])
+            self.assertEqual(len(sf), 1, (tipo, nota, fatto))
+            self.assertFalse(np.array_equal(a, b), nota)
+            self.assertEqual(V.problemi(esito(pp), forma=(800, 1000)) != [], True, nota)   # sul PRIMA: si vede
+
+    def test_santino_con_persona_vera_accanto(self):
+        # riquadri a 20 pixel: il santino resta, la persona vera si copre
+        pp = [{"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "aspetto_fotografico": "no", "sicuro": True,
+               "viso": [300, 300, 400, 425], "zoom_foto_nota": "santino di padre Pio"},
+              {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [420, 300, 520, 425]}]
+        self.assertEqual(V.escludi_volti(esito(pp), 800, 1000)[0][2] < 420, True)
+        a, b, fatto, sf, av, pr = self._uno(pp, [(320, 250, 60, 60), (430, 250, 80, 80)])
+        self.assertEqual(len(sf), 1, fatto)
+        self.assertGreater(sf[0][0], 415)                 # la copertura cade sulla persona vera
+        self.assertEqual((av, pr), ([], []))
+
+    def test_segno_sacro_solo_allo_stesso_viso_di_un_altro_controllo(self):
+        # punto 1d: il segno non passa alla persona vicina dello stesso controllo; passa allo stesso viso del ricontrollo
+        santo = {"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "aspetto_fotografico": "no",
+                 "sicuro": True, "viso": [300, 300, 400, 425], "zoom_foto_nota": "immagine della Madonna"}
+        vicina = {"tipo": "foto_di_famiglia", "viso_riconoscibile": True, "sicuro": True, "aspetto_fotografico": "si",
+                  "viso": [420, 300, 520, 425]}
+        e = V.annota_persone(esito([dict(santo), dict(vicina)]))
+        self.assertTrue(V.immagine_sacra(e["persone"][0]))
+        self.assertFalse(e["persone"][1].get("sacro") or e["persone"][1].get("sacro_dubbio"))
+        e = V.annota_persone(esito([dict(santo), dict(vicina, viso=[305, 300, 405, 425], dal_dopo=True, _controllo="r1")]))
+        self.assertTrue(V.sacro_in_dubbio(e["persone"][1]))      # foto di famiglia data per sacra: si guarda
+        e = V.annota_persone(esito([dict(santo), dict(santo, zoom_foto_nota="", dal_dopo=True, _controllo="r1")]))
+        self.assertTrue(V.immagine_sacra(e["persone"][1]))
+        e = V.annota_persone(esito([dict(santo), dict(vicina, tipo="persona_vera", viso=[305, 300, 405, 425],
+                                                      dal_dopo=True, _controllo="r1")]))
+        self.assertFalse(e["persone"][1].get("sacro") or e["persone"][1].get("sacro_dubbio"))
+
+    def test_nota_sacra(self):
+        self.assertEqual(V.sacro_dalla_nota("santino con la Madonna"), "si")
+        self.assertEqual(V.sacro_dalla_nota("forse un'immagine sacra"), "dubbio")
+        self.assertEqual(V.sacro_dalla_nota("potrebbe essere un santino"), "dubbio")
+        self.assertIsNone(V.sacro_dalla_nota("non è un santino né un'immagine sacra"))
+        self.assertIsNone(V.sacro_dalla_nota("un signore accanto a una statua della Madonna"))
+        self.assertIsNone(V.sacro_dalla_nota("alle spalle un crocifisso"))
+        self.assertIsNone(V.sacro_dalla_nota("prima comunione, bambina con abito religioso"))
+
+    def test_due_visi_sovrapposti(self):
+        # Daniele, 2/1/2027 notte, punto 2: visi di 100 px spostati di 30 e 50, Vision ne trova uno
+        for sp in (30, 50):
+            for ritaglio in (False, True):
+                p1 = {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [300, 300, 400, 400]}
+                p2 = dict(p1, viso=[300 + sp, 300, 400 + sp, 400])
+                v = (300 + sp + 10, 245, 80, 70)          # solo il viso della seconda (y in pixel: 240-320)
+                rit = (lambda a_, b: [v] if b[0] <= v[0] and v[0] + v[2] <= b[2] else []) if ritaglio else None
+                volti = [] if ritaglio else [v]
+                # stesso controllo: sono due persone, la prima resta scoperta → da guardare
+                a, b, fatto, sf, av, pr = self._uno([p1, dict(p2)], volti, ritaglio=rit)
+                self.assertTrue(pr, (sp, ritaglio, fatto))
+                # controlli diversi: è la stessa persona, un viso basta
+                a, b, fatto, sf, av, pr = self._uno([p1, dict(p2, dal_dopo=True, _controllo="r1")], volti, ritaglio=rit)
+                self.assertEqual(len(sf), 1, (sp, ritaglio, fatto))
+                self.assertEqual(pr, [], (sp, ritaglio, fatto))
 
     def test_targa_senza_veicolo_non_si_copre(self):
         loc = {"oggetti": {"veicoli": []}}

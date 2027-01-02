@@ -131,6 +131,14 @@ def una(g, dati, i, atteso=None):
     for rr in RR:        # il tipo (foto, pagina, Google, mappa) come lo vede l'ultimo ricontrollo del DOPO
         if (rr.get(i) or {}).get("tipo"):
             giud["tipo"] = rr[i]["tipo"]
+    # 2/1/2027 sera: le risposte salvate vengono dalla foto ORIGINALE o dal DOPO di un giro vecchio. Un viso che in
+    # questa prova cade su una zona sfocata adesso (riquadro di Haiku col centro nella zona allargata di metà) è coperto:
+    # nel giro vero lo giudica il ricontrollo del DOPO nuovo. Si conta a parte e si guarda a occhio nel PDF.
+    zv = [[z[0] - (z[2] - z[0]) / 2, z[1] - (z[3] - z[1]) / 2, z[2] + (z[2] - z[0]) / 2, z[3] + (z[3] - z[1]) / 2]
+          for z in V.millesimi(sf["visi"], H, W)]
+    tutte = giud.get("persone") or []
+    giud["persone"] = [q for q in tutte if not V.gia_sfocato(q.get("viso"), zv)]
+    r["visi_coperti_nel_giudizio"] = len(tutte) - len(giud["persone"])
     passo = {"zone_visi": V.millesimi(sf["visi"], H, W), "zone_targhe": V.millesimi(sf["targhe"], H, W),
              "visi_non_verificati": sum(1 for x in sf.get("senza_vision", []) if x is None),
              "copertura": V.copertura(a.shape, sf, zone), "locali_dopo": loc_dopo,
@@ -158,32 +166,33 @@ def salva(i, g, a, b):
     c.save(f"{OUT}/{nome}_prima_dopo.jpg", quality=90)
 
 
-righe = []
-unita = []
-d12b = carica_giro(G12B)
-for x in json.load(open(f"{BASE}/{G12B}/lista.json")):
-    es = d12b[3].get(x["id"]) or {}
-    figli = es.get("figli") or []
-    if figli:
-        unita += [(G12B, f["id"], ATTESI_12B.get(f["id"])) for f in figli]
-    else:
-        unita.append((G12B, x["id"], ATTESI_12B.get(x["id"])))
-visti = set()
-unita = [u for u in unita if not (u[:2] in visti or visti.add(u[:2]))]
-unita += CASI
-if os.environ.get("SOLO"):
-    unita = [u for u in unita if u[1] in os.environ["SOLO"].split(",")]
-if os.environ.get("PARTE"):
-    k, n = map(int, os.environ["PARTE"].split("/"))
-    unita = unita[k::n]
-dati = {G12B: d12b}
-for g, i, atteso in unita:
-    if g not in dati:
-        dati[g] = carica_giro(g)
-    r, a, b = una(g, dati[g], i, atteso)
-    if a is not None:
-        salva(i, g, a, b)
-    righe.append(r)
-    print(g[:9], i, r["stato"], "| coperture", len(r.get("coperture", [])), "prima", len(r["prima_coperture"]), "|",
-          "; ".join(r.get("problemi", []))[:150], "|", r.get("s"), "s", flush=True)
-json.dump(righe, open(f"{OUT}/esito{os.environ.get('PARTE', '').replace('/', '_')}.json", "w"), indent=1, ensure_ascii=False)
+if __name__ == "__main__":
+    righe = []
+    unita = []
+    d12b = carica_giro(G12B)
+    for x in json.load(open(f"{BASE}/{G12B}/lista.json")):
+        es = d12b[3].get(x["id"]) or {}
+        figli = es.get("figli") or []
+        if figli:
+            unita += [(G12B, f["id"], ATTESI_12B.get(f["id"])) for f in figli]
+        else:
+            unita.append((G12B, x["id"], ATTESI_12B.get(x["id"])))
+    visti = set()
+    unita = [u for u in unita if not (u[:2] in visti or visti.add(u[:2]))]
+    unita += CASI
+    if os.environ.get("SOLO"):
+        unita = [u for u in unita if u[1] in os.environ["SOLO"].split(",")]
+    if os.environ.get("PARTE"):
+        k, n = map(int, os.environ["PARTE"].split("/"))
+        unita = unita[k::n]
+    dati = {G12B: d12b}
+    for g, i, atteso in unita:
+        if g not in dati:
+            dati[g] = carica_giro(g)
+        r, a, b = una(g, dati[g], i, atteso)
+        if a is not None:
+            salva(i, g, a, b)
+        righe.append(r)
+        print(g[:9], i, r["stato"], "| coperture", len(r.get("coperture", [])), "prima", len(r["prima_coperture"]), "|",
+              "; ".join(r.get("problemi", []))[:150], "|", r.get("s"), "s", flush=True)
+    json.dump(righe, open(f"{OUT}/esito{os.environ.get('PARTE', '').replace('/', '_')}.json", "w"), indent=1, ensure_ascii=False)

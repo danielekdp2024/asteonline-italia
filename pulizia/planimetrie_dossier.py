@@ -2112,8 +2112,9 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         else:
             perche = next((m for m in (segnale(t, luoghi) for t, *_ in seconde) if m), None)
     voci = voci_di_casa(righe)
-    # FALSI ALLARMI (prova del 02/01/2027): una pianta con le sole sigle («K», «W.C.», «rip.») è la pianta di una casa
-    if not perche and voci == 0 and not locali_di_casa([r for r in righe if r[2] == "vision" and r[1] >= 0.5]):
+    # Qui non si allenta (Daniele, 02/01/2027, asta 4655055): dove i lettori non leggono le stanze non leggono nemmeno
+    # i nomi scritti a mano. Le sole sigle («K», «W.C.») non bastano a far passare la pagina.
+    if not perche and voci == 0:
         perche = "nessuna scritta da pianta di casa: può essere una mappa o un altro disegno"
     if not perche and not indicato:                    # con un'indicazione certa il riquadro è già quello della casa in vendita
         perche = piu_unita(righe)

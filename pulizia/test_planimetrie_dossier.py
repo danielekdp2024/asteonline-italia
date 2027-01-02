@@ -1621,6 +1621,7 @@ FERMATE = {
     "4654678": ["planimetria-1_s2.jpg"],                            # timbro in parte leggibile
     "4673595": ["planimetria-1_s1.jpg"],                            # timbro tondo in parte visibile
     "4677414": ["planimetria-2_s1.jpg"],                            # timbro e firma del tecnico
+    "4655055": ["planimetria-1_s1.jpg"],                            # un nome scritto a mano sul bordo, che i lettori non leggono
 }
 
 
@@ -1670,6 +1671,9 @@ class RestanoFermate(unittest.TestCase):
 
     def test_4677414_timbro_e_firma(self):
         self.ferma("4677414")
+
+    def test_4655055_nome_scritto_a_mano_sul_bordo(self):
+        self.ferma("4655055")
 
 
 if __name__ == "__main__":

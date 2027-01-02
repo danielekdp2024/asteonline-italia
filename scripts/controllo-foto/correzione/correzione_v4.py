@@ -284,6 +284,10 @@ FOTOGRAFICO = ("si", "dubbio")
 
 
 RIFLESSO = re.compile(r"rifless", re.I)
+# Daniele, 2/1/2027 sera («VISI VICINI E COPERTURE TROPPO GRANDI», punto 3): santini e immagini sacre, anche stampati su
+# libri, giornali e riviste, non si coprono (4664747/27702: Madonna velata su un giornale)
+SACRO = re.compile(r"sacr|santin|madonna|ges[uù]\b|cristo|religios|\bsant[oa]\b|padre pio|crocifiss|icona|immaginett|"
+                   r"vergine|angel[oi]\b", re.I)
 STATUA = re.compile(r"statu", re.I)
 
 
@@ -295,7 +299,19 @@ def annota_persone(e):
     if not e:
         return e
     nota = e.get("nota") or ""
-    for p in e.get("persone", []) or []:
+    pp = e.get("persone", []) or []
+    for p in pp:
+        propria = " ".join([p.get("zoom_foto_nota") or "", p.get("zoom_nota") or "", p.get("nota") or "",
+                            p.get("descrizione") or ""])
+        if SACRO.search(propria):
+            p["sacro"] = True
+    # la stessa immagine sacra descritta da un altro controllo senza nota (tipo diverso, stesso punto)
+    sacri = [p["viso"] for p in pp if p.get("sacro") and p.get("viso")]
+    for p in pp:
+        v = p.get("viso")
+        if not p.get("sacro") and v and any(_centro_in(v, q, 1.5) for q in sacri):
+            p["sacro"] = True
+    for p in pp:
         n = " ".join([nota, p.get("zoom_foto_nota") or "", p.get("zoom_nota") or ""])
         if p.get("tipo") == "quadro_poster_o_statua" and p.get("aspetto_fotografico") != "si" and STATUA.search(n):
             p["statuetta"] = True
@@ -305,18 +321,26 @@ def annota_persone(e):
     return e
 
 
+def _centro_in(v, q, k=1.0):
+    """Il centro del riquadro v (millesimi) cade nel riquadro q (millesimi) allargato di k?"""
+    cx, cy = (v[0] + v[2]) / 2, (v[1] + v[3]) / 2
+    mx, my = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+    hw, hh = abs(q[2] - q[0]) * k / 2, abs(q[3] - q[1]) * k / 2
+    return mx - hw <= cx <= mx + hw and my - hh <= cy <= my + hh
+
+
 def foto_in_cornice(p):
     """Daniele, 31/12/2026 (4678296/38900, giro 9: stampa d'epoca in bianco e nero data per «quadro» e lasciata
     scoperta): un viso in un quadro, poster o statua che ha l'aspetto di una fotografia si copre come una foto di
     famiglia, anche se è una stampa d'epoca; nel dubbio si copre. Basta che lo dica un controllo (aspetto_fotografico
     del controllo o del ricontrollo, zoom_foto del ritaglio ingrandito). Dipinti, disegni, santini e statue no."""
-    return (p.get("tipo") == "quadro_poster_o_statua" and not p.get("statuetta")
+    return (p.get("tipo") == "quadro_poster_o_statua" and not p.get("statuetta") and not p.get("sacro")
             and (p.get("aspetto_fotografico") in FOTOGRAFICO or p.get("zoom_foto") in FOTOGRAFICO))
 
 
 def da_coprire_come_foto(p):
     """Persona vera, foto di famiglia o ritratto fotografico in cornice: il viso si tratta come una persona."""
-    return p.get("tipo") in VERI or foto_in_cornice(p)
+    return (p.get("tipo") in VERI and not p.get("sacro")) or foto_in_cornice(p)
 
 
 def dipinto_sicuro(p):
@@ -333,7 +357,7 @@ def viso_ancora(p):
     su quel viso (sicuro: false). È la regola del giudizio sul DOPO (problemi): lì «non riconoscibile, sicuro» vuol dire
     di solito che il viso l'abbiamo già sfocato noi; se la testa è stata presa senza Apple Vision decide il ritaglio
     ingrandito PRIMA/DOPO (zoom_visi)."""
-    if p.get("tipo") not in VERI or p.get("riflesso"):
+    if p.get("tipo") not in VERI or p.get("riflesso") or p.get("sacro"):
         return False
     return bool(p.get("viso_riconoscibile")) or p.get("zoom") is True or p.get("sicuro") is False
 
@@ -344,7 +368,7 @@ def viso_da_coprire(p):
     Eccezione (regola di Daniele): persona di spalle o con il viso già coperto (campo di_spalle del controllo), la foto
     non si tocca. Vale per le persone viste da Haiku sulla foto ORIGINALE: quelle dei ricontrolli sul DOPO (dal_dopo)
     seguono viso_ancora, perché lì il viso «non riconoscibile» è di solito quello già sfocato."""
-    if p.get("riflesso"):
+    if p.get("riflesso") or p.get("sacro"):
         return False
     if viso_ancora(p) or foto_in_cornice(p):
         return True
@@ -360,10 +384,14 @@ def escludi_volti(e, H, W):
     """Riquadri di TV e schermi che il controllo dà con sicurezza, e di dipinti, disegni, santini e statue su cui è
     sicuro (dipinto_sicuro): i loro visi non si toccano. Se un altro controllo vede nello stesso punto una persona o
     un ritratto fotografico (primo controllo e ricontrollo uniti al secondo tentativo), il riquadro non si esclude."""
+    annota_persone(e)
     pp = [p for p in (e or {}).get("persone", []) if p.get("viso")]
     tenere = [box_px(p["viso"], H, W, 1.0) for p in pp if da_coprire_come_foto(p)]
     out = []
     for p in pp:
+        if p.get("sacro"):              # immagine sacra (2/1/2027 sera): i suoi visi non si toccano mai
+            out.append(box_px(p["viso"], H, W, 1.3))
+            continue
         if not ((p.get("tipo") == "in_tv_o_schermo" and p.get("sicuro") is not False) or dipinto_sicuro(p)):
             continue
         b = box_px(p["viso"], H, W, 1.3)
@@ -569,8 +597,38 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
         else:
             lascia(p, perche)
 
+    # Daniele, 2/1/2027 sera («VISI VICINI», punto 1): ogni viso riconoscibile deve avere una copertura sua, che cade sul
+    # suo riquadro; un viso trovato da Apple Vision (foto intera, ritaglio ingrandito o testa della sagoma) vale per una
+    # persona sola: quella il cui riquadro di Haiku ha il centro più vicino. Prima due persone vicine si prendevano lo
+    # stesso viso e la prima restava scoperta senza avviso.
+    candidati = [p for p in pp if p.get("viso") and da_coprire_come_foto(p) and not p.get("riflesso")]
+    rq = [box_px(q["viso"], H, W, 1.0) for q in candidati]
+
+    def piu_vicina(v, tra=None):
+        """Indice in candidati della persona a cui appartiene la zona v (x, y, w, h): centro più vicino, in
+        proporzione al riquadro (tra: solo fra questi indici)."""
+        cx, cy = v[0] + v[2] / 2, v[1] + v[3] / 2
+        kk = list(range(len(rq))) if tra is None else list(tra)
+        d = {k: abs(cx - (rq[k][0] + rq[k][2]) / 2) / max(1, rq[k][2] - rq[k][0])
+             + abs(cy - (rq[k][1] + rq[k][3]) / 2) / max(1, rq[k][3] - rq[k][1]) for k in kk}
+        return min(d, key=d.get) if d else None
+
+    # ogni viso di Vision sulla foto intera va a una sola persona: fra quelle il cui riquadro allargato lo contiene,
+    # la più vicina
+    proprietari = [piu_vicina(v["box"], [k for k, q in enumerate(candidati)
+                                         if R.dentro(v["box"], box_px(q["viso"], H, W, 1.6))]) for v in volti_locali]
+    prese = []            # zone già date a una persona: non valgono per un'altra
+
+    def sue(k, zz):
+        return [z for z in zz if piu_vicina(z) == k and not any(R._iou(z, q) > 0.3 for q in prese)]
+
     zone, usati, lasciate = [], set(), []
     for p in pp:
+        if p.get("sacro"):
+            lasciate.append("immagine sacra (santino, libro, giornale o rivista)")
+            if p.get("viso"):
+                lasciati.append(riquadro(p))
+            continue
         if not da_coprire_come_foto(p) or not p.get("viso") or p.get("riflesso"):
             if p.get("tipo") in ("in_tv_o_schermo", "quadro_poster_o_statua") and p.get("sicuro") is not False:
                 lasciate.append("in TV o schermo" if p["tipo"] == "in_tv_o_schermo" else "quadro, poster o statua")
@@ -581,22 +639,23 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
             continue
         if viso_da_coprire(p) and del_perito(p):
             continue
-        bx = box_px(p["viso"], H, W, 1.6)
-        miei = [j for j, v in enumerate(volti_locali) if j not in usati and R.dentro(v["box"], bx)]
+        kp = next(k for k, q in enumerate(candidati) if q is p)
+        miei = [j for j, v in enumerate(volti_locali) if j not in usati and proprietari[j] == kp]
         if not miei and riquadro(p)[2] < R.LARGHEZZA_VISO:
             # anche il riquadro di Haiku (sempre più largo del viso) è sotto la soglia: il viso non si riconosce, e non
             # serve cercarlo (4681811/42758 ritaglio 2: passanti lontani, 13 ricerche con Apple Vision da 4 s l'una)
             lascia(p, "viso troppo piccolo per riconoscere la persona")
             continue
-        trovati = [] if miei else volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2))
+        trovati = [] if miei else sue(kp, volti_nel_riquadro(a, box_px(p["viso"], H, W, 2.2)))
         if not miei and not trovati and p["tipo"] != "persona_vera" and riquadro(p)[2] >= VISO_SICURO:
             # foto appesa: con più cornice intorno Vision trova il viso che nel ritaglio stretto non vede (4678296/38900)
-            trovati = volti_nel_riquadro(a, box_px(p["viso"], H, W, 3.5))
+            trovati = sue(kp, volti_nel_riquadro(a, box_px(p["viso"], H, W, 3.5)))
         visti = [volti_locali[j]["box"] for j in miei] + trovati
         usati |= set(miei)
         grandi = [v for v in visti if R.viso_visibile(v)]
         if grandi:
             zone += grandi
+            prese.extend(grandi)
             fatto.append(_coperto(p))
             continue
         if visti:
@@ -615,6 +674,8 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 lascia_o_avvisa(p, "viso della foto appesa non trovato da Apple Vision")
             continue
         t = testa_da_sagoma(a, p["viso"], larga)
+        if t is not None and not sue(kp, [t]):
+            t = None                     # la testa della sagoma è quella della persona accanto
         if t is not None and del_perito(p, t):
             continue
         if t is None and (del_perito(p, testa(p["viso"], H, W)) or
@@ -625,6 +686,7 @@ def togli_persone(a, e, larga, fatto, volti_locali=(), sfocati=None, senza_visio
                 lascia(p, "viso troppo piccolo per riconoscere la persona")
                 continue
             zone.append(t)
+            prese.append(t)
             fatto.append("viso coperto (testa presa dalla sagoma della persona)")
             if senza_vision is not None:
                 senza_vision.append(t)
@@ -756,6 +818,12 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(),
         bt = box_px(t["dove_targa"], H, W, 2.2)
         vicine = [c for c in cand if bt[0] <= c[0] + c[2] / 2 <= bt[2] and bt[1] <= c[1] + c[3] / 2 <= bt[3]]
         if vicine:
+            continue
+        # Daniele, 2/1/2027 sera (punto 2a): una targa si copre solo se sta su un veicolo (il controllo ne dà il
+        # riquadro, o Apple Vision o OWLv2 lo trovano lì); altrimenti non si copre e decide il giudizio (targa leggibile)
+        btw = (bt[0], bt[1], bt[2] - bt[0], bt[3] - bt[1])
+        if not t.get("dove_veicolo") and not any(R._iou(btw, v["box"][:4]) > 0 for v in veicoli):
+            fatto.append("targa letta da un controllo ma non su un veicolo: non coperta")
             continue                     # la targa che Haiku legge l'hanno trovata anche i rilevatori: si copre sotto
         polys = trova_targa(a, bt)
         if polys:
@@ -782,8 +850,9 @@ def togli_targhe(a, e, larga, fatto, targhe_locali=(), sfocate=None, veicoli=(),
         if R.gia_coperta(a, (x, y, w, h)):
             fatto.append("targa già coperta: non toccata")
             continue
-        p = 0.25 if larga else 0.15
-        z = (int(max(0, x - p * w)), int(max(0, y - 0.5 * h)), int(min(W, x + w + p * w)), int(min(H, y + h + 0.5 * h)))
+        # Daniele, 2/1/2027 sera (punto 2b): grande quanto la targa, con un margine piccolo (42142: 237×226, 4 volte)
+        p, q = (0.15, 0.35) if larga else (0.08, 0.25)
+        z = (int(max(0, x - p * w)), int(max(0, y - q * h)), int(min(W, x + w + p * w)), int(min(H, y + h + q * h)))
         m = rett((H, W), z)
         if not m.any():
             continue
@@ -859,14 +928,15 @@ def togli_oggetti(a, ogg, larga, fatto, sfocati, e=None):
     if not ogg:
         return a
     gia = [tuple(z[:4]) for z in sfocati.get("visi", [])]
+    sacre = [box_px(q["viso"], H, W, 1.5) for q in (e or {}).get("persone", []) or [] if q.get("sacro") and q.get("viso")]
     nuovi = []
     for p in ogg.get("appese", []):
         if _persona_dentro(p["box"], e, sfocati.get("perito"), H, W):
             continue
         x, y, w, h = p["box"]
         for v in volti_nel_riquadro(a, (int(x), int(y), int(x + w), int(y + h))):
-            if not R.viso_visibile(v) or any(R._iou(v, g) > 0.1 or R.dentro(v, (g[0], g[1], g[0] + g[2], g[1] + g[3]))
-                                             for g in gia + nuovi):
+            if not R.viso_visibile(v) or any(R.dentro(v, q) for q in sacre) or any(
+                    R._iou(v, g) > 0.1 or R.dentro(v, (g[0], g[1], g[0] + g[2], g[1] + g[3])) for g in gia + nuovi):
                 continue
             nuovi.append(v)
     if not nuovi:
@@ -1345,8 +1415,8 @@ def correggi(a, e, larga=False, locali=None, sfocati=None, linee=None, info=None
         linee += R.strutture_perse(a, b, zone)
     b = togli_persone(b, e, larga, fatto, locali["volti"], sfocati["visi"], sfocati.setdefault("senza_vision", []),
                       sfocati.setdefault("perito", []), sfocati.setdefault("lasciati", []), sfocati.setdefault("avvisi", []))
-    tl = locali["targhe"] + [t for t in targhe_yolo_valide(locali.get("targhe_rilevatore", []), locali, e, a.shape)
-                             if R.leggibile(t)]
+    tl = targhe_yolo_valide(locali["targhe"] + [t for t in locali.get("targhe_rilevatore", []) if R.leggibile(t)],
+                            locali, e, a.shape)
     b = togli_targhe(b, e, larga, fatto, tl, sfocati["targhe"], locali["oggetti"].get("veicoli", []),
                      sfocati.setdefault("avvisi", []))
     b = togli_oggetti(b, locali["oggetti"], larga, fatto, sfocati, e)
@@ -1604,16 +1674,19 @@ def rileva_una_volta(a, esc, cache, chiave):
 
 
 def targhe_yolo_valide(tt, locali, e, forma):
-    """Targhe di YOLO: quelle quasi quadrate (moto e scooter) valgono solo vicino a un veicolo trovato o a una targa o
-    un veicolo visti da un controllo (2/1/2027, 4679012/42702: fogliame scuro preso per la targa di una moto)."""
+    """Targhe dei rilevatori (YOLO e OCR): valgono solo su un veicolo, cioè vicino a un veicolo trovato (Apple Vision
+    o OWLv2) o a una targa o un veicolo visti da un controllo. Prima (2/1/2027, 4679012/42702) la regola valeva solo
+    per le quasi quadrate; Daniele, 2/1/2027 sera (punto 2a): vale per tutte (4664747/27702, pila di riviste).
+    Poi, fra due targhe che si toccano, la quasi quadrata cede a quella larga (42142: 158×113 sopra la targa 189×25)."""
     vv = [v["box"] for v in (locali.get("oggetti") or {}).get("veicoli", [])] + [
         (x0, y0, x1 - x0, y1 - y0) for q in (e or {}).get("targhe", []) if q.get("dove_veicolo") or q.get("dove_targa")
         for x0, y0, x1, y1 in [box_px(q.get("dove_veicolo") or q["dove_targa"], forma[0], forma[1], 1.3)]]
 
     def vicina(t):
-        return t[2] >= 2 * t[3] or any(R._iou(t[:4], (v[0] - v[2] * 0.2, v[1] - v[3] * 0.2, v[2] * 1.4, v[3] * 1.4)) > 0
-                                       for v in vv)
-    return [t for t in tt if vicina(t)]
+        return any(R._iou(t[:4], (v[0] - v[2] * 0.2, v[1] - v[3] * 0.2, v[2] * 1.4, v[3] * 1.4)) > 0 for v in vv)
+    ok = [t for t in tt if vicina(t)]
+    return [t for t in ok if t[2] >= 2 * t[3] or not any(
+        q is not t and q[2] >= 2 * q[3] and R._iou(t[:4], q[:4]) > 0 for q in ok)]
 
 
 def filtra_dopo(loc, loc_dopo, zone_targhe, e=None, forma=None):
@@ -1899,6 +1972,19 @@ def esiti(cart):
                 ERR.add(str(d.get("id") or d.get("chiave") or "").split("|")[0])
 
     def una(i):
+        """Esito di una foto o di un ritaglio. Daniele, 2/1/2027 sera (punto 5): se un controllo qualsiasi la dà
+        immagine Google, mappa o planimetria e il ricontrollo del DOPO dice «foto», non si approva: si guarda, con il
+        motivo scritto (4681948/42727 ritaglio 2)."""
+        r = _una(i)
+        if r["stato"] == "approvata":
+            tipi = sorted({x.get("tipo") for x in (E0.get(i), ER.get(i), R1.get(i), R2.get(i), R3.get(i))
+                           if x and x.get("tipo") in ESCLUSI})
+            if tipi:
+                r = dict(r, stato="da_guardare",
+                         problemi=[f"un controllo la dà {ESCLUSI[t].split(':')[0]}, un altro no" for t in tipi])
+        return r
+
+    def _una(i):
         if i in DUBBI:
             return {"stato": "da_guardare", "fatto": [], "problemi": ["verso della foto dubbio: non si sa se è dritta"], "dopo": None}
         p1, p2 = P1.get(i), P2.get(i)
@@ -1982,6 +2068,10 @@ def esiti(cart):
                 r = {"stato": "da_guardare", "fatto": r.get("fatto", []), "problemi": ["pagina intera senza ritaglio"]}
             if r["stato"] == "da_guardare" and ({i} | {f["id"] for f in r.get("figli", [])}) & ERR:
                 r["errore_api"] = True
+            # ogni «da guardare» ha il suo motivo (Daniele, 2/1/2027 sera, punto 5)
+            for q in [r] + r.get("figli", []):
+                if q["stato"] == "da_guardare" and not q.get("problemi"):
+                    q["problemi"] = ["motivo non registrato dal programma: da guardare a mano"]
             r["prima_haiku"] = E0.get(i)
             fo.write(json.dumps({**base, **r}, ensure_ascii=False) + "\n")
     # le foto uguali prendono l'esito della prima

@@ -498,6 +498,74 @@ class VisoETargaAMeta(unittest.TestCase):
         q = dict(p, viso_riconoscibile=False, sicuro=False)   # solo in dubbio, sotto i 30 px: non conta
         self.assertEqual(V.problemi(esito([q]), forma=(800, 1000)), [])
 
+    # Daniele, 2/1/2027 sera («VISI VICINI»): un viso trovato da Vision vale per una persona sola; ogni viso
+    # riconoscibile ha la sua copertura sul suo riquadro, altrimenti la foto va «da guardare»
+    def _vicini(self, d, sul_ritaglio):
+        H, W = 800, 1000
+        a = np.full((H, W, 3), 150, np.uint8)
+        p1 = {"tipo": "persona_vera", "viso_riconoscibile": True, "sicuro": True, "viso": [300, 300, 400, 425]}
+        p2 = dict(p1, viso=[400 + d, 300, 500 + d, 425])
+        v2 = (410 + d, 250, 80, 80)                 # il viso della seconda persona, l'unico che Vision trova
+        orig = V.volti_nel_riquadro
+        V.volti_nel_riquadro = (lambda a_, b: [v2] if b[0] <= v2[0] and v2[0] + v2[2] <= b[2] else []) \
+            if sul_ritaglio else (lambda a_, b: [])
+        try:
+            fatto, sf, sv, pe, la, av = [], [], [], [], [], []
+            V.togli_persone(a, esito([p1, p2]), False, fatto, [] if sul_ritaglio else [{"box": v2}], sf, sv, pe, la, av)
+        finally:
+            V.volti_nel_riquadro = orig
+        passo = {"visi_perito": V.millesimi(pe, H, W), "visi_lasciati": V.millesimi(la, H, W), "forma": [H, W],
+                 "visi_non_verificati": sum(1 for t in sv if t is None), "scartati_scoperti": av,
+                 "zone_visi": V.millesimi(sf, H, W)}
+        return sf, V.problemi_passo(esito([]), passo)
+
+    def test_visi_vicini_vision_vale_per_una_persona(self):
+        for sul_ritaglio in (False, True):
+            for d in (0, 20, 40):
+                sf, pr = self._vicini(d, sul_ritaglio)
+                self.assertEqual(len(sf), 1, (d, sul_ritaglio, sf))           # solo il viso trovato, una volta
+                x = sf[0][0] + sf[0][2] / 2
+                self.assertGreater(x, 400 + d, (d, sul_ritaglio))               # cade sulla seconda persona
+                self.assertTrue(pr, (d, sul_ritaglio))                          # la prima: da guardare
+                self.assertTrue(any("viso" in q for q in pr), pr)
+
+    def test_27702_immagine_sacra_sul_giornale_non_si_copre(self):
+        H, W = 800, 1000
+        a = np.full((H, W, 3), 150, np.uint8)
+        pp = [{"tipo": "quadro_poster_o_statua", "viso_riconoscibile": True, "aspetto_fotografico": "si", "sicuro": False,
+               "viso": [550, 715, 615, 745], "zoom_foto": "dubbio",
+               "zoom_foto_nota": "Un viso femminile velato su un foglio stampato, forse un'immagine sacra o santino"},
+              {"tipo": "foto_di_famiglia", "viso_riconoscibile": False, "di_spalle": True, "aspetto_fotografico": "dubbio",
+               "sicuro": False, "viso": [557, 708, 608, 753], "dal_dopo": True}]
+        e = esito(pp)
+        fatto, sf, sv, pe, la, av = [], [], [], [], [], []
+        b = V.togli_persone(a, e, False, fatto, [{"box": (560, 540, 60, 60)}], sf, sv, pe, la, av)
+        self.assertTrue(np.array_equal(a, b))
+        self.assertEqual((sf, av), ([], []))
+        self.assertIn("immagine sacra", " ".join(fatto))
+        self.assertEqual(V.problemi(esito(pp), forma=(H, W)), [])
+
+    def test_targa_senza_veicolo_non_si_copre(self):
+        loc = {"oggetti": {"veicoli": []}}
+        self.assertEqual(V.targhe_yolo_valide([(100, 100, 120, 30)], loc, esito([]), (800, 1000)), [])
+        loc = {"oggetti": {"veicoli": [{"box": (50, 60, 300, 200)}]}}
+        self.assertEqual(len(V.targhe_yolo_valide([(100, 100, 120, 30)], loc, esito([]), (800, 1000))), 1)
+
+    def test_42142_la_quasi_quadrata_cede_alla_targa_larga(self):
+        loc = {"oggetti": {"veicoli": [{"box": (700, 1800, 600, 400)}]}}
+        tt = [(884, 2060, 158, 113), (858, 2054, 189, 25)]
+        self.assertEqual(V.targhe_yolo_valide(tt, loc, esito([]), (2400, 3200)), [(858, 2054, 189, 25)])
+
+    def test_copertura_grande_quanto_la_targa(self):
+        a = np.full((800, 1000, 3), 150, np.uint8)
+        for larga in (False, True):
+            fatto, sf = [], []
+            V.togli_targhe(a, esito([]), larga, fatto, [(400, 400, 100, 25)], sf, [])
+            self.assertEqual(len(sf), 1)
+            x, y, w, h = sf[0]
+            self.assertLessEqual(w, 100 * 1.31, larga)
+            self.assertLessEqual(h, 25 * 1.71, larga)
+
     def test_persona_in_dubbio_senza_sagoma_non_si_copre(self):
         # 4659004/1773 (ringhiera) e 4681646/42665 ritaglio 2 (bottiglie): persona o oggetto? Senza una sagoma di
         # persona che lo confermi non si copre (punto 2e)
@@ -788,7 +856,8 @@ class CartelliETarghe(unittest.TestCase):
         # 2/1/2027: YOLO prende il fogliame scuro per una targa di moto (22x17 px): senza veicolo vicino non vale
         loc = {"oggetti": {"veicoli": []}}
         self.assertEqual(V.targhe_yolo_valide([[174, 1439, 22, 17]], loc, self._e(), (1879, 2642)), [])
-        self.assertEqual(len(V.targhe_yolo_valide([[174, 1439, 40, 12]], loc, self._e(), (1879, 2642))), 1)   # d'auto
+        # 2/1/2027 sera (punto 2a): anche la targa larga vale solo su un veicolo
+        self.assertEqual(len(V.targhe_yolo_valide([[174, 1439, 40, 12]], loc, self._e(), (1879, 2642))), 0)
         loc = {"oggetti": {"veicoli": [{"box": (150, 1380, 80, 120)}]}}
         self.assertEqual(len(V.targhe_yolo_valide([[174, 1439, 22, 17]], loc, self._e(), (1879, 2642))), 1)
         # sul DOPO (foto non cambiata) la stessa falsa targa non manda la foto «da guardare»

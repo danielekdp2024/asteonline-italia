@@ -4,7 +4,7 @@
 --     python pulizia/planimetrie_avvisi.py avvisi.json > avvisi.tsv
 -- che ne ricava, asta per asta, foglio/particella/subalterno, i piani della casa e se avviso e perizia concordano.
 select a.id_annuncio as asta, a.comune, a.sigla_provincia as prov, to_char(a.termine_offerte, 'YYYY-MM-DD') as termine,
-       a.descrizione,
+       a.descrizione, a.indirizzo,
        (select coalesce(jsonb_agg(jsonb_build_object('tipologia', b.tipologia, 'descrizione', b.descrizione, 'dati_catastali', b.dati_catastali)), '[]'::jsonb)
           from beni b where b.id_annuncio = a.id_annuncio) as beni,
        c.piano, c.dati->>'lotto_trovato' as lotto_trovato, c.dati->'_metodo_lotto'->>'esito' as lotto_esito

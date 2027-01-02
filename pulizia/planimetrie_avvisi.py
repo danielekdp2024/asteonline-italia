@@ -14,7 +14,8 @@ basta). Per ogni asta scrive una riga con:
 - perizia: «non concorda» se l'analisi della perizia già fatta dice che il lotto non è quello dell'avviso, oppure se
   nella perizia in archivio (il suo testo, letto in locale) non c'è nessuno degli immobili dell'avviso; «concorda» se
   almeno uno c'è; vuoto se non si può dire (perizia che manca, o fatta di sole immagini);
-- comune: per non scartare il nome del paese scritto sul disegno.
+- comune: per non scartare il nome del paese scritto sul disegno;
+- via: l'indirizzo della casa scritto nell'avviso: dopo «vico», «salita» e «rione» sulla pianta passa solo quel nome.
 
 Non va in rete, non usa l'AI, non scrive nel database né nell'archivio. Non stampa mai testi: solo numeri del catasto.
 
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import planimetrie_dossier as pd  # noqa: E402
 
 ARCHIVIO = Path.home() / "Library/CloudStorage/GoogleDrive-daniele962@gmail.com/Il mio Drive/AsteOnline Italia/allegati"
-CAMPI = ["asta", "comune", "catasto", "perizia", "piani", "termine", "fonte", "piani_pertinenze"]
+CAMPI = ["asta", "comune", "catasto", "perizia", "piani", "termine", "fonte", "piani_pertinenze", "via"]
 _SIGLE = {"t": "terra", "pt": "terra", "terra": "terra", "r": "rialzato", "pr": "rialzato", "rialzato": "rialzato",
           "s": "interrato", "int": "interrato", "interrato": "interrato", "seminterrato": "seminterrato",
           "sottotetto": "sottotetto", "attico": "attico", "ammezzato": "ammezzato"}
@@ -159,7 +160,7 @@ def riga_di(r: dict, archivio: Path | None) -> dict:
         perizia = perizia_concorda(catasto, archivio / str(r.get("prov") or "") / str(r["asta"]))
     return {"asta": str(r["asta"]), "comune": r.get("comune") or "", "catasto": pd.scrivi_catasto(catasto),
             "perizia": perizia, "piani": ", ".join(piani), "termine": r.get("termine") or "", "fonte": fonte,
-            "piani_pertinenze": ", ".join(pertinenze)}
+            "piani_pertinenze": ", ".join(pertinenze), "via": " ".join((r.get("indirizzo") or "").split())}
 
 
 def main(argv: list[str]) -> int:

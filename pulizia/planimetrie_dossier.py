@@ -85,6 +85,13 @@ Regole aggiunte il 01/01/2027 (quale casa è in vendita):
   subalterno diverso dall'avviso è un altro immobile; se il subalterno dell'avviso si legge solo nel disegno o
   lontano dall'intestazione non si capisce da dove viene: «da guardare».
 - DECISIONI, «solo la prima» (Ferentino 4650020): esce la prima pianta, senza le altre accanto.
+- DECISIONI, «pronta» (Daniele, 02/01/2027, sei approvate): la pianta tagliata dal bordo resta «pronta», perché
+  l'ha guardata lui e la casa è intera. Vale solo per il taglio. Con «pagina» e «riquadro» il ritaglio è quello deciso.
+- NOMI DOPO LA VIA (Daniele, 02/01/2027). Il nome di una via finisce a «prop.», «propr.», «proprietà», «ditta»,
+  «eredi», «fam.», «sig.» o al numero civico dopo il nome: quello che segue si controlla come ogni altra scritta.
+  «Via 4 Novembre» e «Via XXV Aprile» passano. Dopo «vico», «salita», «rione» (e «discesa», «piazzetta»,
+  «stradone») il nome passa solo se è quello della via della casa scritto nell'avviso (colonna «via» del file degli
+  avvisi): altrimenti la pianta è «da guardare».
 - ARRESTI (02/01/2027). Il processo di un'asta, consegnata la riga, si chiude con os._exit: lo smontaggio di Python
   con Apple Vision ancora vivo rompeva il processo. Se un processo si ferma prima della riga si riprova una volta,
   poi l'asta è «da guardare», mai «scartata».
@@ -132,7 +139,7 @@ Uso (con il Python di AstePulizia/venv):
     … --comuni FILE       «numero<TAB>comune», dal database: il nome del paese scritto sul disegno non fa scartare
     … --indicazioni FILE  le indicazioni certe (asta, pagina, riquadro, piano, interno, fonte, tipo); se manca, quello in AstePulizia
     … --avvisi FILE       che cosa vende ogni asta (foglio/particella/subalterno, piani, perizia): senza, niente è «pronta»
-    … --decisioni FILE    le decisioni di Daniele su singole aste (asta, esito, nota); se manca, il file accanto a questo
+    … --decisioni FILE    le decisioni di Daniele su singole aste (asta, esito, nota, pagina, riquadro); se manca, il file accanto a questo
     … --aspetta NOME      prima di ogni asta aspetta che non giri nessun processo con NOME nel comando (un altro giro
                           pesante); si può ripetere, un nome per ogni lavoro a cui cedere il passo
     … --stesso-processo   tutte le aste nello stesso processo (per le prove: gli esiti al limite possono cambiare)
@@ -259,6 +266,13 @@ _LUOGO = re.compile(r"\b(via|viale|vicolo|piazza|piazzale|piazzetta|largo|corso|
                     r"lungomare|lungotevere|lungarno|salita|discesa|traversa|borgo|frazione|rione|calle|vico|"
                     r"comune\s+di|provincia\s+di|provinciale\s+di|prov|ufficio\s+di)\b\.?")
 _DOPO_LUOGO = 4            # quante parole dopo la parola di luogo passano senza controllo
+# NOMI DOPO LA VIA (Daniele, 02/01/2027). Il nome della via finisce prima, se si incontra una di queste parole o un
+# numero civico dopo il nome: quello che segue («Via Roma prop. …», «Via Roma 3 …») si controlla come ogni altra scritta.
+_FINE_VIA = re.compile(r"prop|propr|propriet[a-z]*|ditta|eredi|fam|famiglia|sig|sigg|sigra")
+_ARTICOLI = frozenset("di del dei della delle degli dello dell d de da la le lo il i gli l".split())
+# Dopo queste parole di luogo (quelle che la prova dei falsi allarmi ha aggiunto alle voci note) il nome passa solo
+# se è quello della via della casa, scritto nell'avviso: altrimenti la pianta è «da guardare».
+_LUOGO_DA_AVVISO = frozenset("vico salita rione discesa piazzetta stradone".split())
 
 # il nome della provincia dell'asta si legge spesso sul disegno («Ufficio provinciale di Latina»): non è il nome di nessuno
 PROVINCE = dict(p.split("=") for p in """AG=agrigento AL=alessandria AN=ancona AO=aosta AP=ascoli,piceno AQ=aquila AR=arezzo
@@ -274,10 +288,19 @@ SU=sardegna SV=savona TA=taranto TE=teramo TN=trento TO=torino TP=trapani TR=ter
 VA=varese VB=verbania VC=vercelli VE=venezia VI=vicenza VR=verona VT=viterbo VV=vibo,valentia""".split())
 
 
-def luoghi_di(sigla: str = "", comune: str = "") -> tuple:
-    """Le parole del comune e della provincia dell'asta, come le confronta il controllo (minuscole, senza accenti)."""
+class Luoghi(tuple):
+    """Le parole del comune e della provincia dell'asta. In più porta `via`: le parole del nome della via della casa,
+    come la scrive l'avviso (vuoto se l'avviso non la dà)."""
+    via: frozenset = frozenset()
+
+
+def luoghi_di(sigla: str = "", comune: str = "", via: str = "") -> tuple:
+    """Le parole del comune e della provincia dell'asta, come le confronta il controllo (minuscole, senza accenti).
+    via: l'indirizzo della casa scritto nell'avviso (per i nomi dopo «vico», «salita», «rione»)."""
     parole = re.findall(r"[a-z]{4,}", piano(comune)) + PROVINCE.get((sigla or "").upper(), "").split(",")
-    return tuple(sorted({w for w in parole if w}))
+    luoghi = Luoghi(sorted({w for w in parole if w}))
+    luoghi.via = frozenset(re.findall(r"[a-z]{4,}", piano(via)))
+    return luoghi
 
 
 _N = "0-9LMNPQRSTUVOIZBG"  # cifre, lettere dell'omocodia e lettere che un lettore scambia per cifre
@@ -347,15 +370,43 @@ def codice_fiscale(testo: str) -> bool:
     return False
 
 
+def _nomi_di_via(t: str):
+    """Per ogni parola di luogo del testo (già passato da `piano`): (la parola di luogo, [(posizione, parola)] del nome
+    che la segue). Il nome è lungo al massimo _DOPO_LUOGO parole e finisce prima se si incontra «prop.», «propr.»,
+    «proprietà», «ditta», «eredi», «fam.», «sig.», oppure un numero civico dopo il nome («Via Roma 3 …»). Il numero
+    che viene subito dopo la parola di luogo è del nome: «Via 4 Novembre», «Piazza del 25 Aprile»."""
+    for m in _LUOGO.finditer(t):
+        nome = []
+        for p in re.finditer(r"[a-z']+|\d+", t[m.end():]):
+            w = p.group(0)
+            if w.isdigit():
+                if any(v.strip("'") not in _ARTICOLI for _, v in nome):
+                    break                            # il numero civico: la via finisce qui
+                continue
+            if _FINE_VIA.fullmatch(w.strip("'")):
+                break
+            nome.append((m.end() + p.start(), w))
+            if len(nome) >= _DOPO_LUOGO:
+                break
+        yield m.group(1), nome
+
+
+def _non_dell_avviso(testo: str, luoghi=()) -> bool:
+    """Dopo «vico», «salita», «rione» (_LUOGO_DA_AVVISO) c'è un nome che non è quello della via della casa scritto
+    nell'avviso (luoghi.via), né una voce da planimetria, né il paese dell'asta."""
+    casa = getattr(luoghi, "via", frozenset())
+    for luogo, nome in _nomi_di_via(piano(testo)):
+        if luogo in _LUOGO_DA_AVVISO and any(not nota(w, luoghi) and w.strip("'").split("'")[-1] not in casa for _, w in nome):
+            return True
+    return False
+
+
 def parole_ignote(testo: str, luoghi=()) -> list[str]:
     """Le parole intere che non sono voci da planimetria né il nome di una strada o di un paese."""
     t = piano(testo)
     libere = set()                                   # posizioni (inizio) delle parole coperte da «via …», «comune di …»
-    for m in _LUOGO.finditer(t):
-        for k, p in enumerate(re.finditer(r"[a-z']+", t[m.end():])):
-            if k >= _DOPO_LUOGO:
-                break
-            libere.add(m.end() + p.start())
+    for luogo, nome in _nomi_di_via(t):
+        libere.update(dove for dove, w in nome)
     pezzi = list(re.finditer(r"[a-z']+", t))         # una parola letta a pezzi: «cu cina», «sc he da»
     for n in (2, 3):
         for k in range(len(pezzi) - n + 1):
@@ -1513,20 +1564,25 @@ def rileggi(pezzo: Image.Image):
     return leggi(pezzo, tesseract=False)
 
 
-def nomi_di_strada(righe) -> set[int]:
-    """Le letture (posizione in righe) che sono il nome di una strada scritto a lettere larghe attorno alla pianta: il
-    lettore legge «VIA» e il nome come due scritte separate. Vale solo se le due stanno sulla stessa riga, nello stesso
-    verso, a non più di dodici altezze di lettera, e il nome è al massimo di tre parole."""
+def _strade(righe) -> dict:
+    """{posizione in righe: parola di luogo} per le letture che sono il nome di una strada scritto a lettere larghe
+    attorno alla pianta: il lettore legge «VIA» e il nome come due scritte separate. Vale solo se le due stanno sulla
+    stessa riga, nello stesso verso, a non più di dodici altezze di lettera, e il nome è al massimo di tre parole,
+    senza «prop.», «ditta», «eredi»… e senza niente dopo il numero civico (_nomi_di_via)."""
     vie = []
     for t, f, lettore, b, verso in righe:
         m = _LUOGO.fullmatch(re.sub(r"[\s.]+", "", piano(t)))
         if lettore == "vision" and m and "di" not in m.group(0):
-            vie.append((b, verso))
-    fuori = set()
+            vie.append((b, verso, m.group(1)))
+    fuori = {}
     for k, (t, f, lettore, b, verso) in enumerate(righe):
         if lettore != "vision" or len(re.findall(r"[a-z']+", piano(t))) > 3:
             continue
-        for v, verso_v in vie:
+        for v, verso_v, luogo in vie:
+            intero = luogo + " " + piano(t)
+            nome = {dove for dove, w in next(_nomi_di_via(intero))[1]}
+            if any(m.start() not in nome for m in _PAROLA.finditer(intero, len(luogo))):
+                continue                                    # dopo «prop.» o dopo il civico: non è più il nome della via
             if verso_v != verso or v == b:
                 continue
             asse = 0 if verso in (0, 180) else 1            # 0: la scritta corre in orizzontale
@@ -1534,9 +1590,23 @@ def nomi_di_strada(righe) -> set[int]:
             sopra = min(v[3 - asse], b[3 - asse]) - max(v[1 - asse], b[1 - asse])
             vuoto = max(v[asse], b[asse]) - min(v[2 + asse], b[2 + asse])
             if alt > 0 and sopra >= 0.5 * alt and vuoto <= 12 * alt:
-                fuori.add(k)
+                fuori[k] = luogo
                 break
     return fuori
+
+
+def nomi_di_strada(righe) -> set[int]:
+    """Le letture (posizione in righe) che sono il nome di una strada scritto accanto a «VIA» (vedi _strade)."""
+    return set(_strade(righe))
+
+
+def via_da_guardare(righe, luoghi=()) -> bool:
+    """Dopo «vico», «salita» o «rione» c'è un nome che non è quello della via della casa scritto nell'avviso: la
+    scritta passa il controllo, ma la pianta va «da guardare» (Daniele, 02/01/2027). Vale anche quando la parola di
+    luogo e il nome sono due scritte separate."""
+    if any(_non_dell_avviso(t, luoghi) for t, *_ in righe):
+        return True
+    return any(luogo in _LUOGO_DA_AVVISO and _non_dell_avviso(luogo + " " + righe[k][0], luoghi) for k, luogo in _strade(righe).items())
 
 
 def controlla(im: Image.Image, px_mm: float, righe, coperto: np.ndarray | None = None, luoghi=()) -> str | None:
@@ -2227,24 +2297,38 @@ def verso_delle_scritte(righe, luoghi=()) -> int:
     return meglio if meglio and conta[meglio] >= 2 and conta[meglio] >= 0.6 * sum(conta.values()) else 0
 
 
-def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=(), indicazione: dict | None = None) -> dict:
+def _in_pixel(scritto: str, pagina: Image.Image):
+    """«sinistra,alto,destra,basso» in frazioni della pagina → il riquadro in pixel; None se è scritto male."""
+    try:
+        a, b, c, d = (float(v) for v in scritto.replace(";", ",").split(","))
+    except ValueError:
+        return None
+    W, H = pagina.size
+    box = (max(0, int(a * W)), max(0, int(b * H)), min(W, int(c * W)), min(H, int(d * H)))
+    return box if box[2] - box[0] >= 20 and box[3] - box[1] >= 20 else None
+
+
+def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=(), indicazione: dict | None = None,
+            ritaglio_deciso: str = "") -> dict:
     """Una pagina pulita → {"esito": "pronta" | "scartata", "motivo", "immagine", "origine", "voci", "scritte_mm",
     "piani", "interno", "tipo", "catasto", "sotto", "sub_disegno", "sub_titolo"}. Qui «pronta» vuol dire solo che la pagina passa
     il controllo (nessun nome, una pianta vera): se è certo che sia la casa in vendita lo decide prepara. indicazione: la riga del file delle indicazioni per questa pagina (riquadro certo
-    della casa in vendita, piano, interno), se c'è."""
+    della casa in vendita, piano, interno), se c'è. ritaglio_deciso: il ritaglio che Daniele ha deciso per questa
+    pagina (file delle decisioni, frazioni della pagina): cambia solo dove si taglia, tutti i controlli restano."""
     pagina, coperto, px_mm, origine = in_grande(pulita, originali)
-    indicato = None
+    indicato = deciso = None
     if indicazione and indicazione.get("riquadro"):
-        try:
-            a, b, c, d = (float(v) for v in indicazione["riquadro"].replace(";", ",").split(","))
-            W, H = pagina.size
-            indicato = (max(0, int(a * W)), max(0, int(b * H)), min(W, int(c * W)), min(H, int(d * H)))
-        except ValueError:
+        indicato = _in_pixel(indicazione["riquadro"], pagina)
+        if indicato is None:
             return {"esito": "scartata", "motivo": "indicazione scritta male: riquadro", "origine": origine}
-    box = indicato or riquadro(pagina, coperto)
+    elif ritaglio_deciso:
+        deciso = _in_pixel(ritaglio_deciso, pagina)
+        if deciso is None:
+            return {"esito": "scartata", "motivo": "decisione scritta male: riquadro", "origine": origine}
+    box = indicato or deciso or riquadro(pagina, coperto)
     if box is None:
         return {"esito": "scartata", "motivo": "disegno non trovato nella pagina", "origine": origine}
-    if not indicato:
+    if not indicato and not deciso:
         box = scritte_intere(box, pagina, px_mm, coperto)
     # per il rifilo contano anche le fasce nere che erano già nell'originale (le ha messe chi ha depositato l'atto)
     box = rifila(box, coperto | coperture(pagina))
@@ -2333,7 +2417,7 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
             "catasto": catasto, "sotto": bool(piani) and all(v in SOTTO for v in piani),
             "sub_disegno": sorted({_n(m.group(1)) for t, f, lettore, *_ in righe if lettore == "vision" and f >= 0.5
                                    for m in _SUB.finditer(piano(t))} | altrove),
-            "sub_titolo": sorted(titoli), "tagliata": taglio or ""}
+            "sub_titolo": sorted(titoli), "tagliata": taglio or "", "via_dubbia": via_da_guardare(righe, luoghi)}
 
 
 def pagine_con_pianta(percorso: Path, massimo: int = 200) -> list[int]:
@@ -2427,14 +2511,15 @@ def leggi_avvisi(percorso: Path | None) -> dict:
     gli immobili in vendita (foglio, particella, subalterno), "perizia": «concorda», «non concorda» o vuoto, "piani":
     i piani della casa detti dall'avviso, "piani_pertinenze": quelli, tra i piani, che l'avviso nomina solo per la
     cantina, la soffitta o il box, "comune", "fonte": «pvp» se gli immobili vengono dai campi del PVP, «testo» se si
-    leggono solo nella descrizione}}."""
+    leggono solo nella descrizione, "via": l'indirizzo della casa scritto nell'avviso}}."""
     if not percorso or not Path(percorso).is_file():
         return {}
     with open(percorso, newline="") as f:
         return {r["asta"].strip(): {"catasto": leggi_catasto(r.get("catasto", "")), "perizia": (r.get("perizia") or "").strip(),
                                     "piani": [v.strip() for v in (r.get("piani") or "").split(",") if v.strip()],
                                     "piani_pertinenze": [v.strip() for v in (r.get("piani_pertinenze") or "").split(",") if v.strip()],
-                                    "comune": (r.get("comune") or "").strip(), "fonte": (r.get("fonte") or "").strip()}
+                                    "comune": (r.get("comune") or "").strip(), "fonte": (r.get("fonte") or "").strip(),
+                                    "via": (r.get("via") or "").strip()}
                 for r in csv.DictReader(f, delimiter="\t") if (r.get("asta") or "").strip().isdigit()}
 
 
@@ -2442,9 +2527,12 @@ DECISIONI = Path(__file__).resolve().parent / "planimetrie_dossier_decisioni.tsv
 
 
 def leggi_decisioni(percorso: Path | None = None) -> dict:
-    """Le decisioni di Daniele su una singola asta: {asta: riga}. Colonne: asta, esito, nota. Con esito «da guardare»
-    la pianta di quell'asta non esce mai «pronta», anche se per il programma lo sarebbe: l'ha guardata lui. Con esito
-    «solo la prima» esce la prima pianta senza le altre accanto (Ferentino 4650020)."""
+    """Le decisioni di Daniele su una singola asta: {asta: riga}. Colonne: asta, esito, nota, pagina, riquadro (le
+    ultime due facoltative). Con esito «da guardare» la pianta di quell'asta non esce mai «pronta», anche se per il
+    programma lo sarebbe: l'ha guardata lui. Con esito «solo la prima» esce la prima pianta senza le altre accanto
+    (Ferentino 4650020). Con esito «pronta» una pianta tagliata dal bordo resta «pronta»: l'ha guardata lui, la casa
+    è intera (vale solo per il taglio: nomi, casa in vendita e piani si controllano come sempre). Con «pagina» e
+    «riquadro» (frazioni della pagina: sinistra,alto,destra,basso) il ritaglio di quella pagina è quello deciso."""
     p = Path(percorso) if percorso else DECISIONI
     if not p.is_file():
         return {}
@@ -2533,8 +2621,10 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
             originali, ultimo = _originali(asta, allegato, atti), allegato
         try:                                         # (anche un originale rotto finisce qui: la pagina è scartata)
             sigla = percorso.parent.parent.name if percorso.parent.parent.parent.name == "pvp" else ""
-            e = esamina(Image.open(percorso), originali, tesseract=tesseract, luoghi=luoghi_di(sigla, comune),
-                        indicazione=(indicazioni or {}).get((str(asta), percorso.name)))
+            deciso = (decisione or {}).get("riquadro") if ((decisione or {}).get("pagina") or "").strip() == percorso.name else ""
+            e = esamina(Image.open(percorso), originali, tesseract=tesseract,
+                        luoghi=luoghi_di(sigla, comune, (avviso or {}).get("via", "")),
+                        indicazione=(indicazioni or {}).get((str(asta), percorso.name)), ritaglio_deciso=(deciso or "").strip())
         except Exception as x:                       # file rotto: fuori, come ogni dubbio
             e = {"esito": "scartata", "motivo": "errore: " + type(x).__name__, "origine": ""}
         e["pagina"] = percorso.name
@@ -2590,7 +2680,7 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
     # le altre piante, al massimo due (tre in tutto), solo per una «pronta» e solo se sono certe e dello stesso
     # subalterno della prima (o indicate come lei): la pianta di un altro interno non deve finire accanto. La stessa
     # pianta depositata due volte si salva una volta sola.
-    stesse = [e for e in passano if e is not scelta and e["certezza"] == "certa" and not e.get("tagliata")
+    stesse = [e for e in passano if e is not scelta and e["certezza"] == "certa" and not e.get("tagliata") and not e.get("via_dubbia")
               and ((e["indicata"] and scelta["indicata"]) or (not scelta["indicata"] and set(e.get("catasto") or ()) & set(scelta.get("catasto") or ())))]
     voluto = (decisione or {}).get("esito", "").strip().lower().replace("_", " ")
     for e in sorted(stesse, key=ordine, reverse=True) if pronta and voluto != "solo la prima" else []:
@@ -2612,8 +2702,14 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
             perche_no = "il piano della pianta non è certo: non si sa se è quello della casa"
         elif mancanti:
             perche_no = "l'avviso nomina anche il piano %s, che qui non si vede" % ", ".join(mancanti)
+    tagliata_ma_pronta = ""
     if pronta and not perche_no and not scelta["indicata"] and scelta.get("tagliata"):
-        perche_no = "pianta tagliata: " + scelta["tagliata"]       # (Daniele, 02/01/2027)
+        if voluto == "pronta":                                     # le sei approvate: la casa è intera
+            tagliata_ma_pronta = "decisione di Daniele: pronta anche se tagliata (%s)" % scelta["tagliata"]
+        else:
+            perche_no = "pianta tagliata: " + scelta["tagliata"]   # (Daniele, 02/01/2027)
+    if pronta and not perche_no and scelta.get("via_dubbia"):
+        perche_no = "dopo «vico», «salita» o «rione» c'è un nome che non è quello della via della casa scritta nell'avviso"
     if pronta and not perche_no and voluto == "da guardare":
         perche_no = "decisione di Daniele: resta da guardare"
     if perche_no:
@@ -2631,6 +2727,8 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
         note.append(perche_no or scelta["perche"])
     if scelta["scritte_mm"] and scelta["scritte_mm"] < SCRITTA_MINIMA_MM:
         note.append("scritte piccole nella mezza colonna")
+    if tagliata_ma_pronta and pronta:
+        note.append(tagliata_ma_pronta)
     if mancanti and pronta:                          # (solo per una pagina indicata a mano)
         note.append("l'avviso nomina anche il piano %s, che qui non si vede" % ", ".join(mancanti))
     riga.update(esito="pronta" if pronta else "da guardare", file=f.name if pronta else "%s/%s" % (DA_GUARDARE, f.name),

@@ -107,6 +107,54 @@ class Parole(unittest.TestCase):
         self.assertEqual(D.parole_ignote("Ufficio provinciale di Latina", D.luoghi_di("LT", "")), [])
         self.assertEqual(D.luoghi_di("RC", "Sant'Agata del Bianco"), ("agata", "bianco", "calabria", "reggio", "sant"))
 
+    def test_il_nome_della_via_finisce_a_prop_ditta_eredi_fam_sig(self):
+        """Daniele, 02/01/2027: quello che segue «prop.», «propr.», «proprietà», «ditta», «eredi», «fam.», «sig.» non è
+        più il nome della via: si controlla come ogni altra scritta."""
+        self.assertEqual(D.parole_ignote("Via Roma prop. Rossi Mario"), ["rossi", "mario"])
+        self.assertEqual(D.parole_ignote("Via Roma propr. Rossi Mario"), ["rossi", "mario"])
+        self.assertEqual(D.parole_ignote("Via Roma proprietà Rossi Mario"), ["rossi", "mario"])
+        for t in ("Via Roma ditta Rossi Mario", "Via Roma eredi Rossi Mario", "Via Roma fam. Rossi", "Via Roma famiglia Rossi",
+                  "Via Roma sig. Rossi Mario", "Via Roma Sig.ra Rossi", "Via Roma sigg. Rossi"):
+            self.assertIn("rossi", D.parole_ignote(t), t)
+        for t in ("Via Roma prop. Rossi Mario", "Via Roma fam. Rossi"):
+            self.assertFalse(D.innocua(t), t)
+            self.assertEqual(D.motivo_riga(t), "scritta che non è una parola da planimetria")
+        self.assertEqual(D.parole_ignote("Via Roma altra proprietà"), [], "le voci da planimetria dopo la via passano come prima")
+
+    def test_il_nome_della_via_finisce_al_numero_civico(self):
+        self.assertEqual(D.parole_ignote("Via Roma 3 Ferrari Luigi"), ["ferrari", "luigi"])
+        self.assertEqual(D.parole_ignote("Via Roma n. 3 Ferrari Luigi"), ["ferrari", "luigi"])
+        self.assertEqual(D.parole_ignote("VIA GIUSEPPE GARIBALDI 14/A BIANCHI"), ["bianchi"])
+        self.assertFalse(D.innocua("Via Roma 3 Ferrari Luigi"))
+        for t in ("Via Roma 3", "Via Roma, 3 - Piano primo", "Via Giuseppe Garibaldi n. 14 int. 2"):
+            self.assertEqual(D.parole_ignote(t), [], t)
+
+    def test_via_4_novembre_e_via_xxv_aprile_passano(self):
+        """Il numero subito dopo la parola di luogo è del nome della via, non un numero civico."""
+        for t in ("Via 4 Novembre", "Via XXV Aprile", "VIA IV NOVEMBRE 12", "Piazza del 25 Aprile", "Via 4 Novembre n. 7 piano terra"):
+            self.assertEqual(D.parole_ignote(t), [], t)
+            self.assertTrue(D.innocua(t), t)
+        self.assertEqual(D.parole_ignote("Via 4 Novembre 7 Rossi"), ["rossi"], "dopo il civico si controlla anche qui")
+
+    def test_dopo_vico_salita_rione_passa_solo_la_via_dell_avviso(self):
+        """Daniele, 02/01/2027: la scritta non fa scartare la pagina, ma la pianta è «da guardare» se il nome non è
+        quello della via della casa scritto nell'avviso."""
+        riga = lambda t: [(t, 1.0, "vision", (0, 0, 100, 30), 0)]
+        senza = D.luoghi_di("NA", "Napoli")
+        for t in ("Vico Rossi Mario", "Salita Rossi Mario", "Rione Esposito Anna Maria", "Discesa Rossi", "Piazzetta Rossi", "Stradone Rossi"):
+            self.assertEqual(D.parole_ignote(t, senza), [], t)
+            self.assertTrue(D.via_da_guardare(riga(t), senza), t)
+            self.assertTrue(D.via_da_guardare(riga(t)), t)
+        casa = D.luoghi_di("NA", "Napoli", "Vico Rossi Mario n. 12")
+        self.assertEqual(casa, ("napoli",), "resta l'elenco di prima: la via sta a parte")
+        self.assertFalse(D.via_da_guardare(riga("Vico Rossi Mario"), casa), "è la via della casa")
+        self.assertFalse(D.via_da_guardare(riga("VICO ROSSI"), casa))
+        self.assertTrue(D.via_da_guardare(riga("Salita Esposito Anna"), casa), "un altro nome")
+        self.assertTrue(D.via_da_guardare(riga("Vico Rossi Mario Bianchi"), casa), "una parola in più")
+        for t in ("Via Rossi Mario", "Vico Napoli", "Salita al piano primo", "Rione 167", "vico", "PIANO PRIMO"):
+            self.assertFalse(D.via_da_guardare(riga(t), senza), t)
+        self.assertEqual(D.parole_ignote("Vico Rossi prop. Bianchi", casa), ["bianchi"], "la regola di «prop.» vale anche qui")
+
     def test_una_lettura_di_sole_letterine_non_spiega_niente(self):
         self.assertFalse(D.innocua("II"))
         self.assertFalse(D.innocua(""))
@@ -862,6 +910,16 @@ class Scritte(unittest.TestCase):
         self.assertEqual(D.nomi_di_strada([("VIA", 1.0, "vision", via, 0), ("ROSSI", 1.0, "vision", (1400, 1193, 1530, 1222), 0)]), set(), "troppo lontano")
         self.assertEqual(D.nomi_di_strada([("VIA", 1.0, "vision", via, 0), ("ROSSI", 1.0, "vision", nome, 270)]), set(), "in un altro verso")
         self.assertEqual(D.nomi_di_strada([("ROSSI", 1.0, "vision", nome, 0)]), set(), "senza «via» resta un nome")
+        # dopo «prop.» o dopo il numero civico non è più il nome della strada (Daniele, 02/01/2027)
+        self.assertEqual(D.nomi_di_strada([("VIA", 1.0, "vision", via, 0), ("PROP. ROSSI", 1.0, "vision", nome, 0)]), set())
+        self.assertEqual(D.nomi_di_strada([("VIA", 1.0, "vision", via, 0), ("PIREO 3 ROSSI", 1.0, "vision", nome, 0)]), set())
+        self.assertEqual(D.nomi_di_strada([("VIA", 1.0, "vision", via, 0), ("PIREO 3", 1.0, "vision", nome, 0)]), {1})
+        # «VICO» e il nome letti come due scritte: passa, ma la pianta è «da guardare» se non è la via dell'avviso
+        vico = [("VICO", 1.0, "vision", via, 0), ("ROSSI", 1.0, "vision", nome, 0)]
+        self.assertEqual(D.nomi_di_strada(vico), {1})
+        self.assertTrue(D.via_da_guardare(vico))
+        self.assertFalse(D.via_da_guardare(vico, D.luoghi_di("NA", "Napoli", "Vico Rossi, 4")))
+        self.assertFalse(D.via_da_guardare(righe))
         im = Image.new("L", (900, 600), 255)                                   # e nel controllo: «VIA» e il nome sulla stessa riga
         d = ImageDraw.Draw(im)
         d.text((200, 280), "VIA", fill=0, font=carattere(28))
@@ -1267,6 +1325,77 @@ class Catena(unittest.TestCase):
         self.assertIn("uguali a quelli dell'avviso", riga["certezza"], "che sia la casa in vendita resta scritto")
         self.assertFalse((self.uscita / "111.png").exists())
 
+    def test_una_pianta_tagliata_resta_pronta_se_lo_decide_daniele(self):
+        """Daniele, 02/01/2027: le sei approvate in cui il bordo taglia qualcosa fuori dalla casa restano «pronta»."""
+        self.letture("CAMERA", prima="PIANO PRIMO")
+        avviso = dict(self.AVVISO, piani=["primo"])
+        vera = D.tagliata
+        D.tagliata = lambda *a, **k: "una linea del disegno è tagliata dal bordo"
+        try:
+            args = ("111", [], self.uscita, self.pulite, self.base / "atti")
+            riga = D.prepara(*args, avviso=avviso, decisione={"esito": "pronta"})
+            self.assertEqual((riga["esito"], riga["file"]), ("pronta", "111.png"), riga)
+            self.assertIn("decisione di Daniele: pronta anche se tagliata (una linea del disegno è tagliata dal bordo)", riga["motivo"])
+            # la decisione vale solo per il taglio: se manca un piano, o la casa non è certa, resta «da guardare»
+            manca = D.prepara(*args, avviso=dict(avviso, piani=["primo", "secondo"]), decisione={"esito": "pronta"})
+            self.assertEqual(manca["esito"], "da guardare", manca)
+            incerta = D.prepara(*args, avviso=dict(avviso, catasto=set()), decisione={"esito": "pronta"})
+            self.assertEqual(incerta["esito"], "da guardare", incerta)
+        finally:
+            D.tagliata = vera
+        decise = D.leggi_decisioni()
+        for asta in ("4654266", "4661965", "4664705", "4667758", "4669696", "4672005"):
+            self.assertEqual(decise[asta]["esito"], "pronta", asta)
+        # Manfredonia 4661965: il ritaglio stretto per togliere la riga del modulo (su 4669696 non si può)
+        self.assertRegex(decise["4661965"]["pagina"], r"^planimetria-\d+_s\d+\.jpg$")
+        self.assertEqual(len([float(v) for v in decise["4661965"]["riquadro"].split(",")]), 4)
+        self.assertFalse(decise["4669696"].get("riquadro"))
+        self.assertFalse(decise["4654266"].get("riquadro"))
+        # Ferentino 4650008: le due piante erano lo stesso piano; resta la prima, con il ritaglio deciso
+        self.assertEqual(decise["4650008"]["esito"], "solo la prima")
+        self.assertEqual(len([float(v) for v in decise["4650008"]["riquadro"].split(",")]), 4)
+
+    def test_il_ritaglio_deciso_da_daniele_cambia_solo_dove_si_taglia(self):
+        self.letture("CAMERA", prima="PIANO PRIMO")
+        avviso = dict(self.AVVISO, piani=["primo"])
+        args = ("111", [], self.uscita, self.pulite, self.base / "atti")
+        self.assertEqual(D.prepara(*args, avviso=avviso)["esito"], "pronta")
+        with Image.open(self.uscita / "111.png") as im:
+            da_solo = im.size
+        deciso = {"esito": "pronta", "pagina": "planimetria-1_s1.jpg", "riquadro": "0.30,0.27,0.78,0.65"}
+        riga = D.prepara(*args, avviso=avviso, decisione=deciso)
+        self.assertEqual(riga["esito"], "pronta", riga)
+        self.assertIn("uguali a quelli dell'avviso", riga["certezza"], "non è un'indicazione: la casa in vendita la dice ancora il catasto")
+        self.assertEqual(riga["indicazione"], "")
+        with Image.open(self.uscita / "111.png") as im:
+            self.assertNotEqual(im.size, da_solo)
+            self.assertLessEqual(im.size[0], int(0.48 * 1200 * 300 / 72) + 2)
+        D.prepara(*args, avviso=avviso, decisione=dict(deciso, pagina="planimetria-9_s9.jpg"))
+        with Image.open(self.uscita / "111.png") as im:
+            self.assertEqual(im.size, da_solo, "il riquadro vale solo per la pagina scritta nella decisione")
+        male = D.prepara(*args, avviso=avviso, decisione=dict(deciso, riquadro="in basso"))
+        self.assertEqual(male["esito"], "scartata", male)
+        self.assertIn("decisione scritta male", male["motivo"])
+        # un nome dentro il ritaglio deciso ferma la pagina come sempre
+        self.letture("ROSSI MARIO")
+        self.assertEqual(D.prepara(*args, avviso=avviso, decisione=deciso)["esito"], "scartata")
+
+    def test_un_nome_dopo_vico_che_non_e_la_via_dell_avviso_e_da_guardare(self):
+        """Daniele, 02/01/2027: dopo «vico», «salita» e «rione» passa solo la via della casa scritta nell'avviso."""
+        self.letture("CAMERA", prima="PIANO PRIMO - VICO ROSSI MARIO")
+        avviso = dict(self.AVVISO, piani=["primo"])
+        args = ("111", [], self.uscita, self.pulite, self.base / "atti")
+        riga = D.prepara(*args, avviso=avviso)
+        self.assertEqual((riga["esito"], riga["file"]), ("da guardare", "da_guardare/111.png"), riga)
+        self.assertIn("non è quello della via della casa scritta nell'avviso", riga["motivo"])
+        self.assertNotIn("rossi", riga["motivo"].lower(), "il motivo non riporta mai il testo letto")
+        self.assertFalse((self.uscita / "111.png").exists())
+        self.assertEqual(D.prepara(*args, avviso=avviso, decisione={"esito": "pronta"})["esito"], "da guardare", "la decisione «pronta» vale solo per il taglio")
+        riga = D.prepara(*args, avviso=dict(avviso, via="Vico Rossi Mario n. 3"))
+        self.assertEqual((riga["esito"], riga["file"]), ("pronta", "111.png"), riga)
+        self.letture("CAMERA", prima="PIANO PRIMO - VIA ROSSI MARIO")
+        self.assertEqual(D.prepara(*args, avviso=avviso)["esito"], "pronta", "dopo «via» resta com'era")
+
     def test_una_pagina_indicata_a_mano_resta_pronta_con_la_nota(self):
         """Latina 4649239: la pagina l'ha scelta una persona; il piano decimo (il lastrico) resta una nota."""
         self.letture("CAMERA")
@@ -1292,7 +1421,7 @@ class Catena(unittest.TestCase):
         f.write_text("asta\tcomune\tcatasto\tperizia\tpiani\n111\tSezze\t31/288/3; 31/288/4\tconcorda\tseminterrato, primo\n222\tLatina\t\t\t\n")
         avvisi = D.leggi_avvisi(f)
         self.assertEqual(avvisi["111"], {"catasto": {("31", "288", "3"), ("31", "288", "4")}, "perizia": "concorda", "piani": ["seminterrato", "primo"],
-                                         "piani_pertinenze": [], "comune": "Sezze", "fonte": ""})
+                                         "piani_pertinenze": [], "comune": "Sezze", "fonte": "", "via": ""})
         f.write_text("asta\tcomune\tcatasto\tperizia\tpiani\ttermine\tfonte\tpiani_pertinenze\n111\tSezze\t31/288/3\t\tterra, secondo\t2027-01-11\ttesto\tterra\n")
         self.assertEqual(D.leggi_avvisi(f)["111"]["fonte"], "testo")
         self.assertEqual(D.leggi_avvisi(f)["111"]["piani_pertinenze"], ["terra"])
@@ -1634,6 +1763,10 @@ class Avvisi(unittest.TestCase):
         self.assertEqual(r["piani"], "interrato, terra, rialzato, primo")
         self.assertEqual((r["asta"], r["comune"], r["perizia"]), ("111", "Sezze", "concorda"))
         self.assertEqual(self.A.riga_di(self.riga(), None)["perizia"], "", "senza aprire le perizie non si può dire")
+        # la via della casa scritta nell'avviso: serve per i nomi dopo «vico», «salita», «rione» (Daniele, 02/01/2027)
+        self.assertEqual(r["via"], "")
+        self.assertEqual(self.A.riga_di(self.riga(indirizzo=" Vico  Rossi 12 "), None)["via"], "Vico Rossi 12")
+        self.assertIn("via", self.A.CAMPI)
         # da dove vengono i dati catastali: dai campi del PVP, solo dal testo della descrizione, o da nessuna parte
         self.assertEqual(r["fonte"], "pvp")
         solo_testo = self.riga(beni=[{"tipologia": "APPARTAMENTO", "descrizione": "", "dati_catastali": []}])

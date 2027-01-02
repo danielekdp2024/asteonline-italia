@@ -1,5 +1,7 @@
-asta	esito	nota
+asta	esito	nota	pagina	riquadro
 # Le decisioni di Daniele su singole aste. esito «da guardare»: la pianta non esce mai «pronta».
+# esito «pronta»: la pianta tagliata dal bordo resta «pronta» (vale solo per il taglio). pagina e riquadro, facoltativi:
+# il ritaglio deciso per quella pagina, in frazioni della pagina (sinistra,alto,destra,basso).
 4663372	da guardare	Chiusdino: resta da guardare (Daniele, 01/01/2027)
 # Daniele, 02/01/2027, dopo aver guardato le 91 pronte del giro sulle 2.162.
 4668132	da guardare	Posta Fibreno: nel disegno è scritto il subalterno del vicino; la pianta sembra di un altro subalterno
@@ -9,3 +11,13 @@ asta	esito	nota
 4665414	da guardare	Aglientu: immagine molto piccola
 4676834	da guardare	Pachino: un quadrato nero copre un punto del disegno
 4650020	solo la prima	Ferentino: solo la prima pianta, senza la seconda (titoli tagliati)
+# Daniele, 02/01/2027 (sera): sei approvate in cui il bordo taglia qualcosa fuori dalla casa. La casa è intera: restano pronte.
+4654266	pronta	Sezze: è tagliata una linea di confine, fuori dalla casa
+4661965	pronta	Manfredonia: ritaglio stretto in basso per togliere la riga del piè di pagina del modulo	planimetria-1_s3.jpg	0.3005,0.3127,0.6557,0.9556
+4664705	pronta	Albi: sono tagliati i muri del vicino, fuori dalla casa
+4667758	pronta	San Severo: è tagliata una misura, fuori dalla casa
+4669696	pronta	Fiano Romano: in alto restano pezzi dell'intestazione del modulo, fuori dalla casa (stringere il ritaglio non si può: la scansione è povera e i lettori cambiano esito)
+4672005	pronta	Terni: è tagliata la scala, fuori dalla casa
+# Daniele, 02/01/2027 (sera): le due piante approvate sono lo stesso piano (per il catasto «secondo», per la perizia
+# «terzo, sottotetto»): resta solo lo stato rilevato, ritagliato senza la rosa dei venti.
+4650008	solo la prima	Ferentino: le due piante sono lo stesso piano; resta lo stato rilevato, senza la rosa dei venti	planimetria-2_s2.jpg	0.3234,0.3506,0.7065,0.7333

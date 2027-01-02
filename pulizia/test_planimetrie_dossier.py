@@ -162,6 +162,18 @@ class Didascalia(unittest.TestCase):
         self.assertEqual(D.piani_letti(["pianoforte", "ripiano", "CUCINA", "piano di calpestio"]), [])
         self.assertEqual(D.piani_letti(["Interno 7 Piano 2"]), ["secondo"], "il 7 è l'interno, non il piano")
         self.assertEqual(D.piani_letti(["2° piano", "3^ piano"]), ["secondo", "terzo"])
+        # Daniele, 02/01/2027: sottostrada, primo interrato, primo seminterrato e S1 sono piani sotto terra
+        self.assertEqual(D.piani_letti(["PIANO TERRA", "PIANO PRIMO SOTTOSTRADA"]), ["interrato", "terra"], "Lissone 4650203: usciva «primo»")
+        self.assertEqual(D.piani_letti(["PIANO PRIMO INTERRATO", "1° piano interrato", "primo piano sottostrada"]), ["interrato"])
+        self.assertEqual(D.piani_letti(["PIANO PRIMO SEMINTERRATO"]), ["seminterrato"])
+        self.assertEqual(D.piani_letti(["Piano secondo sotto strada", "PIANO SOTTO STRADA"]), ["interrato"])
+        self.assertEqual(D.piani_letti(["PIANO PRIMO", "PIANO INTERRATO"]), ["interrato", "primo"], "due titoli: due piani")
+        self.assertEqual(D.piani_letti(["PIANTA S1 H=2,20m", "PIANO TERRA H=2,75m", "PIANO PRIMO"]), ["interrato", "terra", "primo"], "Zoppola 4677508: «PIANTA S1» non si leggeva")
+        r1 = lambda t, x=0: (t, 1.0, "vision", (x, 0, x + 300, 40), 0)
+        self.assertEqual(D.piani_letti([r1("PIANTA S1 H=2,20m")]), [], "una sigla letta una volta sola non basta, come «PIANO S1»")
+        self.assertEqual(D.piani_letti([r1("PIANTA S1 H=2,20m"), r1("PIANTA S1 H=2,20m", 3)]), ["interrato"])
+        self.assertEqual(D.piani_letti([r1("PIANO PRIMO SOTTOSTRADA")]), ["interrato"], "a parole è certo anche letto una volta")
+        self.assertTrue(all(v in D.SOTTO for v in D.piani_letti(["PIANO PRIMO SOTTOSTRADA", "PIANTA S1", "PIANO PRIMO SEMINTERRATO"])))
 
     def test_castel_sant_angelo_il_titolo_scritto_largo_arriva_in_due_pezzi(self):
         """4657566: «PIANO      PRIMO» letto come due scritte, e il piano restava vuoto."""
@@ -575,6 +587,67 @@ class Geometria(unittest.TestCase):
             box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
             x0, y0, x1, y1 = D._indietro(box, rot, W, H)
             self.assertTrue(abs(x0 - 40) <= 1 and abs(y0 - 20) <= 1 and abs(x1 - 100) <= 1 and abs(y1 - 50) <= 1, (rot, x0, y0, x1, y1))
+
+    def test_la_pianta_tagliata_dal_bordo(self):
+        """Daniele, 02/01/2027: una linea o una scritta tagliata dal bordo, o un pezzo di testata. La bussola no."""
+        mm = 8.0                                            # pixel per millimetro
+        box = (400, 300, 1400, 1100)
+
+        def pagina(*segni):
+            im = Image.new("L", (2000, 1500), 255)
+            d = ImageDraw.Draw(im)
+            d.rectangle((500, 400, 1300, 1000), outline=0, width=6)      # la casa, tutta dentro il ritaglio
+            d.line((900, 400, 900, 1000), fill=0, width=6)
+            for s in segni:
+                s(d)
+            return im
+
+        taglia = lambda im, **k: D.tagliata(k.pop("box", box), im, k.pop("coperto", None), mm, **k)
+        self.assertIsNone(taglia(pagina()), "una pianta intera")
+        muro = lambda d: d.line((1300, 700, 1600, 700), fill=0, width=6)
+        self.assertEqual(taglia(pagina(muro)), "una linea del disegno è tagliata dal bordo", "un muro esce a destra")
+        sbieco = lambda d: d.line((700, 1000, 820, 1300), fill=0, width=5)
+        self.assertEqual(taglia(pagina(sbieco)), "una linea del disegno è tagliata dal bordo", "anche di sbieco, in basso")
+        fine = lambda d: d.line((1300, 700, 1395, 700), fill=0, width=6)
+        self.assertIsNone(taglia(pagina(fine)), "finisce prima del bordo")
+        sul_bordo = lambda d: d.line((300, 300, 1500, 300), fill=0, width=3)
+        self.assertIsNone(taglia(pagina(sul_bordo)), "una riga che corre lungo il bordo è la cornice")
+        cornice = lambda d: d.line((460, 100, 460, 1400), fill=0, width=3)
+        self.assertIsNone(taglia(pagina(cornice)), "nell'angolo passa la cornice del modulo")
+        coperto = np.zeros((1500, 2000), bool)
+        coperto[650:750, 1350:1500] = True
+        self.assertIsNone(taglia(pagina(muro), coperto=coperto), "sotto una copertura nera non si conta")
+        # la bussola tagliata non conta: la rosa dei venti (un cerchio tracciato) o la freccia con «N» accanto
+        rosa = lambda d: (d.ellipse((1352, 652, 1448, 748), outline=0, width=3), d.line((1400, 640, 1400, 760), fill=0, width=3),
+                          d.line((1340, 700, 1460, 700), fill=0, width=3))
+        self.assertIsNone(taglia(pagina(rosa)), "la rosa dei venti a cavallo del bordo")
+        freccia = lambda d: d.line((1320, 500, 1500, 500), fill=0, width=4)
+        self.assertEqual(taglia(pagina(freccia)), "una linea del disegno è tagliata dal bordo",
+                         "un pezzo staccato dalla casa è disegno lo stesso (la scala di Roma 4672005)")
+        nord = [("N", 1.0, "vision", (1430, 440, 1460, 480), 0)]
+        self.assertIsNone(taglia(pagina(freccia), intera=nord), "la freccia del nord, con «N» letto accanto")
+        lontano = [("Nord", 1.0, "vision", (1260, 400, 1320, 430), 0)]
+        self.assertIsNone(taglia(pagina(freccia), intera=lontano), "«Nord» scritto a due centimetri")
+        # la scritta a cavallo del bordo, con il tratto che passa davvero
+        lettere = lambda d: [d.rectangle((x, 1085, x + 14, 1115), fill=0) for x in range(800, 1000, 24)]
+        titolo = [("PIANO PRIMO", 1.0, "vision", (795, 1083, 1000, 1117), 0)]
+        self.assertEqual(taglia(pagina(lettere), intera=titolo), "una scritta è tagliata dal bordo")
+        self.assertIsNone(taglia(pagina(), intera=titolo), "il riquadro letto sporge, ma il tratto non passa il bordo")
+        dentro = [("PIANO PRIMO", 1.0, "vision", (795, 1040, 1000, 1074), 0)]
+        self.assertIsNone(taglia(pagina(), intera=dentro), "una scritta tutta dentro")
+        # un pezzo della testata del modulo nel ritaglio; la riga sul margine con i dati catastali no
+        testata = [("alla dichiarazione presentata all'Ufficio Tecnico Erariale", 0.9, "vision", (10, 10, 600, 40), 0)]
+        self.assertEqual(taglia(pagina(), righe=testata), "nel ritaglio resta un pezzo della testata del modulo")
+        sulla_pagina = [("Planimetria dell'immobile situato nel Comune di", 0.9, "vision", (450, 320, 1200, 350), 0)]
+        self.assertEqual(taglia(pagina(), intera=sulla_pagina), "nel ritaglio resta un pezzo della testata del modulo")
+        fuori = [("Agenzia del Territorio", 0.9, "vision", (450, 100, 1200, 140), 0)]
+        self.assertIsNone(taglia(pagina(), intera=fuori), "la testata fuori dal ritaglio non conta")
+        margine = [("Catasto dei Fabbricati - Situazione al 02/10/2025 - Foglio 1 - Particella 2 - Subalterno 3", 0.9, "vision", (10, 10, 900, 40), 0)]
+        self.assertIsNone(taglia(pagina(), righe=margine), "la riga sul margine non è la testata")
+        # il bordo del ritaglio è il bordo della pagina: conta il tratto che ci arriva
+        al_bordo = lambda d: d.line((1300, 700, 1999, 700), fill=0, width=6)
+        self.assertEqual(taglia(pagina(al_bordo), box=(400, 300, 2000, 1100)), "una linea del disegno è tagliata dal bordo")
+        self.assertIsNone(taglia(pagina(), box=(400, 300, 2000, 1100)))
 
     def test_il_ritaglio_tiene_il_disegno_e_lascia_fuori_cornice_striscia_e_intestazione(self):
         x0, y0, x1, y1 = D.riquadro(pianta())
@@ -1177,6 +1250,22 @@ class Catena(unittest.TestCase):
         for asta in ("4668132", "4673947", "4664200", "4666013", "4665414", "4676834"):    # Daniele, 02/01/2027
             self.assertEqual(decise[asta]["esito"], "da guardare", asta)
         self.assertEqual(decise["4650020"]["esito"], "solo la prima")
+
+    def test_una_pianta_tagliata_e_da_guardare(self):
+        """Daniele, 02/01/2027: linea o scritta tagliata dal bordo, o un pezzo di testata, e la pianta non è «pronta»."""
+        self.letture("CAMERA", prima="PIANO PRIMO")
+        avviso = dict(self.AVVISO, piani=["primo"])
+        self.assertEqual(D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)["esito"], "pronta")
+        vera = D.tagliata
+        D.tagliata = lambda *a, **k: "una linea del disegno è tagliata dal bordo"
+        try:
+            riga = D.prepara("111", [], self.uscita, self.pulite, self.base / "atti", avviso=avviso)
+        finally:
+            D.tagliata = vera
+        self.assertEqual((riga["esito"], riga["file"]), ("da guardare", "da_guardare/111.png"), riga)
+        self.assertIn("pianta tagliata: una linea del disegno è tagliata dal bordo", riga["motivo"])
+        self.assertIn("uguali a quelli dell'avviso", riga["certezza"], "che sia la casa in vendita resta scritto")
+        self.assertFalse((self.uscita / "111.png").exists())
 
     def test_una_pagina_indicata_a_mano_resta_pronta_con_la_nota(self):
         """Latina 4649239: la pagina l'ha scelta una persona; il piano decimo (il lastrico) resta una nota."""

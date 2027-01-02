@@ -495,7 +495,7 @@ def solo_pertinenza(righe) -> bool:
 
 # ---------------------------------------------------------------- i dati per la didascalia e le piante con più unità
 _ORDINALI = "primo secondo terzo quarto quinto sesto settimo ottavo nono decimo undicesimo dodicesimo".split()
-_PIANI_A_PAROLE = ("fuori terra|terra|terreno|rialzato|seminterrato|semi interrato|interrato|sottostrada|sottotetto|sotto tetto|"
+_PIANI_A_PAROLE = ("fuori terra|terra|terreno|rialzato|seminterrato|semi interrato|interrato|sottostrada|sotto strada|sottotetto|sotto tetto|"
                    "ammezzato|mezzanino|attico|copertura|cantinato|" + "|".join(_ORDINALI))
 # dopo «piano»: una parola (certa), «S1», oppure un numero, in cifre o romano. Un numero romano scritto a mano i
 # lettori lo leggono una volta «II», una volta «Il», una volta «Ill»: il pezzo si prende tutto, e se non è un numero
@@ -504,6 +504,12 @@ _PIANO = re.compile(r"\bpiano\s*:?\s*(%s|s\s?\d\b|[ivxl1|!]{1,5}(?![a-z0-9])|\d{
 # «primo piano», «2° piano»; non «interno 7 piano 2» (il 7 è l'interno): la cifra vale solo con il segno ° o ^
 _PIANO_PRIMA = re.compile(r"\b(?:(%s)\s+|(\d{1,2})\s*[°^º]\s*)piano\b" % "|".join(_ORDINALI))
 _PIANO_SIGLA = re.compile(r"\bp\.\s?(t|s\s?\d|\d{1,2})\b")
+_PIANTA_SIGLA = re.compile(r"\bpianta\s+(s\s?\d)\b")          # «PIANTA S1 H=2,20» (Zoppola 4677508): non si leggeva
+# «PIANO PRIMO SOTTOSTRADA», «1° piano interrato», «piano primo seminterrato»: il numero conta i piani sotto terra.
+# È un piano sotto terra, non il primo (Lissone 4650203: usciva «primo»).
+_SOTTO_TERRA = r"(?:interrato|seminterrato|semi interrato|sottostrada|sotto strada|sotterraneo|entro terra)"
+_ORD_SOTTO = r"(?:\d{1,2}\s*[°^º]?|%s)" % "|".join(_ORDINALI)
+_N_SOTTO_TERRA = re.compile(r"\b(?:piano\s+%s|%s\s+piano)\s+(%s)\b" % (_ORD_SOTTO, _ORD_SOTTO, _SOTTO_TERRA))
 _ROMANI = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
 _ORDINE_PIANI = ["interrato", "seminterrato", "terra", "fuori terra", "rialzato", "ammezzato"] + _ORDINALI + ["sottotetto", "attico", "copertura"]
 _PAROLE_DI_PIANO = frozenset(_PIANI_A_PAROLE.split("|"))
@@ -517,7 +523,7 @@ def _nome_piano(p: str) -> str:
         return "terra"
     if p in ("semi interrato", "cantinato"):
         return "seminterrato"
-    if p in ("sottostrada",) or re.fullmatch(r"s ?\d", p):
+    if p in ("sottostrada", "sotto strada") or re.fullmatch(r"s ?\d", p):
         return "interrato"
     if p in ("sotto tetto",):
         return "sottotetto"
@@ -534,10 +540,10 @@ def _nome_piano(p: str) -> str:
 def _piani_di(testo: str) -> list[tuple[str, bool]]:
     """I piani nominati in una riga: [(nome, a parole)]. A parole («terra», «primo») è certo; a numero («II°», «2»,
     «P.1») vale solo se le letture della stessa scritta concordano. Un numero illeggibile torna come DUBBIO."""
-    t0 = piano(testo)
+    t0 = _N_SOTTO_TERRA.sub(lambda m: "piano " + ("seminterrato" if "semi" in m.group(1) else "interrato"), piano(testo))
     t = t0.replace("°", " ").replace("^", " ").replace("º", " ")
     out = []
-    for rx, dove in ((_PIANO, t), (_PIANO_PRIMA, t0), (_PIANO_SIGLA, t)):
+    for rx, dove in ((_PIANO, t), (_PIANO_PRIMA, t0), (_PIANO_SIGLA, t), (_PIANTA_SIGLA, t)):
         for m in rx.finditer(dove):
             pezzo = next(g for g in m.groups() if g)
             nome = _nome_piano(pezzo)
@@ -1822,6 +1828,171 @@ def monca(box, pagina: Image.Image, coperto: np.ndarray, px_mm: float) -> bool:
     return punte >= 2
 
 
+# ---------------------------------------------------------------- la pianta tagliata (Daniele, 02/01/2027)
+_PEZZO_DI_TESTATA = re.compile(r"immobile situat|dichiarazione presentata|allegata alla dichiarazione|planimetria dell'? ?immobile|"
+                               r"nuovo catasto edilizio|ministero delle finanze|modulario|direzione generale|ufficio tecnico erariale|"
+                               r"agenzia del(?:le)? (?:territorio|entrate)|ufficio provinciale|dichiarazione protocollo|"
+                               r"identificativi catastali|planimetria di u\.? ?i\.? ?u|ultima planimetria in atti|compilata da|"
+                               r"iscritto all'? ?albo")
+_NORD = re.compile(r"^\W*(?:n|nord)\W*$")
+TAGLIO_DENTRO_MM = 3.0     # una linea tagliata prosegue almeno così dentro il ritaglio…
+TAGLIO_FUORI_MM = 1.5      # …e almeno così fuori
+TAGLIO_LARGO_MM = 8.0      # più largo di così lungo il bordo non è una linea che esce: è una riga che corre sul bordo
+TAGLIO_ANGOLO_MM = 10.0    # negli angoli passa la cornice del modulo: lì non si conta (Messina 4658301: a 7 mm)
+TAGLIO_BUSSOLA_MM = 25.0   # entro questa distanza da «N» o «NORD» è la freccia del nord: non conta (Latina 4639367: 23 mm)
+
+
+def _rose_dei_venti(pagina: Image.Image, px_mm: float) -> list[tuple]:
+    """I cerchi piccoli tracciati davvero nella pagina (la rosa dei venti): [(x, y, raggio)] in pixel della pagina."""
+    cv2 = _cv()
+    g0 = np.asarray(pagina.convert("L"))
+    k = min(1.0, 6.0 / px_mm) if px_mm > 0 else 1.0
+    g = cv2.resize(g0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1.0 else g0
+    mm = px_mm * k
+    ink = _inchiostro(g)
+    cerchi = cv2.HoughCircles(cv2.medianBlur(g, 5), cv2.HOUGH_GRADIENT, dp=1.5, minDist=6 * mm, param1=120, param2=45,
+                              minRadius=max(3, int(3 * mm)), maxRadius=int((BUSSOLA_MM + 2) * mm))
+    return [(cx / k, cy / k, r / k) for cx, cy, r in (cerchi[0][:30] if cerchi is not None else [])
+            if _anello(ink, cx, cy, r, mm) >= ANELLO_VERO]
+
+
+def tagliata(box, pagina: Image.Image, coperto: np.ndarray | None, px_mm: float, righe=(), intera=(), spia: list | None = None) -> str | None:
+    """La pianta è tagliata (Daniele, 02/01/2027): una linea del disegno o una scritta è tagliata dal bordo del
+    ritaglio, o nel ritaglio resta un pezzo della testata del modulo. Rende il perché, oppure None. Chi esce di qui
+    con un perché non è «pronta»: è «da guardare». Una bussola tagliata non conta.
+    righe: le letture del ritaglio; intera: quelle della pagina (riquadri in pixel della pagina).
+    - Testata: nel ritaglio si legge una frase del modulo («…dell'immobile situato nel Comune di…», «Agenzia del
+      Territorio», «Dichiarazione protocollo»…). La riga sul margine con foglio, particella e subalterno non è testata.
+    - Scritta: una scritta letta sulla pagina sta a cavallo del bordo, e lì il tratto passa davvero da dentro a fuori.
+    - Linea: un tratto attraversa il bordo e prosegue dritto almeno 3 mm dentro e 1,5 mm fuori. Non contano le righe
+      che corrono lungo il bordo, gli angoli (lì passa la cornice del modulo), le coperture nere, e la bussola: un
+      cerchio piccolo tracciato davvero (la rosa dei venti) o un tratto vicino a «N» o «NORD». Una scala staccata
+      dalla casa e tagliata dal bordo conta (Roma 4672005): è disegno.
+    - Se il bordo del ritaglio è il bordo della pagina, fuori non c'è niente da guardare: conta il tratto che arriva
+      al bordo e prosegue dentro.
+    spia: se è una lista, ci finiscono i punti trovati, (che cosa, x, y) in pixel della pagina: per tarare la regola."""
+    cv2 = _cv()
+    spia = spia if spia is not None else []
+    x0, y0, x1, y1 = (int(v) for v in box)
+    W, H = pagina.size
+    if px_mm <= 0 or x1 - x0 < 100 or y1 - y0 < 100:
+        return None
+    dentro_box = lambda b: x0 <= (b[0] + b[2]) / 2 <= x1 and y0 <= (b[1] + b[3]) / 2 <= y1
+    for t, f, lettore, *_ in righe:
+        if lettore == "vision" and f >= 0.5 and _PEZZO_DI_TESTATA.search(piano(t)):
+            return "nel ritaglio resta un pezzo della testata del modulo"
+    lette = [(piano(r[0]), r[3]) for r in intera if len(r) >= 4 and r[2] == "vision" and r[1] >= 0.5]
+    if any(_PEZZO_DI_TESTATA.search(t) and dentro_box(b) for t, b in lette):
+        return "nel ritaglio resta un pezzo della testata del modulo"
+    ink = _inchiostro(np.asarray(pagina.convert("L"))).astype(bool)
+    if coperto is not None:
+        ink = ink & ~cv2.dilate(coperto.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    din, dout = max(4, int(TAGLIO_DENTRO_MM * px_mm)), max(3, int(TAGLIO_FUORI_MM * px_mm))
+    largo, angolo, vicino = int(TAGLIO_LARGO_MM * px_mm), int(TAGLIO_ANGOLO_MM * px_mm), TAGLIO_BUSSOLA_MM * px_mm
+    nord = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for t, b in lette if _NORD.match(t)]
+    nord += [((b[0] + b[2]) / 2 + x0, (b[1] + b[3]) / 2 + y0) for t, f, lettore, b, *_ in righe if lettore == "vision" and _NORD.match(piano(t))]
+    scritte = [b for t, b in lette if len(re.sub(r"[^a-z0-9]", "", t)) >= 2]
+    rose = []
+
+    def bussola(px, py):
+        """Il tratto che passa di qui è della bussola: la freccia con «N» accanto, o la rosa dei venti."""
+        if any((px - nx) ** 2 + (py - ny) ** 2 <= vicino ** 2 for nx, ny in nord):
+            return True
+        if not rose:
+            rose.append(_rose_dei_venti(pagina, px_mm))
+        return any((px - cx) ** 2 + (py - cy) ** 2 <= (2.5 * r) ** 2 for cx, cy, r in rose[0])
+
+    def tratti(striscia, fuori_c_e):
+        """striscia: righe dal fuori al dentro, il bordo tra la riga dout-1 e la riga dout (senza fuori: il bordo è la
+        riga 0). Rende i punti lungo il bordo dove un tratto lo attraversa e prosegue."""
+        b = dout if fuori_c_e else 0
+        if striscia.shape[0] < b + din:
+            return []
+        dil = lambda v: v | np.roll(v, 1) | np.roll(v, -1)
+        passa = dil(striscia[b:b + 2].any(axis=0))
+        if fuori_c_e:
+            passa = passa & dil(striscia[b - 2:b].any(axis=0))
+        punti, n = [], len(passa)
+        orli = np.flatnonzero(np.diff(np.concatenate(([0], passa.astype(np.int8), [0]))))
+        for u, v in zip(orli[::2], orli[1::2]):
+            c = (u + v) // 2
+            if v - u > largo or c < angolo or c > n - angolo:
+                continue
+            lo, hi = max(0, u - din), min(n, v + din)
+            if not striscia[b:b + din, lo:hi].any(axis=1).all():
+                continue
+            if fuori_c_e and not striscia[b - dout:b, lo:hi].any(axis=1).all():
+                continue
+            punti.append(int(c))
+        return punti
+
+    lati = []                                              # (striscia, c'è il fuori, da punto lungo il bordo a punto della pagina)
+    for lato in ("su", "giu", "sx", "dx"):
+        if lato == "su":
+            f = y0 > 2
+            s = ink[max(0, y0 - dout):y0 + din, x0:x1] if f and y0 >= dout else ink[y0:y0 + din, x0:x1]
+            f = f and y0 >= dout
+            dove = lambda c: (x0 + c, y0)
+        elif lato == "giu":
+            f = y1 < H - 2 and y1 + dout <= H
+            s = (ink[y1 - din:y1 + dout, x0:x1] if f else ink[y1 - din:y1, x0:x1])[::-1]
+            dove = lambda c: (x0 + c, y1)
+        elif lato == "sx":
+            f = x0 > 2 and x0 >= dout
+            s = (ink[y0:y1, x0 - dout:x0 + din] if f else ink[y0:y1, x0:x0 + din]).T
+            dove = lambda c: (x0, y0 + c)
+        else:
+            f = x1 < W - 2 and x1 + dout <= W
+            s = (ink[y0:y1, x1 - din:x1 + dout] if f else ink[y0:y1, x1 - din:x1]).T[::-1]
+            dove = lambda c: (x1, y0 + c)
+        if not f and not ((lato == "su" and y0 <= 2) or (lato == "giu" and y1 >= H - 2) or (lato == "sx" and x0 <= 2) or (lato == "dx" and x1 >= W - 2)):
+            continue                                       # a meno di 1,5 mm dal bordo della pagina: non si può dire
+        lati.append((np.ascontiguousarray(s), f, dove))
+    linee, parole = 0, 0
+    m = px_mm
+    for s, f, dove in lati:
+        for c in tratti(s, f):
+            px, py = dove(c)
+            if any(b[0] - m <= px <= b[2] + m and b[1] - m <= py <= b[3] + m for b in scritte):
+                parole += 1
+                spia.append(("scritta", px, py))
+            elif bussola(px, py):
+                spia.append(("bussola", px, py))
+            else:
+                linee += 1
+                spia.append(("linea", px, py))
+    # le scritte a cavallo del bordo: le lettere sono corte, e non proseguono 3 mm come un muro
+    for b in scritte:
+        bw, bh = b[2] - b[0], b[3] - b[1]
+        if bw <= 0 or bh <= 0:
+            continue
+        ix, iy = min(b[2], x1) - max(b[0], x0), min(b[3], y1) - max(b[1], y0)
+        if ix <= 0 or iy <= 0:
+            continue
+        quota = (ix * iy) / (bw * bh)
+        if not 0.15 <= quota <= 0.85:
+            continue
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        if any((cx - nx) ** 2 + (cy - ny) ** 2 <= (2 * m) ** 2 for nx, ny in nord):
+            continue                                       # la «N» della bussola tagliata
+        a0, a1, c0, c1 = int(max(b[0], x0)), int(min(b[2], x1)), int(max(b[1], y0)), int(min(b[3], y1))
+        passa = False
+        for bordo_y in (y0, y1):
+            if b[1] + m < bordo_y < b[3] - m and 2 <= bordo_y < H - 2 and a1 > a0:
+                passa = passa or bool((ink[bordo_y - 2:bordo_y, a0:a1].any(axis=0) & ink[bordo_y:bordo_y + 2, a0:a1].any(axis=0)).any())
+        for bordo_x in (x0, x1):
+            if b[0] + m < bordo_x < b[2] - m and 2 <= bordo_x < W - 2 and c1 > c0:
+                passa = passa or bool((ink[c0:c1, bordo_x - 2:bordo_x].any(axis=1) & ink[c0:c1, bordo_x:bordo_x + 2].any(axis=1)).any())
+        if passa:
+            parole += 1
+            spia.append(("scritta", int(cx), int(cy)))
+    if parole:
+        return "una scritta è tagliata dal bordo"
+    if linee:
+        return "una linea del disegno è tagliata dal bordo"
+    return None
+
+
 def sigilli(im: Image.Image, px_mm: float, coperto: np.ndarray | None = None) -> list[tuple]:
     """I simboli grigi che possono essere la coccarda della firma digitale: [(x0, y0, x1, y1)].
     Il controllo sulle parole non li vede, perché non sono parole. Si cercano così: una macchia di grigio pieno (né il
@@ -2122,7 +2293,7 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         # si guarda per ultimo: su una pagina già scartata per un nome direbbe una cosa meno vera (i muri che toccano
         # il nero possono essere la cornice del modulo, quando il ritaglio è venuto largo)
         perche = "il disegno finisce sotto una copertura nera: alla pianta manca un pezzo"
-    piani, interno, tipo, catasto, titoli, altrove = piani_letti(righe), "", "", set(), set(), set()
+    piani, interno, tipo, catasto, titoli, altrove, taglio = piani_letti(righe), "", "", set(), set(), set(), None
     if not perche:                                     # i dati per la didascalia: anche dalle scritte fuori dal ritaglio
         # la pagina intera si legge in grande: l'intestazione della scheda del catasto (foglio, particella,
         # subalterno) è scritta piccola. Sono numeri: i nomi su questa pagina restano coperti come prima.
@@ -2134,6 +2305,8 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
         altrove = righe_dell_intestazione(intera, box)[1]
         titoli = sub_del_titolo(list(intera) + list(righe))
         interno = interno_letto(intera)
+        if not indicato:
+            taglio = tagliata(box, pagina, coperto, px_mm, righe, intera)
         if not piani:
             # il piano scritto fuori dal disegno vale solo se la pagina ne nomina uno solo
             sulla_pagina = piani_letti(intera)
@@ -2160,7 +2333,7 @@ def esamina(pulita: Image.Image, originali=(), tesseract: bool = True, luoghi=()
             "catasto": catasto, "sotto": bool(piani) and all(v in SOTTO for v in piani),
             "sub_disegno": sorted({_n(m.group(1)) for t, f, lettore, *_ in righe if lettore == "vision" and f >= 0.5
                                    for m in _SUB.finditer(piano(t))} | altrove),
-            "sub_titolo": sorted(titoli)}
+            "sub_titolo": sorted(titoli), "tagliata": taglio or ""}
 
 
 def pagine_con_pianta(percorso: Path, massimo: int = 200) -> list[int]:
@@ -2417,7 +2590,7 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
     # le altre piante, al massimo due (tre in tutto), solo per una «pronta» e solo se sono certe e dello stesso
     # subalterno della prima (o indicate come lei): la pianta di un altro interno non deve finire accanto. La stessa
     # pianta depositata due volte si salva una volta sola.
-    stesse = [e for e in passano if e is not scelta and e["certezza"] == "certa"
+    stesse = [e for e in passano if e is not scelta and e["certezza"] == "certa" and not e.get("tagliata")
               and ((e["indicata"] and scelta["indicata"]) or (not scelta["indicata"] and set(e.get("catasto") or ()) & set(scelta.get("catasto") or ())))]
     voluto = (decisione or {}).get("esito", "").strip().lower().replace("_", " ")
     for e in sorted(stesse, key=ordine, reverse=True) if pronta and voluto != "solo la prima" else []:
@@ -2439,6 +2612,8 @@ def prepara(asta: str, registro: list[dict] | None = None, uscita: Path | None =
             perche_no = "il piano della pianta non è certo: non si sa se è quello della casa"
         elif mancanti:
             perche_no = "l'avviso nomina anche il piano %s, che qui non si vede" % ", ".join(mancanti)
+    if pronta and not perche_no and not scelta["indicata"] and scelta.get("tagliata"):
+        perche_no = "pianta tagliata: " + scelta["tagliata"]       # (Daniele, 02/01/2027)
     if pronta and not perche_no and voluto == "da guardare":
         perche_no = "decisione di Daniele: resta da guardare"
     if perche_no:

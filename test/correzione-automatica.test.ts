@@ -89,10 +89,10 @@ describe("dall'esito della correzione allo stato", () => {
 });
 
 describe("tetti e orari", () => {
-  it("il tetto rimasto è il più stretto tra giorno e totale (50 $)", () => {
-    expect(tettoRimasto({ spesaOggi: 1, spesaTotale: 10, tettoGiorno: 6, tettoTotale: 50 })).toBe(5);
-    expect(tettoRimasto({ spesaOggi: 1, spesaTotale: 48, tettoGiorno: 6, tettoTotale: 50 })).toBe(2);
-    expect(tettoRimasto({ spesaOggi: 7, spesaTotale: 48, tettoGiorno: 6, tettoTotale: 50 })).toBe(0);
+  it("il tetto rimasto è il più stretto tra giorno e mese (50 $ al mese)", () => {
+    expect(tettoRimasto({ spesaOggi: 1, spesaMese: 10, tettoGiorno: 6, tettoMese: 50 })).toBe(5);
+    expect(tettoRimasto({ spesaOggi: 1, spesaMese: 48, tettoGiorno: 6, tettoMese: 50 })).toBe(2);
+    expect(tettoRimasto({ spesaOggi: 7, spesaMese: 48, tettoGiorno: 6, tettoMese: 50 })).toBe(0);
   });
   it("dopo l'ora limite e prima delle 05:00 non si aprono lotti nuovi", () => {
     const roma = (hm: string) => new Date(`2027-01-10T${hm}:00+01:00`);
@@ -116,10 +116,11 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
       await q(`insert into aste (id_annuncio, categoria, stato, stato_annuncio_pvp, dettaglio_completo, data_ora_vendita)
                values ($1, $2, 'in_corso', 'P', true, (now() at time zone 'Europe/Rome') + ($3 || ' days')::interval)`, [id, cat, String(giorni)]);
     };
-    await asta(1, "terreni", 2);
-    await asta(2, "commerciale", 3);
+    // vendite oltre i 3 giorni: le aste con il termine entro 3 giorni non entrano in coda (Daniele, 29/12 sera)
+    await asta(1, "terreni", 10);
+    await asta(2, "commerciale", 12);
     await asta(3, "residenziale", 30);
-    await asta(4, "residenziale", 5);
+    await asta(4, "residenziale", 15);
     for (const id of [1, 2, 3]) await q(`insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, fonte) values ($1, 1, 'u', 'f${id}', 'pvp')`, [id]);
     for (let o = 1; o <= 14; o++) await q(`insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, fonte) values (4, $1, 'u', $2, 'pvp')`, [o, `g${o}`]);
   }, 60000);
@@ -132,11 +133,42 @@ describe("migrazione 0035, coda e ritorno indietro", () => {
     await expect(q("update immagini set stato = 'pubblicata' where id_annuncio = 1")).rejects.toThrow();
   });
 
-  it("coda: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi; al massimo 12 foto per asta", async () => {
+  it("coda: appartamenti con la vendita più vicina, poi il resto, terreni per ultimi; prima le 8 foto della galleria", async () => {
     const r = await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, [], [], true, false]);
     const aste = [...new Set(r.map((x) => Number(x.id_annuncio)))];
     expect(aste).toEqual([4, 3, 2, 1]);
-    expect(r.filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(r.filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("riserva: una foto in più per ogni foto da guardare o esclusa tra le prime, al massimo 4 (Daniele, 29/12 sera)", async () => {
+    const ordini = async () => (await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, [], [], true, false]))
+      .filter((x) => Number(x.id_annuncio) === 4).map((x) => x.ordine);
+    await q("update immagini set stato = 'approvata', drive_file_id_corretta = 'c' where id_annuncio = 4 and ordine <= 8");
+    expect(await ordini()).toEqual([]); // 8 approvate: le 4 di riserva non si controllano
+    await q("update immagini set stato = 'esclusa' where id_annuncio = 4 and ordine in (2, 5)");
+    expect(await ordini()).toEqual([9, 10]);
+    await q("update immagini set stato = 'da_guardare' where id_annuncio = 4 and ordine in (1, 3, 4)");
+    expect(await ordini()).toEqual([9, 10, 11, 12]); // mai oltre la dodicesima
+    await q("update immagini set stato = 'da_controllare', drive_file_id_corretta = null where id_annuncio = 4");
+  });
+
+  it("terreni e box: 3 foto con 1 di riserva; niente coda con il termine entro 3 giorni", async () => {
+    await q(`insert into aste (id_annuncio, categoria, stato, stato_annuncio_pvp, dettaglio_completo, data_ora_vendita, termine_offerte)
+             values (5, 'box', 'in_corso', 'P', true, (now() at time zone 'Europe/Rome') + interval '20 days', null),
+                    (6, 'residenziale', 'in_corso', 'P', true, (now() at time zone 'Europe/Rome') + interval '20 days',
+                     (now() at time zone 'Europe/Rome') + interval '2 days'),
+                    (7, 'residenziale', 'in_corso', 'P', true, (now() at time zone 'Europe/Rome') + interval '2 days', null)`);
+    for (const id of [5, 6, 7]) for (let o = 1; o <= 6; o++)
+      await q(`insert into immagini (id_annuncio, ordine, url_pvp, drive_file_id, fonte) values ($1, $2, 'u', $3, 'pvp')`, [id, o, `h${id}-${o}`]);
+    const per = async (id: number) => (await q<{ id_annuncio: string; ordine: number }>(CODA_SQL, [100, [], [], true, false]))
+      .filter((x) => Number(x.id_annuncio) === id).map((x) => x.ordine);
+    expect(await per(5)).toEqual([1, 2, 3]);
+    await q("update immagini set stato = 'esclusa' where id_annuncio = 5 and ordine = 1");
+    expect(await per(5)).toEqual([2, 3, 4]);
+    expect(await per(6)).toEqual([]); // termine delle offerte tra 2 giorni
+    expect(await per(7)).toEqual([]); // senza termine vale la vendita, tra 2 giorni
+    await q("delete from immagini where id_annuncio in (5, 6, 7)");
+    await q("delete from aste where id_annuncio in (5, 6, 7)");
   });
 
   it("solo A: le aste con foto online restano fuori dalla coda, anche se sono negli elenchi del ripasso", async () => {

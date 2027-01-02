@@ -6,8 +6,38 @@ Ogni foto PVP acquisita viene controllata e corretta in automatico sul Mac mini.
 ## Percorso di una foto
 1. **Arrivo**: la foto nasce «da_controllare» (migrazione 0035) e così resta fuori dal sito.
 2. **Controllo con Haiku** (`controllo_v4.mts`): marchi dei portali, visi, targhe, nomi, immagini Google, pagine con più foto.
-3. **Secondo controllo dei visi** (`zoom_v4.mts`), sul ritaglio ingrandito. La domanda è «si vede un viso
-   riconoscibile di una persona vera?». Giacche appese, cuscini, ombre e statue non contano. Nel dubbio non si sfoca.
+3. **Rilevatori locali** (`rilevatori.py`, gratis, sempre la stessa risposta; Daniele, 30/12 sera). Girano su ogni
+   foto prima della correzione e sul DOPO, perché il controllo con l'AI non dà sempre la stessa risposta
+   (4647914/9453):
+   - visi con Apple Vision;
+   - targhe con l'OCR del Mac e con il rilevatore YOLO di open-image-models (`yolo-v9-t-640-license-plate-end2end`,
+     ONNX, solo CPU, a riquadri di 640 px, soglia 0,35);
+   - la scritta «È vietata la riproduzione in qualsiasi forma» con l'OCR.
+
+   Quello che trovano si corregge anche se Haiku non l'ha segnalato. Se sul DOPO trovano ancora qualcosa, la foto va
+   «da guardare»; una targa del rilevatore dentro una zona già sfocata non conta. Anche **ogni targa che Haiku vede si
+   sfoca**, anche se la dà non leggibile. YuNet resta solo sul veicolo indicato da Haiku.
+
+   Installazione nel venv di AstePulizia: `pip install "open-image-models[onnx]==0.6.0"`; il modello (circa 8 MB) si
+   scarica al primo uso in `~/.cache/open-image-models/`. Licenza: MIT per il codice e i modelli pubblicati dal
+   progetto; l'architettura YOLOv9 originale è GPL-3.0, ma qui il modello si usa solo sul Mac, senza distribuirlo.
+
+   **Visi** (scelte di Daniele del 30/12):
+   - si sfoca ogni persona vera con il viso visibile, anche piccolo o dato «non riconoscibile»;
+   - si sfoca il viso che il primo controllo, il ricontrollo o il ritaglio ingrandito (`zoom_v4.mts`) danno
+     «riconoscibile», e quello su cui il controllo resta in dubbio: **nel dubbio si sfoca**.
+
+   Restano come sono:
+   - solo le persone di spalle o con il viso già coperto;
+   - quadri, statue e TV, quando il controllo ne è sicuro.
+
+   La sfocatura copre il viso trovato da Apple Vision o, se manca, un riquadro ragionevole attorno alla testa. Se il
+   viso è già sfocato **in quel tentativo** (il suo riquadro cade su una zona sfocata, registrata in `zone_visi`), il
+   ricontrollo è solo in dubbio e Vision non trova più un viso, la foto si approva. Un viso in dubbio dove non si è
+   sfocato niente resta un problema: il tentativo seguente lo sfoca.
+
+   I marchi fermano la foto solo se si legge ancora una lettera o un pezzo di scritta, o se si riconosce il logo.
+   Aloni e macchie senza lettere vanno bene.
 4. **Correzione** (`correzione_v4.py`):
    - marchi: si cercano con i modelli dell'archivio, o se ne trovano i tratti per luce e colore, e si tolgono con LaMa;
    - visi: si copre **solo il viso** con una sfocatura, il corpo resta;
@@ -49,13 +79,33 @@ Per spegnere si usa `'"spenta"'`. Con A e B spenti, né il giro del Mac né l'es
 Senza accendere nulla, `npx tsx src/foto/correzione-giro.ts --prova 20` fa un lotto di prova come con solo A, senza
 scrivere né su Drive né nel database.
 
-## Tetti di spesa
+## Tetti di spesa e regole per spendere meno (Daniele, 29/12/2026 sera)
 Sono variabili del `.env` del Mac:
 - `FOTO_CORREZIONE_TETTO_GIORNO`: predefinito 6 $;
-- `FOTO_CORREZIONE_TETTO_TOTALE`: predefinito 50 $, il tetto approvato per il primo ripasso.
+- `FOTO_CORREZIONE_TETTO_MESE`: predefinito 50 $ per mese di calendario. Sostituisce il vecchio tetto totale
+  (`FOTO_CORREZIONE_TETTO_TOTALE` non si usa più);
+- `FOTO_CORREZIONE_BATCH`: predefinito 1. I controlli e i ricontrolli di Haiku passano per la Message Batches API,
+  che costa la metà. Un lotto finisce di solito in pochi minuti. Con 0 si torna alle chiamate singole.
+- Lotti che non si perdono (punto 3 del 29/12 sera): l'id di ogni lotto va subito in
+  `~/Library/Application Support/AsteControlloFoto/giro/lotti_batch.json`. Se il lotto supera
+  `FOTO_BATCH_ATTESA_MAX_MIN` (predefinito 360) o lo stato non si legge, non si annulla: il giro si ferma, le foto restano
+  «da controllare» e il giro dopo riprende quel lotto. La spesa si registra una volta sola, quando il lotto è finito, e gli
+  esiti si riusano per impronta del file (byte della foto più regole): la stessa foto non si paga due volte. Gli esiti
+  salvati valgono 90 giorni. Codice in `lotti_batch.mts`, prove in `test/lotti-batch.test.ts`.
+- Caso raro: un lotto che non è più leggibile in modo definitivo (non esiste più, 404/410, o esiti scaduti) esce dal
+  registro, l'avviso con l'id va in `giro/lotti_batch_persi.jsonl` e nel resoconto del giorno, e le sue foto tornano in
+  coda. Con gli errori di rete o del server il lotto resta e si riprova al giro dopo.
 
-Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`. A tetto raggiunto il giro si
-ferma e lo scrive nel resoconto.
+Il conto è in `~/Library/Application Support/AsteControlloFoto/giro/spesa_totale.json`, per giorno e per mese. A tetto
+raggiunto il giro si ferma e lo scrive nel resoconto.
+
+Quante foto si controllano:
+- 8 per asta, più 4 di riserva. Una foto di riserva si controlla solo al posto di una delle prime che è da guardare o
+  esclusa;
+- terreni e box: 3, più 1 di riserva. La loro galleria nuova ha al massimo 3 foto;
+- le aste con il termine delle offerte entro 3 giorni non entrano in coda (senza termine vale la data della vendita).
+
+Le gallerie già online non cambiano: valgono le regole del 29/12.
 
 ## Installazione sul Mac mini (dopo l'ok alla PR e alla migrazione)
 1. Compilare lo strumento di Apple Vision:
@@ -65,7 +115,8 @@ ferma e lo scrive nel resoconto.
    i loro venv. Ci sono già dalla prova.
 3. `cp scripts/controllo-foto/correzione/it.asteonline.correzione-foto*.plist ~/Library/LaunchAgents/`, poi
    `launchctl load` su tutti e due.
-4. Accendere l'interruttore A (`correzione_foto_nuove`). B resta spento fino all'ok a parte.
+4. Accendere l'interruttore A (`correzione_foto_nuove`) solo dopo che Daniele ha tolto `SITO_SENZA_FOTO`
+   (scelta del 29/12 sera: mai A acceso con `SITO_SENZA_FOTO` a «true»). B resta spento fino all'ok a parte.
 5. **Togliere la variabile `SITO_SENZA_FOTO`** del repository, se è impostata: altrimenti né il giro notturno né
    quello del mattino caricano le foto approvate.
 

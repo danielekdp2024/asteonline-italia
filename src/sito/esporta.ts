@@ -216,7 +216,7 @@ async function main() {
     // Per un'asta nuova si preparano solo le copie corrette delle foto «approvate» (fotoPubblicabili), senza le escluse
     // (immagini Google e viste dall'alto, 28/12). Le gallerie già online restano identiche, numero di foto compreso
     // (Daniele, 29/12: le foto presenti nel sito non si toccano): per loro conta `tutte`, senza esclusioni né stati.
-    const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA);
+    const scelta = sceltaGalleria(r.foto, FOTO_ESCLUSE, FOTO_PER_ASTA, r.categoria);
     // un'asta con foto di altri siti nel database può averle sul server (giri fino al 17/12): non conta come «online»,
     // così le foto PVP, se ci sono, si preparano e sostituiscono quelle; senza foto PVP dichiara 0 foto (19/12)
     // ripasso: un'asta online dell'elenco si prepara come nuova con le sole copie approvate; se il limite della notte

@@ -1,8 +1,15 @@
 /**
  * Secondo controllo con Haiku su un ritaglio ingrandito (versione 4, regole di Daniele del 28/12/2026 sera).
- *   tipo "viso":    un ritaglio. «Si vede un viso riconoscibile di una persona vera?» Si copre il viso solo se sì:
- *                   mai sfocare per un dubbio.
- *   tipo "marchio": due ritagli della stessa zona, PRIMA e DOPO la pulizia. «Nel DOPO resta qualcosa della scritta?»
+ *   tipo "viso":    un ritaglio. «Si vede un viso riconoscibile di una persona vera?» Dal 30/12 correzione_v4.py non
+ *                   lo chiede più: il viso si sfoca se un controllo lo dà riconoscibile o è in dubbio (scelta di Daniele).
+ *   tipo "marchio": due ritagli della stessa zona, PRIMA e DOPO la pulizia. «Nel DOPO si legge ancora una parte della
+ *                   scritta o si riconosce il logo?» Aloni e macchie senza lettere vanno bene (Daniele, 30/12).
+ *   tipo "viso_dopo": due ritagli della stessa zona, PRIMA e DOPO la sfocatura di un viso che Apple Vision non aveva
+ *                   trovato (testa presa dalla sagoma della persona). «Nel DOPO si vede ancora il viso?» In dubbio la foto
+ *                   non si approva (Daniele, 31/12, dopo 4664139/8714: il riquadro di Haiku era sopra la testa).
+ *   tipo "ritratto": un ritaglio con un viso che un controllo ha dato come quadro, poster o statua. «Il viso ha
+ *                   l'aspetto di una fotografia?» sì, no, dubbio (Daniele, 31/12/2026, dopo 4678296/38900: una stampa
+ *                   d'epoca in bianco e nero data per «quadro» e lasciata scoperta). Con sì o dubbio si copre.
  *   tipo "scritta": un ritaglio con una scritta che Haiku ha dato come marchio «altro». «È sovrimpressa alla foto o è
  *                   una scritta vera del posto (insegna, cartello)?» Si toglie solo se sovrimpressa.
  * Uso: npx tsx scripts/controllo-foto/correzione/zoom_v4.mts <lista_zoom.json> <uscita.jsonl> <spesa.json> [tetto_usd]
@@ -25,6 +32,8 @@ const client = new Anthropic({ maxRetries: 4 });
 
 const Viso = z.object({ viso_riconoscibile: z.boolean(), cosa_vedi: z.string().describe("al massimo 12 parole") });
 const Marchio = z.object({ resta: z.boolean(), cosa_resta: z.string().describe("al massimo 12 parole") });
+const VisoDopo = z.object({ si_vede: z.boolean(), sicuro: z.boolean(), cosa_vedi: z.string().describe("al massimo 12 parole") });
+const Ritratto = z.object({ aspetto_fotografico: z.enum(["si", "no", "dubbio"]), cosa_e: z.string().describe("al massimo 12 parole") });
 const Scritta = z.object({ sovrimpressa: z.boolean(), cosa_e: z.string().describe("al massimo 12 parole") });
 
 const SISTEMA_SCRITTA = `Guardi un ritaglio ingrandito di una foto di un immobile. Domanda: c'è una scritta, un logo o una
@@ -34,6 +43,12 @@ contano le scritte vere presenti sul posto e fotografate: insegne di negozi o di
 delle vie, scritte sui muri, manifesti, etichette di oggetti. Rispondi sovrimpressa: true solo se la scritta è stata
 aggiunta sopra la foto.`;
 
+const SISTEMA_RITRATTO = `Guardi un ritaglio ingrandito di una foto di un immobile in vendita, prima che vada su un sito
+pubblico. Nel ritaglio c'è un viso dentro un quadro, una cornice, un poster o una statua. Domanda: quel viso ha l'aspetto
+di una FOTOGRAFIA di una persona? Rispondi "si" anche per una stampa d'epoca, in bianco e nero o seppia, un ritratto
+fotografico incorniciato, un poster fotografico. Rispondi "no" solo se è chiaramente un dipinto, un disegno,
+un'illustrazione, un santino o una statua. Rispondi "dubbio" se non puoi dirlo con certezza. In cosa_e scrivi che cosa è.`;
+
 const SISTEMA_VISO = `Guardi un ritaglio ingrandito di una foto di un immobile in vendita, prima che vada su un sito pubblico.
 Domanda: si vede un viso riconoscibile di una persona vera? Contano le persone presenti sul posto (anche riflesse) e i
 visi nelle fotografie di famiglia appese o incorniciate. NON contano: giacche o vestiti appesi, cuscini, ombre,
@@ -42,15 +57,31 @@ così piccoli o confusi che non si potrebbe riconoscere nessuno. Rispondi viso_r
 
 const SISTEMA_MARCHIO = `Ricevi due ritagli della stessa zona di una foto di un immobile. Il primo (PRIMA) ha una scritta, un
 logo o una filigrana sovrimpressa da un portale. Il secondo (DOPO) è la stessa zona dopo la pulizia automatica.
-Domanda: nel DOPO resta qualcosa della scritta o del logo del PRIMA? Anche lettere sbiadite, contorni, aloni, sagome
-grigie o tracce di colore nello stesso punto. Le macchie e i dettagli naturali della scena, presenti anche nel PRIMA
-fuori dalla scritta, non contano. Conta invece una pulizia rovinata: al posto della scritta una macchia scura o chiara,
-una zona impastata o sbavata che nel PRIMA non c'era e che si nota (4664382/01: macchia scura sulla facciata).
-NON conta (Daniele, 29/12/2026, caso 4665024/01): una fascia o un riquadro colorato rimasto VUOTO, senza lettere, numeri
-né segni di scritta, dove prima c'era la scritta: è accettato.
-Rispondi resta: true se nel DOPO si nota ancora la scritta, una sua traccia o una macchia lasciata dalla pulizia.`;
+Domanda: nel DOPO si legge ancora una parte della scritta o si riconosce ancora il logo del PRIMA?
+Conta (resta: true): anche UNA sola lettera, cifra o pezzo di parola della scritta che si distingue, anche sbiadito o
+semitrasparente (4658261/32206: restano una «e» e una «t» di fallcoaste.it); la sagoma riconoscibile del logo, per
+esempio il martelletto, uno stemma o il disegno del marchio, anche sbiadita.
+Anche UNA SOLA lettera sbiadita, se si riconosce come lettera della scritta, vale resta: true (Daniele, 30/12 sera,
+4658261/32206: sulla facciata a sinistra restavano «w . f» e «w .» di www.fallcoaste.it, quasi trasparenti, ed era
+stata approvata). Guarda con attenzione dove nel PRIMA c'erano le lettere: se nel DOPO si intravede ancora il disegno
+di una lettera, anche chiaro su chiaro, è resta: true.
+NON conta (resta: false), regola di Daniele del 30/12/2026: aloni, macchie chiare o scure, zone impastate, sbavate o
+sfocate, toni di colore diversi, fasce o riquadri colorati rimasti vuoti, se lì non si legge nessuna lettera e non si
+riconosce il logo (4647431/7892 e 4672254/33208: solo aloni, vanno bene). Le macchie e i dettagli naturali della
+scena non contano mai.
+Rispondi resta: true solo se nel DOPO si legge ancora qualcosa della scritta o si riconosce il logo; in cosa_resta
+scrivi che cosa si legge o si riconosce.`;
 
-type Voce = { chiave: string; tipo: "viso" | "marchio" | "scritta"; img: string; img2?: string };
+const SISTEMA_VISO_DOPO = `Ricevi due ritagli della stessa zona di una foto di un immobile in vendita, prima che vada su un
+sito pubblico. Nel primo (PRIMA) c'è una persona. Il secondo (DOPO) è la stessa zona dopo la sfocatura automatica del viso.
+Domanda: nel DOPO si vede ancora il viso della persona, anche in parte (occhi, naso, bocca, lineamenti)?
+Rispondi si_vede: false solo se nel DOPO il viso è coperto dalla sfocatura e non si distinguono i lineamenti. Se la
+sfocatura è finita accanto alla testa (sul muro, sul soffitto) e il viso è rimasto com'era, è si_vede: true.
+Persona di spalle o testa già coperta in modo che non si veda il viso: si_vede: false.
+sicuro: false se il ritaglio è troppo piccolo o confuso per dirlo con certezza. In cosa_vedi scrivi che cosa vedi nel
+DOPO al posto del viso.`;
+
+type Voce = { chiave: string; tipo: "viso" | "viso_dopo" | "marchio" | "scritta" | "ritratto"; img: string; img2?: string };
 const lista = JSON.parse(readFileSync(listaF, "utf8")) as Voce[];
 const fatti = new Set(existsSync(uscita) ? readFileSync(uscita, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.stop !== "errore").map((r) => r.chiave) : []);
 const spesa = existsSync(spesaF) ? JSON.parse(readFileSync(spesaF, "utf8")) : { dollari: 0, chiamate: 0 };
@@ -68,15 +99,20 @@ async function una(r: Voce) {
   try {
     const content = r.tipo === "viso"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "Si vede un viso riconoscibile di una persona vera?" }]
+      : r.tipo === "ritratto"
+      ? [immagine(await jpg(r.img)), { type: "text" as const, text: "Il viso ha l'aspetto di una fotografia di una persona?" }]
       : r.tipo === "scritta"
       ? [immagine(await jpg(r.img)), { type: "text" as const, text: "La scritta è sovrimpressa alla foto o è vera, presente sul posto?" }]
+      : r.tipo === "viso_dopo"
+      ? [{ type: "text" as const, text: "PRIMA:" }, immagine(await jpg(r.img)), { type: "text" as const, text: "DOPO:" }, immagine(await jpg(r.img2!)),
+         { type: "text" as const, text: "Nel DOPO si vede ancora il viso?" }]
       : [{ type: "text" as const, text: "PRIMA:" }, immagine(await jpg(r.img)), { type: "text" as const, text: "DOPO:" }, immagine(await jpg(r.img2!)),
-         { type: "text" as const, text: "Nel DOPO resta qualcosa della scritta o del logo?" }];
+         { type: "text" as const, text: "Nel DOPO si legge ancora una parte della scritta o si riconosce il logo?" }];
     const m = await client.messages.parse({
       model: MODELLO, max_tokens: 1000,
-      system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,
+      system: r.tipo === "viso" ? SISTEMA_VISO : r.tipo === "ritratto" ? SISTEMA_RITRATTO : r.tipo === "viso_dopo" ? SISTEMA_VISO_DOPO : r.tipo === "scritta" ? SISTEMA_SCRITTA : SISTEMA_MARCHIO,
       messages: [{ role: "user", content }],
-      output_config: { format: zodOutputFormat((r.tipo === "viso" ? Viso : r.tipo === "scritta" ? Scritta : Marchio) as typeof Viso) },
+      output_config: { format: zodOutputFormat((r.tipo === "viso" ? Viso : r.tipo === "ritratto" ? Ritratto : r.tipo === "viso_dopo" ? VisoDopo : r.tipo === "scritta" ? Scritta : Marchio) as typeof Viso) },
     });
     const d = prezzo(m.usage.input_tokens, m.usage.output_tokens);
     spesa.dollari += d; spesa.chiamate += 1;
